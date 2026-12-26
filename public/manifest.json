@@ -1,9 +1,33 @@
 {
-  "name": "FPL Command — Live Tracker",
+  "id": "/",
+  "name": "FPL Command",
   "short_name": "FPL Command",
-  "description": "Personal FPL live points, provisional bonus, DEFCON, EO threats, live mini-leagues, and what-if simulator.",
+  "description": "Live Fantasy Premier League tracker, provisional BPS bonus, DEFCON, mini-leagues, EO threats, xP transfer optimizer & copilot.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0d1114",
-  "theme_color": "#10b981"
+  "orientation": "portrait-primary",
+  "background_color": "#0c1014",
+  "theme_color": "#0c1014",
+  "categories": ["sports", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

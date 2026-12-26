@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarDays,
   Compass,
+  Download,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
@@ -84,6 +85,45 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
   const [lastUpdated, setLastUpdated] = useState(null)
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [showIosTip, setShowIosTip] = useState(false)
+
+  const isStandalone = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true),
+    []
+  )
+  const isIos = useMemo(
+    () => typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent),
+    []
+  )
+
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault()
+      setInstallPrompt(e)
+    }
+    const onInstalled = () => setInstallPrompt(null)
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  const handleInstallClick = async () => {
+    if (installPrompt) {
+      installPrompt.prompt()
+      const choice = await installPrompt.userChoice.catch(() => null)
+      if (choice?.outcome === 'accepted') setInstallPrompt(null)
+      return
+    }
+    if (isIos && !isStandalone) {
+      setShowIosTip(true)
+    }
+  }
 
   const leagueAbortRef = useRef(0)
 
@@ -519,6 +559,17 @@ export default function App() {
             >
               <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
             </button>
+
+            {(installPrompt || (isIos && !isStandalone)) && (
+              <button
+                id="install-app-btn"
+                className="btn btn-primary btn-sm"
+                onClick={handleInstallClick}
+                title="Install FPL Command as an app on your phone"
+              >
+                <Download size={13} /> Install App
+              </button>
+            )}
           </div>
         </div>
 
@@ -840,6 +891,25 @@ export default function App() {
         onClose={() => setSelectedPlayer(null)}
         onOpenSim={() => setActiveTab('sim')}
       />
+
+      {showIosTip && (
+        <div className="modal-backdrop" onClick={() => setShowIosTip(false)} role="dialog" aria-modal="true">
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ margin: 0, fontSize: 16 }}>Install FPL Command on iPhone</h3>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowIosTip(false)}>Close</button>
+            </div>
+            <div className="modal-body" style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>
+              <p style={{ marginTop: 0 }}>To install as a fullscreen app on your iPhone or iPad:</p>
+              <ol style={{ paddingLeft: 20, margin: '8px 0 0', lineHeight: 1.7, color: 'var(--text)' }}>
+                <li>Tap the <strong>Share</strong> icon in Safari’s toolbar.</li>
+                <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                <li>Tap <strong>Add</strong> — FPL Command will appear on your home screen.</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

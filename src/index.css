@@ -51,6 +51,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overscroll-behavior-y: contain;
 }
 
 button,
@@ -69,6 +70,7 @@ select {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* ---------- Header / Command Bar ---------- */
@@ -76,6 +78,7 @@ select {
   position: sticky;
   top: 0;
   z-index: 40;
+  padding-top: env(safe-area-inset-top, 0px);
   background: rgba(12, 16, 20, 0.9);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
