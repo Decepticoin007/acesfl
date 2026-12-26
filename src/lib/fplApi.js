@@ -8,7 +8,9 @@ async function getJson(path) {
     let message = `HTTP ${res.status}`
     try {
       const body = await res.json()
-      message = body.error || message
+      if (typeof body?.error === 'string') message = body.error
+      else if (typeof body?.error?.message === 'string') message = body.error.message
+      else if (typeof body?.detail === 'string') message = body.detail
     } catch {
       // ignore non-json error body
     }

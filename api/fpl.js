@@ -1,5 +1,5 @@
-// Zero-cost Vercel Catch-All Serverless Function proxy for the official public FPL API.
-// Handles /api/fpl/<endpoint> preserving exact trailing slashes and query strings.
+// Zero-cost Vercel Serverless Function proxy for the official public FPL API.
+// Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
 const FPL_BASE = 'https://fantasy.premierleague.com/api'
 const ALLOWED_PREFIXES = [
   'bootstrap-static',
@@ -12,27 +12,25 @@ const ALLOWED_PREFIXES = [
 ]
 
 export default async function handler(req, res) {
-  // Parse from req.url first to preserve exact trailing slashes and query string
-  const rawUrl = req.url || ''
-  let subPath = rawUrl.replace(/^\/api\/fpl\/?/, '')
+  const { path = '', ...rest } = req.query || {}
+  const rawPath = Array.isArray(path) ? path.join('/') : String(path)
+  const cleanPath = rawPath.replace(/^\/+/, '')
 
-  if (!subPath && req.query?.path) {
-    const joined = Array.isArray(req.query.path) ? req.query.path.join('/') : String(req.query.path)
-    subPath = joined
+  if (!cleanPath || cleanPath.includes('..') || cleanPath.includes('://')) {
+    return res.status(400).json({ error: 'Invalid FPL path' })
   }
 
-  // Ensure trailing slash before query string (FPL API requires trailing slashes)
-  const [pathOnly, qs] = subPath.split('?')
-  const normalizedPath = pathOnly.endsWith('/') ? pathOnly : `${pathOnly}/`
-  const finalSubPath = qs ? `${normalizedPath}?${qs}` : normalizedPath
-
+  const normalizedPath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`
   if (!ALLOWED_PREFIXES.some((p) => normalizedPath.startsWith(p))) {
     return res.status(403).json({ error: 'Endpoint not allowed', path: normalizedPath })
   }
 
+  const qs = new URLSearchParams(rest).toString()
+  const subPath = qs ? `${normalizedPath}?${qs}` : normalizedPath
+
   try {
     const fetchOnce = () =>
-      fetch(`${FPL_BASE}/${finalSubPath}`, {
+      fetch(`${FPL_BASE}/${subPath}`, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
