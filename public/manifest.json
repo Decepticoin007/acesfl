@@ -1,0 +1,9 @@
+{
+  "name": "FPL Command — Live Tracker",
+  "short_name": "FPL Command",
+  "description": "Personal FPL live points, provisional bonus, DEFCON, EO threats, live mini-leagues, and what-if simulator.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d1114",
+  "theme_color": "#10b981"
+}
