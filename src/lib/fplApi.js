@@ -38,7 +38,7 @@ export const fplApi = {
     const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
     if (cleanIds.length === 0) return {}
 
-    if (PROXY_BASE === '/api/fpl') {
+    if (import.meta.env.DEV && PROXY_BASE === '/api/fpl') {
       try {
         const res = await fetch(`/api/fpl-batch/picks?gw=${gw}&ids=${cleanIds.join(',')}`)
         if (res.ok) {
