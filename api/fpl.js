@@ -9,6 +9,7 @@ const ALLOWED_PREFIXES = [
   'leagues-classic/',
   'leagues-h2h/',
   'element-summary/',
+  'dream-team/',
 ]
 
 export default async function handler(req, res) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fpl-command-shell-v1'
+const CACHE_NAME = 'acesfl-shell-v2'
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
 
-  // Never intercept or cache live FPL API calls
+  // Never intercept or cache live FPL / intel API calls
   if (url.pathname.startsWith('/api/')) return
 
   // Network-first for navigation / HTML so app updates arrive immediately

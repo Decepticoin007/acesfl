@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AcesFL</string>
+    <string name="title_activity_main">AcesFL</string>
+    <string name="package_name">com.acesfl.app</string>
+    <string name="custom_url_scheme">com.acesfl.app</string>
+</resources>

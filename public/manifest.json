@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "FPL Command",
-  "short_name": "FPL Command",
-  "description": "Live Fantasy Premier League tracker, provisional BPS bonus, DEFCON, mini-leagues, EO threats, xP transfer optimizer & copilot.",
+  "name": "AcesFL",
+  "short_name": "AcesFL",
+  "description": "Aces Fantasy League — Live FPL tracker, Dixon-Coles projections, Monte Carlo win probability, DEFCON, Rival Spy & AI Copilot.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0c1014",
-  "theme_color": "#0c1014",
+  "background_color": "#320042",
+  "theme_color": "#320042",
   "categories": ["sports", "utilities"],
   "icons": [
     {
