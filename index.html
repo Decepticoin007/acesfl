@@ -3,30 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c1014" />
+    <meta id="theme-color-meta" name="theme-color" content="#320042" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="FPL Command" />
+    <meta name="apple-mobile-web-app-title" content="AcesFL" />
     <meta
       name="description"
-      content="Personal Fantasy Premier League live tracker with real-time points, provisional BPS bonus, DEFCON tracking, automatic substitutions, live mini-leagues, effective ownership, and what-if simulator."
+      content="AcesFL (Aces Fantasy League) — Live FPL command center with Dixon-Coles projections, Monte Carlo win probability, DEFCON tracking, provisional BPS, Rival Spy, and AI Copilot."
     />
-    <title>FPL Command — Live Matchday Tracker</title>
+    <title>AcesFL — Aces Fantasy League</title>
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="192x192"
-      href="/icons/icon-192.png"
-    />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('acesfl_theme_mode') || 'system';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = mode === 'dark' || (mode === 'system' && prefersDark) ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', resolved);
+          if (resolved === 'dark') document.documentElement.classList.add('dark');
+          var meta = document.getElementById('theme-color-meta');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#1E0022' : '#320042');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

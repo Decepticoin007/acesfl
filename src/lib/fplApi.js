@@ -1,8 +1,11 @@
-// Client for the official public FPL API via the local Vite proxy (or a free Cloudflare/Vercel proxy).
+// Client for the official public FPL API + AcesFL zero-cost serverless routes.
 const PROXY_BASE = (import.meta.env.VITE_FPL_PROXY_BASE || '/api/fpl').replace(/\/+$/, '')
+const API_ROOT = PROXY_BASE.replace(/\/fpl$/, '')
 
-async function getJson(path) {
-  const url = `${PROXY_BASE}/${path.replace(/^\/+/, '')}`
+const elementSummaryCache = new Map()
+const SEASON_CACHE_KEY = 'acesfl_season_signature'
+
+async function getJsonUrl(url) {
   const res = await fetch(url, { headers: { Accept: 'application/json' } })
   if (!res.ok) {
     let message = `HTTP ${res.status}`
@@ -21,21 +24,70 @@ async function getJson(path) {
   return res.json()
 }
 
+async function getJson(path) {
+  return getJsonUrl(`${PROXY_BASE}/${path.replace(/^\/+/, '')}`)
+}
+
+export function getPlayerCutoutUrl(photo, size = '110x140') {
+  if (!photo || typeof photo !== 'string') return null
+  const code = photo.replace('.jpg', '').replace('.png', '').trim()
+  if (!code) return null
+  return `https://resources.premierleague.com/premierleague/photos/players/${size}/p${code}.png`
+}
+
+export function checkAndClearStaleSeasonCache(bootstrap) {
+  try {
+    const events = bootstrap?.events || []
+    const firstDeadline = events[0]?.deadline_time || ''
+    const totalPlayers = String(bootstrap?.elements?.length || 0)
+    const sig = `${firstDeadline.slice(0, 7)}_${totalPlayers}`
+    if (!firstDeadline) return false
+    const prev = localStorage.getItem(SEASON_CACHE_KEY)
+    if (prev && prev !== sig) {
+      // New FPL season detected: clear old GW snapshots & rival caches
+      const keysToRemove = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_poll_'))) {
+          keysToRemove.push(k)
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k))
+      elementSummaryCache.clear()
+      localStorage.setItem(SEASON_CACHE_KEY, sig)
+      return true
+    }
+    localStorage.setItem(SEASON_CACHE_KEY, sig)
+  } catch {
+    // ignore storage errors
+  }
+  return false
+}
+
 export const fplApi = {
   getBootstrap: () => getJson('bootstrap-static/'),
   getFixtures: (gw) => getJson(gw ? `fixtures/?event=${gw}` : 'fixtures/'),
   getLive: (gw) => getJson(`event/${gw}/live/`),
   getEntry: (teamId) => getJson(`entry/${teamId}/`),
   getEntryHistory: (teamId) => getJson(`entry/${teamId}/history/`),
+  getEntryTransfers: (teamId) => getJson(`entry/${teamId}/transfers/`),
   getEntryPicks: (teamId, gw) => getJson(`entry/${teamId}/event/${gw}/picks/`),
   getClassicLeague: (leagueId, page = 1) =>
     getJson(`leagues-classic/${leagueId}/standings/?page_standings=${page}`),
+  getDreamTeam: (gw) => getJson(`dream-team/${gw}/`),
 
-  /**
-   * Fetches picks for up to 50 managers. Uses the fast local batch endpoint when
-   * running on the Vite dev/preview server, falling back cleanly to controlled
-   * client-side concurrency for static/serverless free deployments.
-   */
+  async getElementSummary(playerId) {
+    const key = String(playerId)
+    const hit = elementSummaryCache.get(key)
+    if (hit && Date.now() - hit.ts < 120_000) return hit.data
+    const data = await getJson(`element-summary/${key}/`)
+    elementSummaryCache.set(key, { ts: Date.now(), data })
+    return data
+  },
+
+  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`),
+  getPredictedLineups: () => getJsonUrl(`${API_ROOT}/predicted-lineups`),
+
   async getBatchPicks(teamIds, gw) {
     const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
     if (cleanIds.length === 0) return {}
@@ -48,7 +100,7 @@ export const fplApi = {
           return data.picks || {}
         }
       } catch {
-        // Fall through to individual requests
+        // Fall through
       }
     }
 

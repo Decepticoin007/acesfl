@@ -1,0 +1,503 @@
+import { useState } from 'react'
+import { ArrowLeftRight, LayoutGrid, List, Share2, Sparkles, Trophy } from 'lucide-react'
+import { solveRetrospectiveHindsight, computeSeasonHindsightSummary } from '../lib/optimalLineup'
+import type { PlayerProjection } from '../lib/quantEngine'
+import { PlayerAvatar } from './PlayerAvatar'
+import { hapticTap } from '../lib/capacitorBridge'
+
+interface PitchViewProps {
+  squad: any
+  gw: number
+  index: { players: Map<number, any>; teams: Map<number, any> }
+  projections: { byPlayer: Map<number, PlayerProjection> }
+  fixtures: any[]
+  provBonusByFixture: Map<number, Map<number, number>>
+  statsMap: Map<number, any>
+  insights: any[]
+  entryHistory: any
+  onSelectPlayer: (pick: any) => void
+  onOpenShare: (variant: 'brag' | 'hindsight') => void
+}
+
+function formatOppShort(stat: any, player: any, index: any) {
+  if (!stat || stat.isBlank) return 'BLANK'
+  const fx = stat.teamFixtures?.[0]
+  if (!fx) return '—'
+  const isHome = fx.team_h === player.team
+  const oppId = isHome ? fx.team_a : fx.team_h
+  const opp = index.teams.get(oppId)?.short_name || '?'
+  if (fx.started && !fx.finished && !fx.finished_provisional) return `${opp} ${fx.minutes}'`
+  if (fx.finished || fx.finished_provisional) return `${opp} ${fx.team_h_score ?? 0}-${fx.team_a_score ?? 0}`
+  return `${opp} (${isHome ? 'H' : 'A'})`
+}
+
+function PitchNode({
+  pick,
+  index,
+  onSelect,
+  highlightOptimal = false,
+}: {
+  pick: any
+  index: any
+  onSelect: (p: any) => void
+  highlightOptimal?: boolean
+}) {
+  const { player, stat, effectivePoints, effectiveMultiplier, autoSubIn, autoSubOut, vicePromoted, csWipeoutRiskPct, simDelta } = pick
+  const displayPts =
+    pick.status === 'upcoming' && stat.minutes === 0 && simDelta === 0
+      ? formatOppShort(stat, player, index)
+      : effectiveMultiplier > 0
+      ? effectivePoints * effectiveMultiplier
+      : effectivePoints
+
+  const hasLiveReturn = stat.inPlay && stat.livePoints >= 5
+  const ringState = stat.defconAwarded
+    ? 'cyan'
+    : hasLiveReturn || autoSubIn
+    ? 'mint'
+    : csWipeoutRiskPct >= 55 && csWipeoutRiskPct < 100
+    ? 'gold'
+    : 'default'
+
+  const dcPercent = stat.defconThreshold
+    ? Math.min(100, Math.round((stat.defcon / stat.defconThreshold) * 100))
+    : 0
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        hapticTap()
+        onSelect(pick)
+      }}
+      className={`w-full max-w-[94px] flex flex-col items-center cursor-pointer transition-transform active:scale-95 relative ${
+        autoSubOut ? 'opacity-45' : ''
+      }`}
+    >
+      {/* Top Floating Micro Badges */}
+      <div className="min-h-[16px] mb-0.5 flex items-center justify-center gap-0.5 flex-wrap">
+        {stat.provBonus > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
+            +{stat.provBonus * Math.max(1, effectiveMultiplier)}b
+          </span>
+        )}
+        {autoSubIn && (
+          <span className="px-1.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[9px] font-extrabold leading-none shadow">
+            AUTO-SUB
+          </span>
+        )}
+        {!autoSubIn && csWipeoutRiskPct >= 50 && csWipeoutRiskPct < 100 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[9px] font-extrabold leading-none shadow">
+            CS {csWipeoutRiskPct}%
+          </span>
+        )}
+      </div>
+
+      {/* Cutout Headshot + Armband */}
+      <div className="relative -mb-1.5 z-10">
+        <PlayerAvatar
+          player={player}
+          size={46}
+          cutoutSize="110x140"
+          ringState={ringState}
+          pulse={hasLiveReturn}
+        />
+        {(pick.is_captain || vicePromoted) && (
+          <span
+            className={`absolute -top-0.5 -left-1 w-4 h-4 rounded-full flex items-center justify-center text-[9.5px] font-black shadow ${
+              effectiveMultiplier === 3
+                ? 'bg-[#FF2882] text-white'
+                : 'bg-[#F59E0B] text-[#22002E]'
+            }`}
+          >
+            {vicePromoted ? 'V' : 'C'}
+          </span>
+        )}
+        {pick.is_vice_captain && !vicePromoted && (
+          <span className="absolute -top-0.5 -left-1 w-4 h-4 rounded-full bg-white text-[#320042] flex items-center justify-center text-[9.5px] font-black shadow">
+            V
+          </span>
+        )}
+        {stat.inPlay && (
+          <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00FF87] border border-[#320042] animate-pulse" />
+        )}
+      </div>
+
+      {/* Two-Tier Nameplate (Pure White Name over #320042 Score Box) */}
+      <div
+        className={`w-full rounded-[6px] overflow-hidden shadow-md bg-white text-center border ${
+          highlightOptimal || autoSubIn
+            ? 'border-2 border-[#00FF87]'
+            : simDelta !== 0
+            ? 'border-2 border-[#04F5FF]'
+            : 'border-[#320042]/15'
+        }`}
+      >
+        <div className="px-1 py-[3px] bg-white">
+          <p className="text-[11px] font-bold text-[#260033] truncate leading-none">
+            {player.web_name}
+          </p>
+        </div>
+        <div className="px-1 py-[3px] bg-[#320042] text-white flex items-center justify-center gap-1">
+          <p
+            className={`font-mono text-[12px] font-extrabold tabular-nums leading-none ${
+              stat.livePoints >= 6 ? 'text-[#00FF87]' : 'text-white'
+            }`}
+          >
+            {displayPts}
+          </p>
+        </div>
+        {stat.defconThreshold && stat.defcon > 0 && (
+          <div className="px-1 py-[2px] bg-[#22002E]">
+            <div className="flex items-center justify-between text-[8.5px] font-mono font-bold text-[#04F5FF] leading-none mb-[2px]">
+              <span>DC</span>
+              <span>
+                {stat.defcon}/{stat.defconThreshold}
+              </span>
+            </div>
+            <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
+              <div
+                style={{ width: `${dcPercent}%` }}
+                className={`h-full rounded-full ${
+                  stat.defconAwarded ? 'bg-[#00FF87]' : 'bg-[#04F5FF]'
+                }`}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </button>
+  )
+}
+
+export function PitchView({
+  squad,
+  gw,
+  index,
+  fixtures,
+  provBonusByFixture,
+  statsMap,
+  insights,
+  entryHistory,
+  onSelectPlayer,
+  onOpenShare,
+}: PitchViewProps) {
+  const [subTab, setSubTab] = useState<'your_xi' | 'optimal_xi' | 'list'>('your_xi')
+  const [showBpsFeed, setShowBpsFeed] = useState(false)
+
+  if (!squad) return null
+
+  const hindsight = solveRetrospectiveHindsight(squad)
+  const seasonHindsight = computeSeasonHindsightSummary(entryHistory)
+
+  const displayStarters =
+    subTab === 'optimal_xi' && hindsight ? hindsight.optimalXi : squad.starters
+  const displayBench =
+    subTab === 'optimal_xi' && hindsight ? hindsight.optimalBench : squad.bench
+
+  const gks = displayStarters.filter((p: any) => p.player.element_type === 1)
+  const defs = displayStarters.filter((p: any) => p.player.element_type === 2)
+  const mids = displayStarters.filter((p: any) => p.player.element_type === 3)
+  const fwds = displayStarters.filter((p: any) => p.player.element_type === 4)
+
+  const liveFixtures = (fixtures || []).filter((f: any) => f.started)
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Sub-Pill Bar + Bench Regret + Share Brag Card */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Pitch sub-views"
+          className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5"
+        >
+          {[
+            { id: 'your_xi', label: 'Your XI', icon: LayoutGrid },
+            { id: 'optimal_xi', label: 'Optimal XI', icon: Sparkles },
+            { id: 'list', label: 'List', icon: List },
+          ].map((t) => {
+            const active = subTab === t.id
+            return (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => {
+                  hapticTap()
+                  setSubTab(t.id as any)
+                }}
+                className={`px-3 py-1 rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#320042] text-[#00FF87] shadow-sm'
+                    : 'text-[var(--aces-text-muted)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {hindsight && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap()
+                setSubTab(subTab === 'optimal_xi' ? 'your_xi' : 'optimal_xi')
+              }}
+              className="px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[11px] font-extrabold tabular-nums cursor-pointer"
+            >
+              Regret: {hindsight.regretPts} pts
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap()
+              onOpenShare(subTab === 'optimal_xi' ? 'hindsight' : 'brag')
+            }}
+            aria-label="Share Brag Card"
+            className="w-8 h-8 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
+          >
+            <Share2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Optimal XI Banner when active */}
+      {subTab === 'optimal_xi' && hindsight && (
+        <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 shadow-lg border border-[#00FF87]/40 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Trophy size={15} className="text-[#F59E0B]" />
+              <span className="text-[13px] font-extrabold">GW{gw} Hindsight Optimal XI</span>
+            </div>
+            <span className="font-mono text-[12px] font-extrabold text-[#00FF87] tabular-nums">
+              {hindsight.optimalNet} vs {hindsight.actualNet} pts ({hindsight.optimalFormation})
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-white/85">
+            <span>
+              Best (C): <strong className="text-[#00FF87]">{hindsight.optimalCaptain?.player?.web_name}</strong> •
+              Season Bench Wasted: <strong className="font-mono text-[#04F5FF]">{seasonHindsight.totalBenchWasted} pts</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenShare('hindsight')}
+              className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11px] cursor-pointer"
+            >
+              Share Hindsight
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pitch View (Your XI & Optimal XI) */}
+      {subTab !== 'list' ? (
+        <section className="relative rounded-2xl overflow-hidden fpl-pitch-stripes shadow-lg border border-white/40">
+          {/* Crisp 1.5px White Pitch Markings */}
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            viewBox="0 0 374 560"
+            preserveAspectRatio="none"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect x="8" y="8" width="358" height="544" rx="10" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <rect x="87" y="8" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <rect x="135" y="8" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <path d="M145 80C156 96 218 96 229 80" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <line x1="8" y1="280" x2="366" y2="280" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <circle cx="187" cy="280" r="44" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <circle cx="187" cy="280" r="3" fill="#FFFFFF" fillOpacity="0.9" />
+            <rect x="87" y="480" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <rect x="135" y="524" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            <path d="M145 480C156 464 218 464 229 480" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+          </svg>
+
+          {/* Formation Rows */}
+          <div className="relative z-10 px-2 pt-3 pb-3 flex flex-col gap-3">
+            <div className="flex justify-center">
+              {gks.map((p: any) => (
+                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
+              ))}
+            </div>
+            <div className="flex justify-center gap-1.5">
+              {defs.map((p: any) => (
+                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
+              ))}
+            </div>
+            <div className="flex justify-center gap-1.5">
+              {mids.map((p: any) => (
+                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
+              ))}
+            </div>
+            <div className="flex justify-center gap-2">
+              {fwds.map((p: any) => (
+                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
+              ))}
+            </div>
+          </div>
+
+          {/* Frosted Bench Strip */}
+          <div className="relative z-10 frosted-bench border-t border-white/20 px-2.5 py-2.5">
+            <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-white/85 mb-2 px-1">
+              <span>Substitutes • {squad.benchPoints} Bench Pts</span>
+              {squad.subLog.length > 0 && (
+                <span className="text-[#00FF87] flex items-center gap-1">
+                  <ArrowLeftRight size={11} /> {squad.subLog.length} Auto-Sub Active
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 justify-items-center">
+              {displayBench.map((p: any, i: number) => (
+                <div key={p.element} className="w-full flex flex-col items-center">
+                  <span className="text-[9.5px] font-mono font-bold text-white/70 mb-0.5">
+                    {i === 0 ? 'GKP' : `SUB ${i}`}
+                  </span>
+                  <PitchNode pick={p} index={index} onSelect={onSelectPlayer} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : (
+        /* List View + Live BPS Event Feed */
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-extrabold">Starting XI &amp; Substitutes</h3>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap()
+                setShowBpsFeed((v) => !v)
+              }}
+              className="px-3 py-1 rounded-full bg-[#320042] text-[#00FF87] text-[11px] font-bold cursor-pointer"
+            >
+              {showBpsFeed ? 'Hide Live BPS Feed' : `Live BPS Feed (${liveFixtures.length})`}
+            </button>
+          </div>
+
+          {showBpsFeed && (
+            <section className="rounded-2xl aces-surface-card p-3 flex flex-col gap-2">
+              <div className="text-[12px] font-extrabold text-[#320042] dark:text-[#04F5FF]">
+                Matchday Live BPS Race
+              </div>
+              {liveFixtures.length === 0 ? (
+                <div className="text-[12px] opacity-65">No matches have kicked off in GW{gw} yet.</div>
+              ) : (
+                liveFixtures.slice(0, 6).map((fx: any) => {
+                  const hShort = index.teams.get(fx.team_h)?.short_name || '?'
+                  const aShort = index.teams.get(fx.team_a)?.short_name || '?'
+                  const bpsStat = (fx.stats || []).find((s: any) => s.identifier === 'bps')
+                  const topBps = [...(bpsStat?.h || []), ...(bpsStat?.a || [])]
+                    .sort((a: any, b: any) => b.value - a.value)
+                    .slice(0, 3)
+                  const provMap = provBonusByFixture?.get(fx.id)
+                  return (
+                    <div key={fx.id} className="rounded-xl bg-[var(--aces-pill-bg)] p-2.5 flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-[12px] font-extrabold">
+                        <span>
+                          {hShort} {fx.team_h_score ?? 0}-{fx.team_a_score ?? 0} {aShort}
+                        </span>
+                        <span className="font-mono text-[11px] text-[#006D36] dark:text-[#00FF87]">
+                          {fx.finished || fx.finished_provisional ? 'FT' : `${fx.minutes}'`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {topBps.map((row: any) => {
+                          const pl = index.players.get(row.element)
+                          const bPts = provMap?.get(row.element) || statsMap.get(row.element)?.bonus || 0
+                          return (
+                            <span
+                              key={row.element}
+                              className="px-2 py-0.5 rounded-full bg-[var(--aces-card-bg)] text-[10.5px] font-mono font-bold border border-[var(--aces-card-border)]"
+                            >
+                              {pl?.web_name || `#${row.element}`} {row.value}bps {bPts > 0 ? `(+${bPts})` : ''}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </section>
+          )}
+
+          {(['Starting XI', 'Substitutes'] as const).map((groupLabel) => {
+            const list = groupLabel === 'Starting XI' ? squad.starters : squad.bench
+            return (
+              <section key={groupLabel} className="rounded-2xl aces-surface-card overflow-hidden">
+                <div className="px-3.5 py-2 bg-[#320042] text-white text-[12px] font-extrabold flex items-center justify-between">
+                  <span>{groupLabel}</span>
+                  <span className="font-mono text-[#00FF87]">{list.length} Players</span>
+                </div>
+                <div className="divide-y divide-[var(--aces-card-border)]">
+                  {list.map((pick: any) => (
+                    <button
+                      key={pick.element}
+                      type="button"
+                      onClick={() => onSelectPlayer(pick)}
+                      className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--aces-pill-bg)]/50 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PlayerAvatar player={pick.player} size={36} ringState={pick.stat.defconAwarded ? 'cyan' : 'default'} />
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-bold truncate flex items-center gap-1.5">
+                            <span>{pick.player.web_name}</span>
+                            {pick.is_captain && <span className="px-1.5 rounded bg-[#F59E0B] text-[#22002E] text-[10px] font-black">C</span>}
+                            {pick.autoSubIn && <span className="px-1.5 rounded bg-[#00FF87] text-[#22002E] text-[9.5px] font-black">IN</span>}
+                          </div>
+                          <div className="text-[11px] opacity-70 font-mono tabular-nums">
+                            {pick.player.posLabel} • {formatOppShort(pick.stat, pick.player, index)} • BPS {pick.stat.bps}
+                            {pick.stat.defconThreshold ? ` • DC ${pick.stat.defcon}/${pick.stat.defconThreshold}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="font-mono text-[15px] font-extrabold tabular-nums shrink-0">
+                        {pick.effectiveMultiplier > 0 ? pick.effectivePoints * pick.effectiveMultiplier : pick.effectivePoints}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Auto-Sub Log & Live Tactical Pulse */}
+      {(squad.subLog.length > 0 || insights.length > 0) && (
+        <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
+          <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
+            Live Tactical Telemetry
+          </div>
+          {squad.subLog.map((s: any, idx: number) => (
+            <div
+              key={idx}
+              className="rounded-xl bg-[#00FF87]/15 border border-[#00FF87]/40 px-3 py-2 text-[12px] font-semibold flex items-center justify-between"
+            >
+              <span>
+                AUTO-SUB: <strong>{s.in.player.web_name}</strong> replaces {s.out.player.web_name}
+              </span>
+              <span className="font-mono font-extrabold text-[#006D36] dark:text-[#00FF87]">
+                +{s.in.effectivePoints} pts
+              </span>
+            </div>
+          ))}
+          {insights.slice(0, 3).map((ins: any, i: number) => (
+            <div key={i} className="text-[12px] leading-snug flex items-start gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[10px] font-bold shrink-0">
+                {ins.label}
+              </span>
+              <span className="opacity-85">{ins.text}</span>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  )
+}

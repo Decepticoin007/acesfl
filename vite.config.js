@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import intelHandler from './api/intel-feed.js'
+import lineupsHandler from './api/predicted-lineups.js'
 
 const FPL_BASE = 'https://fantasy.premierleague.com/api'
 const cache = new Map()
@@ -8,7 +11,7 @@ function getTtlMs(path) {
   if (path.includes('/live/') || path.startsWith('fixtures')) return 25_000
   if (path.startsWith('bootstrap-static')) return 180_000
   if (path.includes('/standings/')) return 60_000
-  if (path.includes('/picks/')) return 90_000
+  if (path.includes('/picks/') || path.includes('/element-summary/')) return 90_000
   return 60_000
 }
 
@@ -81,14 +84,36 @@ async function mapWithConcurrency(items, limit, fn) {
   return results
 }
 
+function adaptNodeRes(res) {
+  return {
+    setHeader: (k, v) => res.setHeader(k, v),
+    status: (code) => {
+      res.statusCode = code
+      return {
+        json: (obj) => {
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(obj))
+        },
+        send: (body) => res.end(body),
+      }
+    },
+  }
+}
+
 function fplProxyPlugin() {
   const handle = async (req, res, next) => {
     const rawUrl = req.url || ''
+
+    if (rawUrl.startsWith('/api/intel-feed')) {
+      return intelHandler(req, adaptNodeRes(res))
+    }
+    if (rawUrl.startsWith('/api/predicted-lineups')) {
+      return lineupsHandler(req, adaptNodeRes(res))
+    }
     if (!rawUrl.startsWith('/api/fpl')) return next()
 
     const urlObj = new URL(rawUrl, 'http://localhost')
 
-    // Batch endpoint for fetching mini-league picks concurrently
     if (urlObj.pathname === '/api/fpl-batch/picks') {
       const gw = urlObj.searchParams.get('gw')
       const idsParam = urlObj.searchParams.get('ids') || ''
@@ -117,7 +142,6 @@ function fplProxyPlugin() {
       return
     }
 
-    // Standard pass-through proxy: /api/fpl/<path>?<query>
     const subPath = urlObj.pathname.replace(/^\/api\/fpl\/?/, '') + urlObj.search
     if (!subPath || subPath.startsWith('..') || subPath.includes('://')) {
       res.statusCode = 400
@@ -126,7 +150,6 @@ function fplProxyPlugin() {
       return
     }
 
-    // Basic allowlist of public FPL endpoints
     const allowed = [
       'bootstrap-static/',
       'fixtures/',
@@ -163,7 +186,7 @@ function fplProxyPlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), fplProxyPlugin()],
+  plugins: [react(), tailwindcss(), fplProxyPlugin()],
   server: {
     port: 5173,
     host: true,

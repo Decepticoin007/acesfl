@@ -1,0 +1,369 @@
+// Multi-Period Beam Search Transfer Optimizer & Game-Theory Captaincy Leverage Engine
+import { solveProspectiveLineup } from './optimalLineup'
+import type { PlayerProjection } from './quantEngine'
+
+export type StrategyMode = 'shield' | 'sword'
+
+export interface TransferMoveOption {
+  outs: PlayerProjection[]
+  ins: PlayerProjection[]
+  hit: number
+  hitRecommended: boolean
+  costDiff: number
+  remainingBank: number
+  grossGain4Gw: number
+  netGain4Gw: number
+  nextGwGain: number
+  newTotalXp: number
+  rollStrategyNote?: string
+}
+
+export interface BeamPath {
+  label: string
+  actions: string[]
+  netGainWithFtFlex: number
+  hitTotal: number
+  finalXp: number
+}
+
+export interface CaptainLeverageRow {
+  row: PlayerProjection
+  xp: number
+  eoPct: number
+  leverageScore: number
+  shieldScore: number
+  swordScore: number
+}
+
+/**
+ * Exact 50% FPL sell-on price calculation:
+ * purchase_price + floor((now_cost - purchase_price) / 2) when now_cost > purchase_price, else now_cost
+ */
+export function computeSellPrice(
+  pick: any,
+  player: any,
+  transfersList: any[] = []
+): number {
+  if (!player) return 0
+  if (typeof pick?.selling_price === 'number' && pick.selling_price > 0) {
+    return pick.selling_price
+  }
+  let purchasePrice = pick?.purchase_price
+  if (typeof purchasePrice !== 'number' || purchasePrice <= 0) {
+    const latestIn = [...(transfersList || [])]
+      .sort((a, b) => (b.event || 0) - (a.event || 0))
+      .find((t) => t.element_in === player.id)
+    if (latestIn?.element_in_cost) {
+      purchasePrice = latestIn.element_in_cost
+    }
+  }
+  const nowCost = player.now_cost || 0
+  if (typeof purchasePrice === 'number' && purchasePrice > 0) {
+    if (nowCost <= purchasePrice) return nowCost
+    return purchasePrice + Math.floor((nowCost - purchasePrice) / 2)
+  }
+  // Fallback when purchase price is unavailable on public API: assume minor profit if positive event change
+  const estRise = Math.max(0, player.cost_change_start || 0)
+  return nowCost - Math.ceil(estRise / 2)
+}
+
+/**
+ * Evaluates a 15-man squad across GWs using valid formations + bench weights (18%/6%/2% or 100% BB)
+ */
+export function evaluateSquadHorizonWithBench(
+  squadIds: number[],
+  projections: { byPlayer: Map<number, PlayerProjection>; gws: number[] },
+  gws: number[],
+  benchBoostGw: number | null = null
+): number {
+  let sum = 0
+  for (const gw of gws) {
+    const solved = solveProspectiveLineup(squadIds, projections, gw, benchBoostGw === gw ? 'bboost' : null)
+    let benchWeighted = 0
+    if (benchBoostGw === gw) {
+      benchWeighted = solved.bench.reduce((s, r) => s + (r.gwScores[gw] || 0), 0)
+    } else {
+      const weights = [0.02, 0.18, 0.06, 0.02] // [GK sub, Sub 1, Sub 2, Sub 3]
+      solved.bench.forEach((r, idx) => {
+        benchWeighted += (r.gwScores[gw] || 0) * (weights[idx] ?? 0.02)
+      })
+    }
+    sum += solved.xiXp + solved.captainBonus + benchWeighted
+  }
+  return Math.round(sum * 100) / 100
+}
+
+/**
+ * Multi-Period Beam Search Transfer Optimizer across GW+1..GW+5.
+ * - Values each saved FT at ~2.0 xP flexibility
+ * - Applies 50% sell-on prices & max-3-per-club constraint
+ * - Recommends -4 hits strictly when Net 4-GW Gain > +6.0 xP
+ */
+export function runBeamSearchOptimizer(params: {
+  myPicks: any
+  bankTenths: number
+  freeTransfers: number
+  projections: { byPlayer: Map<number, PlayerProjection>; list: PlayerProjection[]; gws: number[] }
+  entryTransfers?: any[]
+  benchBoostGw?: number | null
+}) {
+  const { myPicks, bankTenths, freeTransfers, projections, entryTransfers = [], benchBoostGw = null } = params
+  const squadPicks = myPicks?.picks || []
+  const squadIds = squadPicks.map((p: any) => p.element)
+
+  if (squadIds.length !== 15 || projections.gws.length === 0) {
+    return {
+      base4GwXp: 0,
+      gws: [],
+      singleMoves: [] as TransferMoveOption[],
+      doubleMoves: [] as TransferMoveOption[],
+      beamPaths: [] as BeamPath[],
+      weakLinks: [] as Array<{ row: PlayerProjection; fourGwXp: number }>,
+      rollValueXp: 2.0,
+    }
+  }
+
+  const gws4 = projections.gws.slice(0, 4)
+  const gws5 = projections.gws.slice(0, 5)
+  const squadSet = new Set<number>(squadIds)
+  const squadRows = squadIds.map((id: number) => projections.byPlayer.get(id)).filter(Boolean) as PlayerProjection[]
+
+  const sellPriceMap = new Map<number, number>()
+  for (const pk of squadPicks) {
+    const row = projections.byPlayer.get(pk.element)
+    if (row) sellPriceMap.set(pk.element, computeSellPrice(pk, row.player, entryTransfers))
+  }
+
+  const clubCounts = new Map<number, number>()
+  for (const r of squadRows) {
+    clubCounts.set(r.player.team, (clubCounts.get(r.player.team) || 0) + 1)
+  }
+
+  const score4Gw = (row: PlayerProjection) => gws4.reduce((s, g) => s + (row.gwScores[g] || 0), 0)
+  const base4GwXp = evaluateSquadHorizonWithBench(squadIds, projections, gws4, benchBoostGw)
+  const nextGwBase = solveProspectiveLineup(squadIds, projections, gws4[0]).totalXp
+
+  // Shortlist candidates per position
+  const candidatesByPos: Record<number, PlayerProjection[]> = { 1: [], 2: [], 3: [], 4: [] }
+  for (const row of projections.list) {
+    if (squadSet.has(row.id)) continue
+    if (row.player.chance_of_playing_next_round === 0) continue
+    const pos = row.player.element_type
+    if (candidatesByPos[pos].length < 18) candidatesByPos[pos].push(row)
+  }
+
+  const byValue = [...projections.list].sort((a, b) => b.valuePerMillion - a.valuePerMillion)
+  for (const row of byValue) {
+    if (squadSet.has(row.id)) continue
+    if (row.player.chance_of_playing_next_round === 0) continue
+    const pos = row.player.element_type
+    if (!candidatesByPos[pos].some((c) => c.id === row.id) && candidatesByPos[pos].length < 24) {
+      candidatesByPos[pos].push(row)
+    }
+  }
+
+  const hit1 = freeTransfers >= 1 ? 0 : 4
+  const hit2 = freeTransfers >= 2 ? 0 : freeTransfers === 1 ? 4 : 8
+
+  // 1-Transfer Search
+  const singleMoves: TransferMoveOption[] = []
+  for (const outRow of squadRows) {
+    const pos = outRow.player.element_type
+    const sellPrice = sellPriceMap.get(outRow.id) ?? outRow.player.now_cost
+    const budget = sellPrice + bankTenths
+
+    for (const inRow of candidatesByPos[pos]) {
+      if (inRow.player.now_cost > budget) continue
+      const curClub = clubCounts.get(inRow.player.team) || 0
+      const effClub = inRow.player.team === outRow.player.team ? curClub - 1 : curClub
+      if (effClub >= 3) continue
+
+      const nextIds = squadIds.map((id: number) => (id === outRow.id ? inRow.id : id))
+      const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw)
+      const grossGain4Gw = Math.round((newXp - base4GwXp) * 100) / 100
+      const netGain4Gw = Math.round((grossGain4Gw - hit1) * 100) / 100
+      const nextGwGain =
+        Math.round((solveProspectiveLineup(nextIds, projections, gws4[0]).totalXp - nextGwBase) * 100) / 100
+
+      if (grossGain4Gw > 0.4) {
+        singleMoves.push({
+          outs: [outRow],
+          ins: [inRow],
+          hit: hit1,
+          hitRecommended: hit1 === 0 || netGain4Gw > 6.0,
+          costDiff: inRow.player.now_cost - sellPrice,
+          remainingBank: budget - inRow.player.now_cost,
+          grossGain4Gw,
+          netGain4Gw,
+          nextGwGain,
+          newTotalXp: newXp,
+        })
+      }
+    }
+  }
+  singleMoves.sort((a, b) => b.netGain4Gw - a.netGain4Gw)
+
+  // 2-Transfer Search
+  const doubleMoves: TransferMoveOption[] = []
+  const outCandidates = [...squadRows].sort((a, b) => score4Gw(a) - score4Gw(b)).slice(0, 7)
+  const seenPairs = new Set<string>()
+
+  for (let i = 0; i < outCandidates.length; i++) {
+    for (let j = i + 1; j < outCandidates.length; j++) {
+      const outA = outCandidates[i]
+      const outB = outCandidates[j]
+      const sellA = sellPriceMap.get(outA.id) ?? outA.player.now_cost
+      const sellB = sellPriceMap.get(outB.id) ?? outB.player.now_cost
+      const totalBudget = sellA + sellB + bankTenths
+
+      const poolA = candidatesByPos[outA.player.element_type].slice(0, 8)
+      const poolB = candidatesByPos[outB.player.element_type].slice(0, 8)
+
+      for (const inA of poolA) {
+        for (const inB of poolB) {
+          if (inA.id === inB.id) continue
+          if (inA.player.now_cost + inB.player.now_cost > totalBudget) continue
+
+          const pairKey = `${Math.min(outA.id, outB.id)}-${Math.max(outA.id, outB.id)}>${Math.min(inA.id, inB.id)}-${Math.max(inA.id, inB.id)}`
+          if (seenPairs.has(pairKey)) continue
+
+          const nextClub = new Map(clubCounts)
+          nextClub.set(outA.player.team, (nextClub.get(outA.player.team) || 1) - 1)
+          nextClub.set(outB.player.team, (nextClub.get(outB.player.team) || 1) - 1)
+          nextClub.set(inA.player.team, (nextClub.get(inA.player.team) || 0) + 1)
+          nextClub.set(inB.player.team, (nextClub.get(inB.player.team) || 0) + 1)
+          if ((nextClub.get(inA.player.team) || 0) > 3 || (nextClub.get(inB.player.team) || 0) > 3) continue
+
+          const rough = score4Gw(inA) + score4Gw(inB) - score4Gw(outA) - score4Gw(outB)
+          if (rough < hit2 + 2.5) continue
+          seenPairs.add(pairKey)
+
+          const nextIds = squadIds.map((id: number) =>
+            id === outA.id ? inA.id : id === outB.id ? inB.id : id
+          )
+          const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw)
+          const grossGain4Gw = Math.round((newXp - base4GwXp) * 100) / 100
+          const netGain4Gw = Math.round((grossGain4Gw - hit2) * 100) / 100
+          const hitRecommended = hit2 === 0 || netGain4Gw > 6.0
+
+          if (netGain4Gw > 0.5) {
+            doubleMoves.push({
+              outs: [outA, outB],
+              ins: [inA, inB],
+              hit: hit2,
+              hitRecommended,
+              costDiff: inA.player.now_cost + inB.player.now_cost - sellA - sellB,
+              remainingBank: totalBudget - inA.player.now_cost - inB.player.now_cost,
+              grossGain4Gw,
+              netGain4Gw,
+              nextGwGain:
+                Math.round((solveProspectiveLineup(nextIds, projections, gws4[0]).totalXp - nextGwBase) * 100) / 100,
+              newTotalXp: newXp,
+            })
+          }
+        }
+      }
+    }
+  }
+  doubleMoves.sort((a, b) => b.netGain4Gw - a.netGain4Gw)
+
+  // Multi-Period Beam Search across GW+1..GW+5 (comparing Roll FT +2.0 xP vs Move #1 vs Double Move)
+  const FT_FLEX_VALUE = 2.0
+  const beamPaths: BeamPath[] = []
+  const rollFtAvailableNext = Math.min(5, freeTransfers + 1)
+
+  // Path A: Roll FT in GW+1 (+2.0 xP flexibility), execute best double move in GW+2
+  const topDouble = doubleMoves[0]
+  if (topDouble) {
+    const rollScore = Math.round((topDouble.grossGain4Gw + FT_FLEX_VALUE) * 100) / 100
+    beamPaths.push({
+      label: `Roll FT in GW${gws4[0]} (+${FT_FLEX_VALUE.toFixed(1)} Flex) → Double Move GW${gws4[1] || gws4[0] + 1}`,
+      actions: [
+        `GW${gws4[0]}: Roll FT (${freeTransfers} → ${rollFtAvailableNext} FT)`,
+        `GW${gws4[1] || gws4[0] + 1}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')}`,
+      ],
+      netGainWithFtFlex: rollScore,
+      hitTotal: 0,
+      finalXp: Math.round((base4GwXp + rollScore) * 100) / 100,
+    })
+  }
+
+  // Path B: Immediate Move #1 now
+  const topSingle = singleMoves[0]
+  if (topSingle) {
+    beamPaths.push({
+      label: `Immediate Move #1 in GW${gws4[0]}`,
+      actions: [
+        `GW${gws4[0]}: ${topSingle.outs[0].player.web_name} → ${topSingle.ins[0].player.web_name} (${topSingle.hit > 0 ? `-${topSingle.hit} hit` : 'Free'})`,
+      ],
+      netGainWithFtFlex: topSingle.netGain4Gw,
+      hitTotal: topSingle.hit,
+      finalXp: topSingle.newTotalXp,
+    })
+  }
+
+  // Path C: Immediate Double Move (flagged if hit doesn't clear +6.0 xP hurdle)
+  if (topDouble && (topDouble.hit === 0 || topDouble.netGain4Gw > 6.0)) {
+    beamPaths.push({
+      label: `Aggressive 2-Move in GW${gws4[0]}`,
+      actions: [
+        `GW${gws4[0]}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')} (${topDouble.hit > 0 ? `-${topDouble.hit}` : 'Free'})`,
+      ],
+      netGainWithFtFlex: topDouble.netGain4Gw,
+      hitTotal: topDouble.hit,
+      finalXp: topDouble.newTotalXp,
+    })
+  }
+
+  beamPaths.sort((a, b) => b.netGainWithFtFlex - a.netGainWithFtFlex)
+
+  const weakLinks = [...squadRows]
+    .sort((a, b) => score4Gw(a) - score4Gw(b))
+    .slice(0, 4)
+    .map((r) => ({ row: r, fourGwXp: Math.round(score4Gw(r) * 100) / 100 }))
+
+  return {
+    base4GwXp,
+    gws: gws5,
+    singleMoves: singleMoves.slice(0, 8),
+    doubleMoves: doubleMoves.slice(0, 6),
+    beamPaths,
+    weakLinks,
+    rollValueXp: FT_FLEX_VALUE,
+  }
+}
+
+/**
+ * Game-Theory Captaincy Leverage:
+ * xP * (1 - MiniLeague_EO / 100) for Sword Mode vs xP * (1 + MiniLeague_EO / 200) for Shield Mode
+ */
+export function computeCaptaincyLeverage(
+  squadIds: number[],
+  projections: { byPlayer: Map<number, PlayerProjection>; gws: number[] },
+  gw: number,
+  eoRows: Array<{ id: number; eo: number }> = [],
+  mode: StrategyMode = 'shield'
+): CaptainLeverageRow[] {
+  const eoMap = new Map<number, number>(eoRows.map((r) => [r.id, r.eo]))
+  const rows: CaptainLeverageRow[] = []
+
+  for (const id of squadIds) {
+    const proj = projections?.byPlayer?.get(id)
+    if (!proj) continue
+    const xp = proj.gwScores[gw] ?? proj.nextXp ?? 0
+    const eoPct = eoMap.get(id) ?? Number(proj.player.selected_by_percent || 0)
+    const swordScore = Math.round(xp * (1 - Math.min(0.95, eoPct / 100) * 0.55) * 100) / 100
+    const shieldScore = Math.round(xp * (1 + Math.min(1.5, eoPct / 100) * 0.25) * 100) / 100
+    const leverageScore = mode === 'sword' ? swordScore : shieldScore
+    rows.push({
+      row: proj,
+      xp,
+      eoPct: Math.round(eoPct * 10) / 10,
+      leverageScore,
+      shieldScore,
+      swordScore,
+    })
+  }
+
+  return rows.sort((a, b) => b.leverageScore - a.leverageScore).slice(0, 5)
+}
