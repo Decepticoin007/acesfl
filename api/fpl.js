@@ -2,7 +2,7 @@
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
 
-const QUERY_ALLOWLIST = ['']
+const QUERY_ALLOWLIST = new Set(['event', 'page_standings'])
 const ALLOWED_PREFIXES = [
   'bootstrap-static/',
   'fixtures/',
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
   }
 
   const filteredRest = Object.fromEntries(
-    Object.entries(rest || {}).filter(([key]) => QUERY_ALLOWLIST.includes(key))
+    Object.entries(rest || {}).filter(([key]) => QUERY_ALLOWLIST.has(key))
   )
   const subPath = buildQueryString(filteredRest) ? `${normalizedPath}?${buildQueryString(filteredRest)}` : normalizedPath
 

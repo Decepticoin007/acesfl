@@ -4,7 +4,11 @@ vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => false, getPlatform: () => 'web' },
 }))
 
-import { fplApi, checkAndClearStaleSeasonCache } from '../src/lib/fplApi'
+import {
+  fplApi,
+  checkAndClearStaleSeasonCache,
+  clearPriorGameweekTransferCost,
+} from '../src/lib/fplApi'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -144,6 +148,80 @@ describe('fplApi picks helpers', () => {
       '/api/fpl-batch/history?ids=1,2',
       '/api/fpl/entry/2/history/',
     ])
+  })
+
+  it('loads every standings page and merges managers in page order', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url)
+        const page = Number(new URL(url, 'http://localhost').searchParams.get('page_standings'))
+        return json({
+          league: { id: 42 },
+          standings: {
+            has_next: page === 1,
+            results: [{ entry: page * 50 }],
+          },
+        })
+      })
+    )
+    const result = await fplApi.getClassicLeagueAllPages('42')
+    expect(result.standings.results.map((row: any) => row.entry)).toEqual([50, 100])
+    expect(calls).toEqual([
+      '/api/fpl/leagues-classic/42/standings/?page_standings=1',
+      '/api/fpl/leagues-classic/42/standings/?page_standings=2',
+    ])
+  })
+
+  it('chunks more than 50 manager picks into complete batches', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url)
+        const ids = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',')
+        return json({
+          picks: Object.fromEntries(ids.map((id) => [id, { picks: [{ element: Number(id) }] }])),
+          unavailable: [],
+        })
+      })
+    )
+    const ids = Array.from({ length: 51 }, (_, i) => String(i + 1))
+    const result = await fplApi.getBatchPicks(ids, 18)
+    expect(Object.keys(result)).toHaveLength(51)
+    expect(calls).toHaveLength(2)
+    expect(new URL(calls[0], 'http://localhost').searchParams.get('ids')!.split(',')).toHaveLength(50)
+    expect(new URL(calls[1], 'http://localhost').searchParams.get('ids')).toBe('51')
+  })
+
+  it('chunks more than 50 manager histories into complete batches', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url)
+        const ids = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',')
+        return json({
+          histories: Object.fromEntries(ids.map((id) => [id, { chips: [], current: [] }])),
+          unavailable: [],
+        })
+      })
+    )
+    const ids = Array.from({ length: 51 }, (_, i) => String(i + 1))
+    const result = await fplApi.getBatchHistories(ids)
+    expect(Object.keys(result)).toHaveLength(51)
+    expect(calls).toHaveLength(2)
+    expect(new URL(calls[0], 'http://localhost').searchParams.get('ids')!.split(',')).toHaveLength(50)
+    expect(new URL(calls[1], 'http://localhost').searchParams.get('ids')).toBe('51')
+  })
+
+  it('does not charge a previous gameweek hit to fallback picks', () => {
+    const picks = { entry_history: { event: 17, event_transfers_cost: 8 } }
+    const displayPicks = clearPriorGameweekTransferCost(picks, 18, 17)
+    expect(displayPicks.entry_history).toEqual({ event: 17, event_transfers_cost: 0 })
+    expect(picks.entry_history.event_transfers_cost).toBe(8)
+    expect(clearPriorGameweekTransferCost(picks, 17, 17)).toBe(picks)
   })
 
   it('clears stale season caches when the season signature changes', () => {
