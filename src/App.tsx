@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Calendar,
@@ -68,9 +68,11 @@ import { NotificationPrefsModal } from './components/NotificationPrefsModal'
 import { ShareCardModal, type ShareCardVariant } from './components/ShareCardModal'
 import { PlayerModal } from './components/PlayerModal'
 import { PitchView } from './components/PitchView'
-import { LeagueView } from './components/LeagueView'
-import { PlannerView } from './components/PlannerView'
-import { IntelView } from './components/IntelView'
+import { Suspense } from 'react'
+
+const LazyLeagueView = lazy(() => import('./components/LeagueView').then((mod) => ({ default: mod.LeagueView })))
+const LazyPlannerView = lazy(() => import('./components/PlannerView').then((mod) => ({ default: mod.PlannerView })))
+const LazyIntelView = lazy(() => import('./components/IntelView').then((mod) => ({ default: mod.IntelView })))
 import { CopilotDrawer } from './components/CopilotDrawer'
 
 const STORAGE_TEAM_KEY = 'fpl_command_team_id'
@@ -853,6 +855,7 @@ export default function App() {
       setError(`Refresh failed: ${err?.message || 'network error'}`)
     } finally {
       setRefreshing(false)
+      setNow(Date.now())
     }
   }, [refreshing, selectedGw, teamId, activeLeagueId, loadGwData, loadTeamData, loadLeagueData])
 
@@ -929,6 +932,11 @@ export default function App() {
                 ) : (
                   <span className="font-mono text-[11.5px] font-extrabold">GW{selectedGw}</span>
                 )}
+              </div>
+
+              {/* Last updated timestamp */}
+              <div className="text-[10px] font-mono text-white/60 tabular-nums">
+                {now > 0 ? `Last update: ${new Date(now).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}` : ''}
               </div>
 
               <div className="justify-self-end flex items-center gap-1">
@@ -1159,73 +1167,79 @@ export default function App() {
             )}
 
             {activeTab === 'leagues' && (
-              <LeagueView
-                key={`${activeLeagueId}-${selectedGw}`}
-                leagueRows={leagueRows}
-                leagueName={leagueName}
-                classicLeagues={classicLeagues}
-                activeLeagueId={activeLeagueId}
-                onSelectLeague={(id) => {
-                  localStorage.setItem(STORAGE_LEAGUE_KEY, id)
-                  setActiveLeagueId(id)
-                }}
-                loadingLeague={loadingLeague}
-                myTeamId={teamId}
-                mySquad={mySquad}
-                mySquadIds={mySquadIds}
-                gw={selectedGw || 1}
-                index={index}
-                projections={projections}
-                gwProjections={liveProjections}
-                eoData={eoData}
-                targetMeta={targetMeta}
-                onOpenPodiumShare={() => setShareModalState({ open: true, variant: 'podium' })}
-                onInspectTeam={(id) => {
-                  hapticTap()
-                  setInspectRivalId(String(id))
-                }}
-              />
+              <Suspense fallback={<div className="glass-sheet p-8 text-center opacity-80">Loading Leagues…</div>}>
+                <LazyLeagueView
+                  key={`${activeLeagueId}-${selectedGw}`}
+                  leagueRows={leagueRows}
+                  leagueName={leagueName}
+                  classicLeagues={classicLeagues}
+                  activeLeagueId={activeLeagueId}
+                  onSelectLeague={(id) => {
+                    localStorage.setItem(STORAGE_LEAGUE_KEY, id)
+                    setActiveLeagueId(id)
+                  }}
+                  loadingLeague={loadingLeague}
+                  myTeamId={teamId}
+                  mySquad={mySquad}
+                  mySquadIds={mySquadIds}
+                  gw={selectedGw || 1}
+                  index={index}
+                  projections={projections}
+                  gwProjections={liveProjections}
+                  eoData={eoData}
+                  targetMeta={targetMeta}
+                  onOpenPodiumShare={() => setShareModalState({ open: true, variant: 'podium' })}
+                  onInspectTeam={(id) => {
+                    hapticTap()
+                    setInspectRivalId(String(id))
+                  }}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'planner' && (
-              <PlannerView
-                subTab={plannerSubTab}
-                onChangeSubTab={setPlannerSubTab}
-                mySquad={mySquad}
-                baseSquad={baseSquad}
-                mySquadIds={planSquadIds}
-                revertedFromFreeHit={plan && currentGwId && plan.gw < currentGwId ? plan.gw : null}
-                projections={projections}
-                optResult={optResult}
-                chipStatus={chipStatus}
-                chipRecs={chipRecs}
-                chipRoadmap={chipRoadmap}
-                plannerDecision={plannerDecision}
-                priceData={priceData}
-                freeTransfers={freeTransfers}
-                onChangeFreeTransfers={setFreeTransfers}
-                bankTenths={bankTenths}
-                strategyMode={strategyMode}
-                eoData={eoData}
-                simOverrides={simOverrides}
-                onUpdateSim={handleUpdateSim}
-                onResetSim={() => setSimOverrides({})}
-                lineupsData={lineupsData}
-                loadingLineups={loadingLineups}
-              />
+              <Suspense fallback={<div className="glass-sheet p-8 text-center opacity-80">Loading Planner…</div>}>
+                <LazyPlannerView
+                  subTab={plannerSubTab}
+                  onChangeSubTab={setPlannerSubTab}
+                  mySquad={mySquad}
+                  baseSquad={baseSquad}
+                  mySquadIds={planSquadIds}
+                  revertedFromFreeHit={plan && currentGwId && plan.gw < currentGwId ? plan.gw : null}
+                  projections={projections}
+                  optResult={optResult}
+                  chipStatus={chipStatus}
+                  chipRecs={chipRecs}
+                  chipRoadmap={chipRoadmap}
+                  plannerDecision={plannerDecision}
+                  priceData={priceData}
+                  freeTransfers={freeTransfers}
+                  onChangeFreeTransfers={setFreeTransfers}
+                  bankTenths={bankTenths}
+                  strategyMode={strategyMode}
+                  eoData={eoData}
+                  simOverrides={simOverrides}
+                  onUpdateSim={handleUpdateSim}
+                  onResetSim={() => setSimOverrides({})}
+                  lineupsData={lineupsData}
+                  loadingLineups={loadingLineups}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'intel' && (
-              <IntelView
-                afdrMatrix={afdrMatrix}
-                mySquadTeamIds={mySquadTeamIds}
-                mySquadIds={mySquadIds}
-                priceData={priceData}
-                entry={entry}
-                entryHistory={entryHistory}
-                calibration={calibration}
-                onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
-              />
+              <Suspense fallback={<div className="glass-sheet p-8 text-center opacity-80">Loading Intel…</div>}>
+                <LazyIntelView
+                  afdrMatrix={afdrMatrix}
+                  mySquadTeamIds={mySquadTeamIds}
+                  mySquadIds={mySquadIds}
+                  priceData={priceData}
+                  entry={entry}
+                  entryHistory={entryHistory}
+                  calibration={calibration}
+                  onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
+                />
+              </Suspense>
             )}
           </>
         )}
@@ -1438,7 +1452,8 @@ export default function App() {
           setStrategyMode(m)
           localStorage.setItem(STORAGE_MODE_KEY, m)
         }}
-        buzzChips={intelFeed?.buzzChips || []}
+        buzzChips={intelFeed?.buzzChips ?? []}
+        showBuzz={!!intelFeed}
         ctx={{
           gw: selectedGw || 1,
           mySquad,

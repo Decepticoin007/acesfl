@@ -123,6 +123,7 @@ export function CopilotDrawer({
   strategyMode,
   onChangeStrategyMode,
   buzzChips,
+  showBuzz,
   ctx,
 }: {
   open: boolean
@@ -130,6 +131,7 @@ export function CopilotDrawer({
   strategyMode: StrategyMode
   onChangeStrategyMode: (m: StrategyMode) => void
   buzzChips: Array<{ id: string; label: string; detail: string; tone: string }>
+  showBuzz: boolean
   ctx: {
     gw: number
     mySquad: any
@@ -288,6 +290,7 @@ export function CopilotDrawer({
           )}
 
           {/* 3 Live Creator & Injury Buzz Chips */}
+          {showBuzz && (
           <div className="flex flex-col gap-1">
             <div className="text-[10.5px] font-extrabold uppercase tracking-wider opacity-65">
               Creator &amp; Injury Buzz
@@ -305,6 +308,7 @@ export function CopilotDrawer({
               ))}
             </div>
           </div>
+          )}
 
           {/* Quick Prompts */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">

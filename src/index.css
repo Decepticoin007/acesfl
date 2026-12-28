@@ -221,3 +221,18 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Focus-visible accessibility */
+:focus-visible {
+  outline: 2px solid var(--aces-magenta);
+  outline-offset: 2px;
+}
+
+/* Improve keyboard focus on interactive elements */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--aces-magenta);
+  outline-offset: 2px;
+  background-color: rgba(4, 245, 255, 0.15);
+}
