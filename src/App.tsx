@@ -738,26 +738,6 @@ export default function App() {
   const provOverallTotal =
     prevOverallTotal != null && mySquad ? prevOverallTotal + mySquad.netPoints : myBaseHistory.total_points
 
-  // Season Target Progress Calculation
-  const targetMeta = useMemo(() => {
-    const or = entry?.summary_overall_rank || 1_000_000
-    if (seasonTarget === 'ml1') {
-      const myR = leagueRows.find((r) => String(r.entry) === String(teamId))
-      const topR = leagueRows[0]
-      const gap = myR && topR ? topR.liveTotal - myR.liveTotal : 0
-      const pct = gap <= 0 ? 100 : Math.max(15, Math.min(96, 100 - gap * 1.2))
-      return {
-        label: gap <= 0 ? '#1 Mini-League Leader' : `${gap} pts behind #1`,
-        pct,
-      }
-    }
-    const goalRank = seasonTarget === 'top10k' ? 10_000 : seasonTarget === 'top50k' ? 50_000 : 100_000
-    const goalLabel = seasonTarget === 'top10k' ? 'Top 10k' : seasonTarget === 'top50k' ? 'Top 50k' : 'Top 100k'
-    if (or <= goalRank) return { label: `Inside ${goalLabel} (${formatRank(or)})`, pct: 100 }
-    const ratio = Math.max(12, Math.min(95, Math.round((Math.log10(10_000_000 / or) / Math.log10(10_000_000 / goalRank)) * 100)))
-    return { label: `${formatRank(or)} → ${goalLabel}`, pct: ratio }
-  }, [seasonTarget, entry, leagueRows, teamId])
-
   const hindsight = useMemo(() => solveRetrospectiveHindsight(mySquad), [mySquad])
   const seasonHindsight = useMemo(() => computeSeasonHindsightSummary(entryHistory), [entryHistory])
   const careerStats = useMemo(() => computeCareerStats(entryHistory), [entryHistory])
@@ -967,20 +947,6 @@ export default function App() {
                     <div className="font-mono text-[15px] font-extrabold tabular-nums leading-tight">
                       {formatRank(provOverallTotal)}
                     </div>
-                  </div>
-                </div>
-
-                {/* Season Target Progress */}
-                <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1.5">
-                  <div className="flex items-center justify-between text-[10.5px] mb-1">
-                    <span className="font-bold text-white/85">Season Target</span>
-                    <span className="font-mono font-bold text-[#00FF87] tabular-nums">{targetMeta.label}</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-[#1A0024] overflow-hidden">
-                    <div
-                      style={{ width: `${targetMeta.pct}%` }}
-                      className="h-full rounded-full bg-gradient-to-r from-[#00FF87] to-[#04F5FF]"
-                    />
                   </div>
                 </div>
               </>
