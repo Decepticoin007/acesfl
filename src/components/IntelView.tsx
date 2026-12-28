@@ -71,7 +71,7 @@ export function IntelView({
                 setSubTab(t.id as any)
               }}
               className={`py-1.5 rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
-                active ? 'bg-[#320042] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
+                active ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
               }`}
             >
               {t.label}
@@ -94,7 +94,7 @@ export function IntelView({
                     setFdrMode(m)
                   }}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-bold capitalize cursor-pointer ${
-                    fdrMode === m ? 'bg-[#320042] text-[#00FF87]' : 'opacity-75'
+                    fdrMode === m ? 'bg-[var(--aces-header-start)] text-[#00FF87]' : 'opacity-75'
                   }`}
                 >
                   {m}
@@ -110,7 +110,7 @@ export function IntelView({
               }}
               className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
                 myTeamsOnly
-                  ? 'bg-[#320042] text-[#00FF87] border-[#320042]'
+                  ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
                   : 'aces-surface-card'
               }`}
             >
@@ -119,7 +119,7 @@ export function IntelView({
           </div>
 
           <section className="rounded-2xl aces-surface-card overflow-hidden">
-            <div className="px-3 py-2 bg-[#320042] text-white flex items-center justify-between text-[11.5px] font-extrabold">
+            <div className="px-3 py-2 bg-[var(--aces-header-start)] text-white flex items-center justify-between text-[11.5px] font-extrabold">
               <span>Dixon-Coles Adaptive FDR (1.0–5.0)</span>
               <span className="font-mono text-[#04F5FF] uppercase">{fdrMode}</span>
             </div>
@@ -221,7 +221,7 @@ export function IntelView({
                   setPriceTab(pt.id as any)
                 }}
                 className={`py-1 rounded-full text-[11px] font-bold cursor-pointer ${
-                  priceTab === pt.id ? 'bg-[#320042] text-[#00FF87]' : 'opacity-75'
+                  priceTab === pt.id ? 'bg-[var(--aces-header-start)] text-[#00FF87]' : 'opacity-75'
                 }`}
               >
                 {pt.label}
@@ -254,7 +254,7 @@ export function IntelView({
                           {pl.teamShort} • {formatPrice(pl.now_cost)}
                         </span>
                         {owned && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#320042] text-[#00FF87] text-[9.5px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--aces-header-start)] text-[#00FF87] text-[9.5px] font-bold">
                             OWNED
                           </span>
                         )}

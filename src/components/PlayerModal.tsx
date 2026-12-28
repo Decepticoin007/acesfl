@@ -89,7 +89,7 @@ export function PlayerModal({
       aria-label={`Player inspection: ${player.web_name}`}
     >
       <div
-        className="w-full max-w-md glass-sheet rounded-t-3xl border-t border-white/15 p-4 pb-8 text-white max-h-[88vh] overflow-y-auto flex flex-col gap-3.5"
+        className="w-full max-w-md glass-sheet rounded-t-3xl border-t border-white/15 p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[88dvh] overflow-y-auto flex flex-col gap-3.5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center">
@@ -106,7 +106,7 @@ export function PlayerModal({
                 ringState={stat.defconAwarded ? 'cyan' : stat.livePoints >= 6 ? 'mint' : 'default'}
                 pulse={stat.inPlay && stat.livePoints >= 6}
               />
-              <span className="absolute -bottom-0.5 -right-0.5 px-1.5 py-0.5 rounded-full bg-[#320042] border border-white/80 font-mono text-[10px] font-bold text-white shadow">
+              <span className="absolute -bottom-0.5 -right-0.5 px-1.5 py-0.5 rounded-full bg-[var(--aces-header-start)] border border-white/80 font-mono text-[10px] font-bold text-white shadow">
                 {player.teamObj?.short_name || '—'}
               </span>
             </div>
@@ -121,8 +121,8 @@ export function PlayerModal({
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${
                       projection.archetype === 'High-Floor Anchor'
-                        ? 'bg-[#0D0A12] text-[#04F5FF] border-[#04F5FF]/60'
-                        : 'bg-[#320042] text-[#00FF87] border-[#00FF87]/60'
+                        ? 'bg-[var(--aces-obsidian-slate)] text-[#04F5FF] border-[#04F5FF]/60'
+                        : 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#00FF87]/60'
                     }`}
                   >
                     <span
@@ -174,20 +174,20 @@ export function PlayerModal({
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="text-[13px] font-extrabold">5-Component xP Model</h3>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] border border-[#00FF87]/40 font-mono text-[11.5px] font-bold tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] border border-[#00FF87]/40 font-mono text-[11.5px] font-bold tabular-nums">
                 GW{gw} xP: {bd.total.toFixed(1)}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
-              <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-2.5">
                 <div className="text-[10.5px] text-white/65 font-bold">1. xMins</div>
                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
                   {bd.xMins.toFixed(2)}{' '}
                   <span className="text-[#00FF87]">({Math.round(bd.pPlay * 100)}% to play)</span>
                 </div>
               </div>
-              <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-2.5">
                 <div className="text-[10.5px] text-white/65 font-bold">2. xAttack</div>
                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
                   {bd.xAttack.toFixed(2)}{' '}
@@ -196,14 +196,14 @@ export function PlayerModal({
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-2.5">
                 <div className="text-[10.5px] text-white/65 font-bold">3. xCleanSheet</div>
                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
                   {bd.xCleanSheet.toFixed(2)}{' '}
                   <span className="text-[#00FF87]">({Math.round(bd.pCs * 100)}% CS)</span>
                 </div>
               </div>
-              <div className="rounded-xl bg-[#0D0A12]/80 border border-[#04F5FF]/35 p-2.5">
+              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-[#04F5FF]/35 p-2.5">
                 <div className="text-[10.5px] text-[#04F5FF] font-bold">4. xDEFCON</div>
                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
                   {bd.xDEFCON.toFixed(2)}{' '}
@@ -213,7 +213,7 @@ export function PlayerModal({
             </div>
 
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-2.5">
                 <div className="text-[10.5px] text-white/65 font-bold">5. Bonus − cards</div>
                 <div className="font-mono text-[12px] font-bold text-[#00FF87] tabular-nums mt-0.5">
                   {bd.xBonus.toFixed(2)}
@@ -232,7 +232,7 @@ export function PlayerModal({
 
         {/* Last 6 Matches DEFCON Bar Chart */}
         {player.element_type >= 2 && (
-          <section className="rounded-2xl bg-[#0D0A12]/85 border border-white/10 p-3">
+          <section className="rounded-2xl bg-[var(--aces-obsidian-slate)]/85 border border-white/10 p-3">
             <div className="flex items-center justify-between gap-2 mb-1">
               <h3 className="text-[12px] font-extrabold">Last 6 Matches DEFCON</h3>
               <span className="px-2 py-0.5 rounded-full bg-[#064E3B] text-[#00FF87] border border-[#00FF87]/40 font-mono text-[10.5px] font-bold tabular-nums">
@@ -274,7 +274,7 @@ export function PlayerModal({
                         className={`w-full rounded-t ${
                           hit
                             ? 'bg-gradient-to-t from-[#064E3B] to-[#00FF87]'
-                            : 'bg-[#320042] border border-white/25'
+                            : 'bg-[var(--aces-header-start)] border border-white/25'
                         }`}
                       />
                       <span className="text-[10px] font-bold text-white/70">G{h.round}</span>
@@ -287,7 +287,7 @@ export function PlayerModal({
         )}
 
         {/* Live Match Event Breakdown */}
-        <section className="rounded-2xl bg-[#0D0A12]/80 border border-white/10 p-3 flex flex-col gap-2">
+        <section className="rounded-2xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-extrabold flex items-center gap-1.5">
               <Activity size={13} className="text-[#00FF87]" /> Live Match Breakdown

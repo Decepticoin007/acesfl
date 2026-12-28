@@ -57,7 +57,7 @@ export function NotificationPrefsModal({
       aria-label="Settings & Notification Preferences"
     >
       <div
-        className="w-full max-w-md glass-sheet-light rounded-t-3xl border-t border-[var(--aces-card-border)] p-4 pb-8 max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-md glass-sheet-light rounded-t-3xl border-t border-[var(--aces-card-border)] p-4 pb-[max(2rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center mb-3">
@@ -66,7 +66,7 @@ export function NotificationPrefsModal({
 
         <header className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--aces-card-border)]">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-full bg-[#320042] text-[#00FF87] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] flex items-center justify-center">
               <Bell size={17} />
             </div>
             <div>
@@ -102,7 +102,7 @@ export function NotificationPrefsModal({
                       onChangeThemeMode(m)
                     }}
                     className={`px-3 py-1 rounded-full text-[11.5px] font-bold capitalize cursor-pointer transition-colors ${
-                      themeMode === m ? 'bg-[#320042] text-[#00FF87]' : 'opacity-70'
+                      themeMode === m ? 'bg-[var(--aces-header-start)] text-[#00FF87]' : 'opacity-70'
                     }`}
                   >
                     {m}
@@ -144,7 +144,7 @@ export function NotificationPrefsModal({
                     onRequestNotificationPermission()
                   }}
                   disabled={notificationPermission === 'unsupported'}
-                  className="px-2.5 py-1 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[10.5px] font-bold disabled:opacity-50 cursor-pointer"
+                  className="px-2.5 py-1 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] font-mono text-[10.5px] font-bold disabled:opacity-50 cursor-pointer"
                 >
                   {notificationPermission === 'denied'
                     ? 'BLOCKED IN BROWSER'
@@ -171,7 +171,7 @@ export function NotificationPrefsModal({
                     prefs[row.key] ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
                   }`}
                 >
-                  <span className="w-7 h-7 rounded-full bg-[#320042] shadow" />
+                  <span className="w-7 h-7 rounded-full bg-[var(--aces-header-start)] shadow" />
                 </button>
               </div>
             ))}
@@ -193,7 +193,7 @@ export function NotificationPrefsModal({
                 prefs.hapticsEnabled ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
               }`}
             >
-              <span className="w-7 h-7 rounded-full bg-[#320042] shadow" />
+              <span className="w-7 h-7 rounded-full bg-[var(--aces-header-start)] shadow" />
             </button>
           </section>
 
@@ -201,7 +201,7 @@ export function NotificationPrefsModal({
             <a
               href="/downloads/acesfl.apk"
               download="acesfl.apk"
-              className="rounded-2xl bg-[#320042] text-white p-3.5 flex items-center justify-between gap-2 border border-[#04F5FF]/40"
+              className="rounded-2xl bg-[var(--aces-header-start)] text-white p-3.5 flex items-center justify-between gap-2 border border-[#04F5FF]/40"
             >
               <div>
                 <div className="text-[13px] font-extrabold">Download Android APK</div>

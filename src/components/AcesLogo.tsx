@@ -3,7 +3,7 @@ export function AcesLogo({ size = 36, className = '' }: { size?: number; classNa
   return (
     <div
       style={{ width: size, height: size }}
-      className={`rounded-[10px] bg-[#320042] border border-[#00FF87]/45 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+      className={`rounded-[10px] bg-[var(--aces-header-start)] border border-[#00FF87]/45 flex items-center justify-center shrink-0 shadow-sm ${className}`}
       aria-label="AcesFL Logo"
     >
       <svg

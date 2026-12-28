@@ -54,11 +54,11 @@ export function PlayerAvatar({
   return (
     <div
       style={{ width: size, height: size }}
-      className={`relative rounded-full overflow-hidden bg-[#22002E] flex items-center justify-center shrink-0 shadow-md ${ringClass} ${
+      className={`relative rounded-full overflow-hidden bg-[var(--aces-header-end)] flex items-center justify-center shrink-0 shadow-md ${ringClass} ${
         pulse ? 'goal-pulse-ring' : ''
       } ${className}`}
     >
-      <div className="w-full h-full flex items-center justify-center bg-[#320042]/90 p-1.5">
+      <div className="w-full h-full flex items-center justify-center bg-[var(--aces-header-start)]/90 p-1.5">
         <JerseyIcon shortName={teamShort} isGk={isGk} />
       </div>
     </div>

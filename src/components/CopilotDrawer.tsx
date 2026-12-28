@@ -191,7 +191,7 @@ export function CopilotDrawer({
       aria-label="AcesFL Copilot"
     >
       <div
-        className="w-full max-w-md glass-sheet-light rounded-t-3xl overflow-hidden max-h-[86vh] flex flex-col"
+        className="w-full max-w-md glass-sheet-light rounded-t-3xl overflow-hidden max-h-[86dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Purple Header */}
@@ -301,7 +301,7 @@ export function CopilotDrawer({
                   key={chip.id}
                   type="button"
                   onClick={() => sendQuestion(chip.detail || chip.label)}
-                  className="px-2.5 py-1 rounded-full bg-[#320042] text-[#00FF87] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Sparkles size={10} /> {chip.label}
                 </button>
@@ -330,7 +330,7 @@ export function CopilotDrawer({
                 key={i}
                 className={`rounded-2xl p-3 text-[12.5px] leading-relaxed ${
                   m.role === 'user'
-                    ? 'bg-[#320042] text-white self-end max-w-[85%] font-semibold'
+                    ? 'bg-[var(--aces-header-start)] text-white self-end max-w-[85%] font-semibold'
                     : 'aces-surface-card self-start max-w-[95%]'
                 }`}
               >
@@ -364,7 +364,7 @@ export function CopilotDrawer({
           <button
             type="submit"
             aria-label="Send message"
-            className="w-10 h-10 rounded-full bg-[#320042] text-[#00FF87] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] flex items-center justify-center cursor-pointer shrink-0"
           >
             <Send size={15} />
           </button>

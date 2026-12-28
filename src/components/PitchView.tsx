@@ -78,7 +78,7 @@ function PitchNode({
       {/* Top Floating Micro Badges */}
       <div className="min-h-[18px] mb-0.5 flex items-center justify-center gap-0.5 flex-wrap">
         {stat.provBonus > 0 && (
-          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
+          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
             +{stat.provBonus * Math.max(1, effectiveMultiplier)}b
           </span>
         )}
@@ -134,11 +134,11 @@ function PitchNode({
         }`}
       >
         <div className="px-1 py-[3px] bg-white">
-          <p className="text-[11px] font-bold text-[#260033] truncate leading-none">
+          <p className="text-[11px] font-bold text-[var(--aces-text)] truncate leading-none">
             {player.web_name}
           </p>
         </div>
-        <div className="px-1 py-[3px] bg-[#320042] text-white flex items-center justify-center gap-1">
+        <div className="px-1 py-[3px] bg-[var(--aces-header-start)] text-white flex items-center justify-center gap-1">
           <p
             className={`font-mono text-[12px] font-extrabold tabular-nums leading-none ${
               stat.livePoints >= 6 ? 'text-[#00FF87]' : 'text-white'
@@ -148,7 +148,7 @@ function PitchNode({
           </p>
         </div>
         {stat.defconThreshold && stat.defcon > 0 && (
-          <div className="px-1 py-[2px] bg-[#22002E]">
+          <div className="px-1 py-[2px] bg-[var(--aces-header-end)]">
             <div className="flex items-center justify-between text-[8.5px] font-mono font-bold text-[#04F5FF] leading-none mb-[2px]">
               <span>DC</span>
               <span>
@@ -230,7 +230,7 @@ export function PitchView({
                 }}
                 className={`px-3 py-1 rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#320042] text-[#00FF87] shadow-sm'
+                    ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
                     : 'text-[var(--aces-text-muted)]'
                 }`}
               >
@@ -379,7 +379,7 @@ export function PitchView({
                 hapticTap()
                 setShowBpsFeed((v) => !v)
               }}
-              className="px-3 py-1 rounded-full bg-[#320042] text-[#00FF87] text-[11px] font-bold cursor-pointer"
+              className="px-3 py-1 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] text-[11px] font-bold cursor-pointer"
             >
               {showBpsFeed ? 'Hide Live BPS Feed' : `Live BPS Feed (${liveFixtures.length})`}
             </button>
@@ -436,7 +436,7 @@ export function PitchView({
             const list = groupLabel === 'Starting XI' ? squad.starters : squad.bench
             return (
               <section key={groupLabel} className="rounded-2xl aces-surface-card overflow-hidden">
-                <div className="px-3.5 py-2 bg-[#320042] text-white text-[12px] font-extrabold flex items-center justify-between">
+                <div className="px-3.5 py-2 bg-[var(--aces-header-start)] text-white text-[12px] font-extrabold flex items-center justify-between">
                   <span>{groupLabel}</span>
                   <span className="font-mono text-[#00FF87]">{list.length} Players</span>
                 </div>

@@ -98,7 +98,7 @@ export function PlannerView({
                 onChangeSubTab(t.id as any)
               }}
               className={`py-1.5 rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
-                active ? 'bg-[#320042] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
+                active ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
               }`}
             >
               {t.label}
@@ -209,7 +209,7 @@ export function PlannerView({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[10.5px] font-bold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] font-mono text-[10.5px] font-bold">
                       Path #{idx + 1}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87] font-mono text-[11px] font-extrabold tabular-nums">
@@ -291,7 +291,7 @@ export function PlannerView({
                           hapticTap()
                           setCompareMove(mv)
                         }}
-                        className="px-2.5 py-1 rounded-full bg-[#320042] text-[#00FF87] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <GitCompare size={12} /> Compare
                       </button>
@@ -376,7 +376,7 @@ export function PlannerView({
                           }}
                           className={`px-2 py-1 min-h-10 rounded-lg font-mono text-[10.5px] font-bold border cursor-pointer ${
                             val > 0
-                              ? 'bg-[#320042] text-[#00FF87] border-[#00FF87]'
+                              ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#00FF87]'
                               : 'bg-[var(--aces-pill-bg)] border-transparent'
                           }`}
                         >
@@ -396,7 +396,7 @@ export function PlannerView({
       {/* 20-TEAM PREDICTED LINEUPS SUB-VIEW */}
       {subTab === 'lineups' && (
         <div className="flex flex-col gap-3">
-          <div className="rounded-2xl bg-[#320042] text-white px-3.5 py-2.5 flex items-center justify-between text-[11.5px]">
+          <div className="rounded-2xl bg-[var(--aces-header-start)] text-white px-3.5 py-2.5 flex items-center justify-between text-[11.5px]">
             <span className="font-extrabold">GW{lineupsData?.gw || planGw} • 20-Team Predicted Lineups</span>
             <span className="font-mono text-[#00FF87]">
               {loadingLineups ? 'Syncing…' : `${clubs.length} Clubs Synced`}
@@ -417,7 +417,7 @@ export function PlannerView({
                   }}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold border cursor-pointer ${
                     active
-                      ? 'bg-[#320042] text-[#00FF87] border-[#320042]'
+                      ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
                       : 'aces-surface-card'
                   }`}
                 >
@@ -498,7 +498,7 @@ export function PlannerView({
           aria-modal="true"
         >
           <div
-            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white max-h-[85vh] overflow-y-auto flex flex-col gap-3"
+            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[85dvh] overflow-y-auto flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-center mb-3">
@@ -525,7 +525,7 @@ export function PlannerView({
               {chipRecs.map((c) => (
                 <div
                   key={c.chip}
-                  className="rounded-2xl bg-[#1A1423] border border-white/15 p-3 flex items-center justify-between gap-2"
+                  className="rounded-2xl bg-[var(--aces-card-bg)] border border-white/15 p-3 flex items-center justify-between gap-2"
                 >
                   <div>
                     <div className="text-[13px] font-extrabold flex items-center gap-1.5">
@@ -575,7 +575,7 @@ export function PlannerView({
           aria-modal="true"
         >
           <div
-            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white max-h-[85vh] overflow-y-auto flex flex-col gap-3"
+            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[85dvh] overflow-y-auto flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-center mb-3">
@@ -602,7 +602,7 @@ export function PlannerView({
               ].map((side) => (
                 <div
                   key={side.label}
-                  className={`rounded-2xl bg-[#1A1423] border ${side.tone} p-3 flex flex-col items-center text-center gap-1.5`}
+                  className={`rounded-2xl bg-[var(--aces-card-bg)] border ${side.tone} p-3 flex flex-col items-center text-center gap-1.5`}
                 >
                   <span className="font-mono text-[10px] font-bold opacity-75">{side.label}</span>
                   <PlayerAvatar player={side.row.player} size={50} />

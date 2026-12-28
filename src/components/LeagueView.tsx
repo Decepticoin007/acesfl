@@ -146,7 +146,7 @@ export function LeagueView({
             hapticTap()
             onOpenPodiumShare()
           }}
-          className="px-3 py-2 rounded-full bg-[#320042] text-[#00FF87] text-[11.5px] font-extrabold flex items-center gap-1 shrink-0 shadow cursor-pointer"
+          className="px-3 py-2 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] text-[11.5px] font-extrabold flex items-center gap-1 shrink-0 shadow cursor-pointer"
         >
           <Trophy size={13} /> Podium
         </button>
@@ -175,7 +175,7 @@ export function LeagueView({
                 setSubTab(t.id as any)
               }}
               className={`py-1.5 rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
-                active ? 'bg-[#320042] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
+                active ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm' : 'text-[var(--aces-text-muted)]'
               }`}
             >
               {t.label}
@@ -245,7 +245,7 @@ export function LeagueView({
             />
             <button
               type="submit"
-              className="px-3.5 py-1.5 rounded-full bg-[#320042] text-white text-[11.5px] font-bold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-[var(--aces-header-start)] text-white text-[11.5px] font-bold cursor-pointer"
             >
               Load
             </button>
@@ -253,7 +253,7 @@ export function LeagueView({
 
           {/* Standings Table */}
           <section className="rounded-2xl aces-surface-card overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-[#320042] text-white flex items-center justify-between">
+            <div className="px-3.5 py-2.5 bg-[var(--aces-header-start)] text-white flex items-center justify-between">
               <span className="text-[13px] font-extrabold truncate">{leagueName || 'Mini-League'}</span>
               <span className="font-mono text-[11px] font-bold text-[#00FF87]">
                 {loadingLeague ? 'Syncing…' : `${leagueRows.length} Managers`}
@@ -367,7 +367,7 @@ export function LeagueView({
                   }}
                   className={`px-3 py-1.5 rounded-full text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer border ${
                     active
-                      ? 'bg-[#320042] text-[#00FF87] border-[#320042]'
+                      ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
                       : 'aces-surface-card'
                   }`}
                 >
@@ -558,7 +558,7 @@ export function LeagueView({
                   onClick={() => handleVote(entry.playerId)}
                   className={`rounded-2xl p-3 border text-left transition-all cursor-pointer ${
                     voted
-                      ? 'bg-[#320042] text-white border-[#00FF87]'
+                      ? 'bg-[var(--aces-header-start)] text-white border-[#00FF87]'
                       : 'bg-[var(--aces-pill-bg)]/55 border-[var(--aces-card-border)]'
                   }`}
                 >

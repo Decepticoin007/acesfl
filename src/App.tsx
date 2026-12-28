@@ -857,7 +857,7 @@ export default function App() {
                           .filter((ev: any) => ev.id <= (currentGwObj?.id || 38))
                           .reverse()
                           .map((ev: any) => (
-                            <option key={ev.id} value={ev.id} className="text-[#260033]">
+                            <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
                               GW{ev.id} {ev.is_current ? '(Live)' : ''}
                             </option>
                           ))}
@@ -1036,7 +1036,7 @@ export default function App() {
         {inAppNotification && (
           <div
             role="status"
-            className="rounded-2xl bg-[#320042] text-white border border-[#00FF87]/50 px-3 py-2.5 flex items-start justify-between gap-2 shadow-lg"
+            className="rounded-2xl bg-[var(--aces-header-start)] text-white border border-[#00FF87]/50 px-3 py-2.5 flex items-start justify-between gap-2 shadow-lg"
           >
             <div className="min-w-0">
               <div className="text-[12.5px] font-extrabold">{inAppNotification.title}</div>
@@ -1284,7 +1284,7 @@ export default function App() {
                   <motion.div
                     layoutId="acesfl-nav-pill"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[#320042] shadow-sm -z-10"
+                    className="absolute inset-0 rounded-xl bg-[var(--aces-header-start)] shadow-sm -z-10"
                   />
                 )}
                 <Icon size={16} />
@@ -1378,7 +1378,7 @@ export default function App() {
             className="min-h-full w-full max-w-md mx-auto bg-[var(--aces-bg)] p-2.5 pb-10 flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="sticky top-0 z-10 rounded-2xl bg-[#320042] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg">
+            <header className="sticky top-0 z-10 rounded-2xl bg-[var(--aces-header-start)] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#04F5FF]">
                   Rival Scouting • Read-only

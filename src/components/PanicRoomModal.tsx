@@ -33,7 +33,7 @@ export function PanicRoomModal({
       aria-label="Panic Room Deadline Alerts"
     >
       <div
-        className="w-full max-w-md glass-sheet rounded-t-3xl border-t border-[#EF4444]/60 p-4 pb-8 text-white max-h-[85vh] overflow-y-auto"
+        className="w-full max-w-md glass-sheet rounded-t-3xl border-t border-[#EF4444]/60 p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center mb-3">
@@ -69,7 +69,7 @@ export function PanicRoomModal({
 
         <div className="flex flex-col gap-3 mt-4">
           {activeAlerts.length === 0 ? (
-            <div className="rounded-2xl bg-[#1A1423] border border-[#00FF87]/40 p-4 flex items-center gap-3">
+            <div className="rounded-2xl bg-[var(--aces-card-bg)] border border-[#00FF87]/40 p-4 flex items-center gap-3">
               <CheckCircle2 size={24} className="text-[#00FF87] shrink-0" />
               <div>
                 <div className="text-[13.5px] font-bold text-white">Zero Critical Vulnerabilities</div>
@@ -82,7 +82,7 @@ export function PanicRoomModal({
             activeAlerts.map((alert) => (
               <article
                 key={alert.id}
-                className={`rounded-2xl bg-[#1A1423] border p-3.5 flex flex-col gap-2 ${
+                className={`rounded-2xl bg-[var(--aces-card-bg)] border p-3.5 flex flex-col gap-2 ${
                   alert.severity === 'critical' ? 'border-[#FF2882]' : 'border-[#F59E0B]'
                 }`}
               >

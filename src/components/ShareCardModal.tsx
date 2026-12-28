@@ -90,7 +90,7 @@ export function ShareCardModal({
       aria-label="Share AcesFL Card"
     >
       <div
-        className="w-full max-w-md glass-sheet rounded-3xl border border-white/15 p-4 text-white max-h-[92vh] overflow-y-auto flex flex-col gap-3"
+        className="w-full max-w-md glass-sheet rounded-3xl border border-white/15 p-4 text-white max-h-[92dvh] overflow-y-auto flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between">
@@ -275,7 +275,7 @@ export function ShareCardModal({
                   <div className="font-mono text-[11.5px] font-extrabold tabular-nums">
                     {top3[0]?.liveTotal ?? 0} pts
                   </div>
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] text-[9.5px] font-extrabold">
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] text-[9.5px] font-extrabold">
                     CHAMPION
                   </span>
                 </div>
