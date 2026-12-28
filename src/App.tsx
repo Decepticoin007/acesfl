@@ -883,11 +883,11 @@ export default function App() {
           setSeasonTarget(cfg.seasonTarget)
           setStrategyMode(cfg.strategyMode)
           setTeamId(cfg.teamId)
-          // CRITICAL: Set selectedGw=1 to trigger the data loading effect:
+          // CRITICAL: Set selectedGw to trigger the data loading effect:
           // useEffect: if (teamId && selectedGw) loadTeamData(teamId, selectedGw)
-          // This fires even if bootstrap isn't loaded yet; bootstrap will be available
-          // via the interval that fetches it every 5 minutes.
-          setSelectedGw(1)
+          // Use resolveDisplayGw if bootstrap available, otherwise fallback to 1
+          // The bootstrap interval (every 5 min) will refine selectedGw to the correct GW
+          setSelectedGw(prev => prev || (bootstrap?.events ? resolveDisplayGw(bootstrap.events)?.id || 1 : 1))
           setActiveLeagueId('')
           setInspectRivalId(null)
           setPicksGw(null)
