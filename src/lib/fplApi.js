@@ -28,13 +28,6 @@ async function getJson(path) {
   return getJsonUrl(`${PROXY_BASE}/${path.replace(/^\/+/, '')}`)
 }
 
-export function getPlayerCutoutUrl(photo, size = '110x140') {
-  if (!photo || typeof photo !== 'string') return null
-  const code = photo.replace('.jpg', '').replace('.png', '').trim()
-  if (!code) return null
-  return `https://resources.premierleague.com/premierleague/photos/players/${size}/p${code}.png`
-}
-
 export function checkAndClearStaleSeasonCache(bootstrap) {
   try {
     const events = bootstrap?.events || []
@@ -48,7 +41,7 @@ export function checkAndClearStaleSeasonCache(bootstrap) {
       const keysToRemove = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
-        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_poll_'))) {
+        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_'))) {
           keysToRemove.push(k)
         }
       }

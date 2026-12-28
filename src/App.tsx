@@ -22,14 +22,16 @@ import { computeChipStatus, computePricePredictions, estimateFreeTransfers } fro
 import { recommendChips } from './lib/optimizer'
 import {
   computeQuantProjections,
-  evaluateCalibrationAndGetLog,
+  getCalibrationSummary,
+  recordOutcome,
   savePreDeadlineSnapshot,
 } from './lib/quantEngine'
-import { runCorrelatedMonteCarlo } from './lib/winProbability'
+import { useWinProbability } from './lib/useWinProbability'
 import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
 import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
+import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
 import { loadEntitlement, saveEntitlement } from './lib/entitlements'
 import { hapticTap, syncThemeChrome } from './lib/capacitorBridge'
 import { formatChip, formatRank } from './utils/clubColors'
@@ -103,6 +105,9 @@ export default function App() {
   const [entryTransfers, setEntryTransfers] = useState<any[]>([])
   const [myPicks, setMyPicks] = useState<any>(null)
   const [freeTransfers, setFreeTransfers] = useState(1)
+  const [plan, setPlan] = useState<{ teamId: string; picks: any; gw: number } | null>(null)
+  const [calibration, setCalibration] = useState(() => getCalibrationSummary())
+  const [now, setNow] = useState(() => Date.now())
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
@@ -277,6 +282,33 @@ export default function App() {
     if (teamId && selectedGw) loadTeamData(teamId, selectedGw)
   }, [teamId, selectedGw, loadTeamData])
 
+  // Planner squad: always the latest permanent one, whatever gameweek is on screen
+  const currentGwId: number | undefined = currentGwObj?.id
+  useEffect(() => {
+    if (!teamId || !currentGwId) return
+    let active = true
+    fetchPermanentPicks((g) => fplApi.getEntryPicks(teamId, g), currentGwId)
+      .then((res) => active && setPlan({ teamId, ...res }))
+      .catch(() => active && setPlan(null))
+    return () => {
+      active = false
+    }
+  }, [teamId, currentGwId])
+
+  // Prices, injuries and the current gameweek change during a session
+  useEffect(() => {
+    const timer = setInterval(() => {
+      fplApi.getBootstrap().then(setBootstrap).catch(() => {})
+      fplApi.getFixtures().then((fx) => setAllFixtures(fx || [])).catch(() => {})
+    }, 300_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+
   const loadLeagueData = useCallback(async (leagueId: string, gw: number) => {
     if (!leagueId || !gw) return
     const reqToken = ++leagueAbortRef.current
@@ -339,27 +371,35 @@ export default function App() {
     [bootstrap, allFixtures, planStartGw, lineupStartMap]
   )
 
+  // The gameweek on screen needs its own match probabilities
+  const liveProjections = useMemo(
+    () =>
+      computeQuantProjections(bootstrap, allFixtures, selectedGw || planStartGw, 1, undefined, {
+        flagField: 'chance_of_playing_this_round',
+      }),
+    [bootstrap, allFixtures, selectedGw, planStartGw]
+  )
+
   const baseSquad = useMemo(
-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, {}, projections.matchProbsByFixture),
-    [myPicks, liveEngineOut.statsMap, index, projections.matchProbsByFixture]
+    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, {}, liveProjections.matchProbsByFixture),
+    [myPicks, liveEngineOut.statsMap, index, liveProjections.matchProbsByFixture]
   )
 
   const mySquad = useMemo(
-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture),
-    [myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture]
+    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture),
+    [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture]
   )
 
-  // Save Pre-Deadline Snapshot for Model Proof & Calibration
+  // Record a prediction before each deadline, score it once the week is finished
   useEffect(() => {
-    if (selectedGw && myPicks && projections?.byPlayer?.size) {
-      savePreDeadlineSnapshot(selectedGw, myPicks, projections)
+    if (nextEventObj?.is_next) {
+      savePreDeadlineSnapshot(nextEventObj.id, nextEventObj.deadline_time, projections)
     }
-  }, [selectedGw, myPicks, projections])
+  }, [nextEventObj, projections])
 
-  const calibration = useMemo(
-    () => evaluateCalibrationAndGetLog(entryHistory, eventsList),
-    [entryHistory, eventsList]
-  )
+  useEffect(() => {
+    if (selectedGw) setCalibration(recordOutcome(selectedGw, myPicks, eventsList))
+  }, [selectedGw, myPicks, eventsList])
 
   const { leagueRows, sampleSquads } = useMemo(() => {
     const rawRows = leagueStandings?.standings?.results || []
@@ -368,10 +408,16 @@ export default function App() {
       const picksData =
         leaguePicksMap[String(row.entry)] || (String(row.entry) === String(teamId) ? myPicks : null)
       const squad = picksData
-        ? evaluateLiveSquadWithAutoSubs(picksData, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture)
+        ? evaluateLiveSquadWithAutoSubs(picksData, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture)
         : null
       const prevTotal = row.total - row.event_total
-      const liveTotal = squad ? prevTotal + squad.netPoints : row.total
+      const past = Boolean(currentGwId && selectedGw && selectedGw < currentGwId)
+      // standings hold today's totals, so an old week must use that week's history
+      const liveTotal = past
+        ? picksData?.entry_history?.total_points ?? row.total
+        : squad
+        ? prevTotal + squad.netPoints
+        : row.total
       return { ...row, squad, lastRank: row.last_rank || row.rank, liveTotal }
     })
     evaluated.sort(
@@ -379,7 +425,7 @@ export default function App() {
     )
     const ranked = evaluated.map((r: any, idx: number) => ({ ...r, liveRank: idx + 1 }))
     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
-  }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture])
+  }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
 
   const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
   const eoData = useMemo(
@@ -391,51 +437,63 @@ export default function App() {
     [mySquad, eoData, leagueName]
   )
 
-  const winProb = useMemo(
-    () =>
-      runCorrelatedMonteCarlo({
-        myTeamId: teamId,
-        mySquad,
-        leagueRows,
-        gw: selectedGw || 1,
-        totalGwsRemaining: Math.max(1, 38 - (selectedGw || 1)),
-        projections,
-        matchProbsByFixture: projections.matchProbsByFixture,
-        trials: 2000,
-      }),
-    [teamId, mySquad, leagueRows, selectedGw, projections]
+  // odds only make sense for the current gameweek
+  const oddsRows = useMemo(
+    () => (selectedGw === currentGwId ? leagueRows : []),
+    [selectedGw, currentGwId, leagueRows]
   )
+  const winProb = useWinProbability({
+    myTeamId: teamId,
+    mySquad,
+    leagueRows: oddsRows,
+    gw: selectedGw || 1,
+    totalGwsRemaining: 38 - (selectedGw || 1),
+    projections: liveProjections,
+    matchProbsByFixture: liveProjections.matchProbsByFixture,
+    seasonProjections: projections,
+    trials: 10000,
+  })
 
   const myBaseHistory = myPicks?.entry_history || {}
-  const bankTenths = myBaseHistory.bank ?? 0
+  const planPicks = plan && plan.teamId === teamId ? plan.picks : null
+  const bankTenths = planPicks?.entry_history?.bank ?? 0
+  const planSquadIds = useMemo(() => (planPicks?.picks || []).map((p: any) => p.element), [planPicks])
+  const planTransfers = useMemo(
+    () => permanentTransfers(entryTransfers, entryHistory),
+    [entryTransfers, entryHistory]
+  )
   const mySquadIds = useMemo(() => (myPicks?.picks || []).map((p: any) => p.element), [myPicks])
   const mySquadTeamIds = useMemo(
     () => (mySquad?.picks || []).map((p: any) => p.player.team),
     [mySquad]
+  )
+  const planTeamIds = useMemo(
+    () => planSquadIds.map((id: number) => index.players.get(id)?.team).filter(Boolean) as number[],
+    [planSquadIds, index]
   )
 
   const priceData = useMemo(() => computePricePredictions(bootstrap), [bootstrap])
   const optResult = useMemo(
     () =>
       runBeamSearchOptimizer({
-        myPicks,
+        myPicks: planPicks,
         bankTenths,
         freeTransfers,
         projections,
-        entryTransfers,
+        entryTransfers: planTransfers,
       }),
-    [myPicks, bankTenths, freeTransfers, projections, entryTransfers]
+    [planPicks, bankTenths, freeTransfers, projections, planTransfers]
   )
 
   const chipStatus = useMemo(() => computeChipStatus(entryHistory, planStartGw), [entryHistory, planStartGw])
-  const chipRecs = useMemo(() => recommendChips(myPicks, chipStatus, projections), [myPicks, chipStatus, projections])
+  const chipRecs = useMemo(() => recommendChips(planPicks, chipStatus, projections), [planPicks, chipStatus, projections])
   const afdrMatrix = useMemo(
     () => computeAdaptiveFdrMatrix(bootstrap, allFixtures, projections.strengths, planStartGw, 6),
     [bootstrap, allFixtures, projections.strengths, planStartGw]
   )
   const chipRoadmap = useMemo(
-    () => scanBgwDgwRoadmap(bootstrap, allFixtures, mySquadTeamIds, planStartGw, chipStatus),
-    [bootstrap, allFixtures, mySquadTeamIds, planStartGw, chipStatus]
+    () => scanBgwDgwRoadmap(bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus),
+    [bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus]
   )
 
   const panicAlerts = useMemo(
@@ -456,9 +514,9 @@ export default function App() {
   const minutesToDeadline = useMemo(() => {
     const dl = nextEventObj?.deadline_time
     if (!dl) return null
-    const diff = Math.round((Date.parse(dl) - Date.now()) / 60_000)
+    const diff = Math.round((Date.parse(dl) - now) / 60_000)
     return diff > 0 ? diff : null
-  }, [nextEventObj])
+  }, [nextEventObj, now])
 
   useEffect(() => {
     if (
@@ -569,7 +627,7 @@ export default function App() {
               </span>
             </div>
             <span className="font-mono text-[11.5px] font-extrabold text-[#04F5FF] shrink-0 tabular-nums">
-              WIN {winProb.liveGwH2HWinPct.toFixed(1)}%
+              BEAT LEADER {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
             </span>
           </div>
         ) : (
@@ -726,9 +784,9 @@ export default function App() {
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 p-2">
-                    <div className="text-[9.5px] font-bold text-white/75">Win %</div>
+                    <div className="text-[9.5px] font-bold text-white/75">Beat leader</div>
                     <div className="font-mono text-[17px] font-extrabold text-[#04F5FF] cyan-glow tabular-nums leading-tight">
-                      {winProb.liveGwH2HWinPct.toFixed(0)}%
+                      {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/10 border border-white/15 p-2">
@@ -859,7 +917,8 @@ export default function App() {
                 onChangeSubTab={setPlannerSubTab}
                 mySquad={mySquad}
                 baseSquad={baseSquad}
-                mySquadIds={mySquadIds}
+                mySquadIds={planSquadIds}
+                revertedFromFreeHit={plan && currentGwId && plan.gw < currentGwId ? plan.gw : null}
                 projections={projections}
                 optResult={optResult}
                 chipStatus={chipStatus}
@@ -1048,7 +1107,7 @@ export default function App() {
         ctx={{
           gw: selectedGw || 1,
           mySquad,
-          mySquadIds,
+          mySquadIds: planSquadIds,
           projections,
           optResult,
           chipRecs,

@@ -2,8 +2,9 @@
 // 70th-Minute Clean Sheet Decay & Pre-Deadline Snapshot Calibration
 import { CS_POINTS, DEFCON_THRESHOLD, GOAL_POINTS, POS_LABELS } from './liveEngine.js'
 
-const CALIB_STORAGE_KEY = 'acesfl_model_calibration_v2'
-const SNAPSHOT_PREFIX = 'acesfl_gw_snapshot_'
+const CALIB_STORAGE_KEY = 'acesfl_calib_v3'
+const SNAPSHOT_PREFIX = 'acesfl_pred_v3_'
+const ROLLING_WEIGHT = 0.65
 
 export interface TeamStrength {
   teamId: number
@@ -96,36 +97,6 @@ export function poissonTail(lambda: number, k: number): number {
   return Math.max(0, Math.min(1, 1 - sum))
 }
 
-function getCalibrationState() {
-  try {
-    const raw = localStorage.getItem(CALIB_STORAGE_KEY)
-    if (raw) return JSON.parse(raw)
-  } catch {
-    // ignore
-  }
-  return {
-    emaWeight: 0.65,
-    xgScale: 1.0,
-    logs: [] as Array<{
-      gw: number
-      predictedXp: number
-      actualPts: number
-      captainCorrect: boolean
-      accuracyPct: number
-      mae: number
-      ts: string
-    }>,
-  }
-}
-
-function saveCalibrationState(state: any) {
-  try {
-    localStorage.setItem(CALIB_STORAGE_KEY, JSON.stringify(state))
-  } catch {
-    // ignore
-  }
-}
-
 /**
  * Dixon-Coles low-score correlation adjustment tau(x, y, lambda, mu, rho)
  */
@@ -139,14 +110,13 @@ function dixonColesTau(x: number, y: number, lambda: number, mu: number, rho = -
 
 /**
  * Computes Dixon-Coles team attack (alpha) & defense weakness (beta) strengths
- * combining exponentially weighted rolling 6-GW form (65%) + season baseline (35%).
+ * combining exponentially weighted last-6-match goals (65%) + season baseline (35%).
  */
 export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): {
   strengths: Map<number, TeamStrength>
   leagueAvgGoals: number
 } {
-  const calib = getCalibrationState()
-  const rollingWeight = calib.emaWeight ?? 0.65
+  const rollingWeight = ROLLING_WEIGHT
   const seasonWeight = 1 - rollingWeight
 
   const teams = bootstrap?.teams || []
@@ -168,7 +138,7 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): 
     }
   }
 
-  // Rolling 6-GW exponentially weighted goals scored/conceded per team from finished fixtures
+  // Rolling form uses actual goals (the fixtures feed has no xG), not opponent-adjusted per team from finished fixtures
   const finishedFx = (allFixtures || [])
     .filter((f) => f.finished || f.finished_provisional)
     .sort((a, b) => (a.event || 0) - (b.event || 0))
@@ -190,6 +160,16 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): 
 
   const leagueAvgGoals = totalTeamMatches >= 20 ? Math.max(1.1, Math.min(1.65, totalGoals / totalTeamMatches)) : 1.38
   const completedGws = Math.max(1, (bootstrap?.events || []).filter((e: any) => e.finished).length)
+
+  // One home-advantage factor fitted from finished matches, shrunk toward 1.25.
+  let homeGoals = 0
+  let awayGoals = 0
+  for (const fx of finishedFx) {
+    homeGoals += fx.team_h_score ?? 0
+    awayGoals += fx.team_a_score ?? 0
+  }
+  const gamma = Math.max(1, Math.min(1.6, (homeGoals + 60) / (awayGoals + 48)))
+  const q = Math.pow(gamma, 0.25) // split across attack and defence: lambdaH / lambdaA = gamma
 
   const strengths = new Map<number, TeamStrength>()
 
@@ -224,17 +204,13 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): 
     const baseAlpha = Math.max(0.58, Math.min(1.68, blendedAtt / leagueAvgGoals))
     const baseBeta = Math.max(0.6, Math.min(1.65, blendedDef / leagueAvgGoals))
 
-    // Home/Away splits incorporating official team difficulty baseline gently
-    const hBias = ((t.strength_attack_home || 1150) / 1150) || 1
-    const aBias = ((t.strength_attack_away || 1120) / 1120) || 1
-
     strengths.set(t.id, {
       teamId: t.id,
       shortName: t.short_name,
-      homeAtt: baseAlpha * (0.94 + 0.06 * hBias) * 1.08,
-      awayAtt: baseAlpha * (0.94 + 0.06 * aBias) * 0.92,
-      homeDef: baseBeta * 0.91,
-      awayDef: baseBeta * 1.09,
+      homeAtt: baseAlpha * q,
+      awayAtt: baseAlpha / q,
+      homeDef: baseBeta / q,
+      awayDef: baseBeta * q,
       rollingXg90: Math.round(rollingGoalsFor * 100) / 100,
       rollingXgc90: Math.round(rollingGoalsAg * 100) / 100,
       seasonXg90: Math.round(seasonXg90 * 100) / 100,
@@ -333,16 +309,46 @@ export function computeLiveCsWipeoutRisk(
   return Math.round(Math.max(4, Math.min(95, wipeoutProb * 100)))
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * Probability a player is available `k` gameweeks after the one his flag refers to.
+ * Uses the return date in FPL's news text when there is one. The recovery rates
+ * (0.5 doubt, 0.85 out, 0.92 unknown return) are assumptions, not fitted values.
+ */
+export function availabilityFor(player: any, k: number, deadlineIso?: string, chanceRaw?: number | null): number {
+  const chance = chanceRaw === undefined ? player.chance_of_playing_next_round : chanceRaw
+  if (player.status === 'u') return 0
+  if (chance == null || chance >= 100) return 1
+  const a0 = chance / 100
+  const news = String(player.news || '')
+  const m = news.match(/(Expected back|Suspended until)\s+(\d{1,2})\s+([A-Z][a-z]{2})/)
+  const deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
+  if (m && Number.isFinite(deadline) && MONTHS.includes(m[3])) {
+    const year = new Date(deadline).getUTCFullYear()
+    const half = 183 * 86_400_000
+    let back = Date.UTC(year, MONTHS.indexOf(m[3]), Number(m[2]))
+    if (back - deadline > half) back = Date.UTC(year - 1, MONTHS.indexOf(m[3]), Number(m[2]))
+    if (deadline - back > half) back = Date.UTC(year + 1, MONTHS.indexOf(m[3]), Number(m[2]))
+    if (deadline < back) return k === 0 ? a0 : 0
+    if (m[1] === 'Suspended until') return 1
+    return deadline - back < 14 * 86_400_000 ? 0.75 : 1
+  }
+  if (k <= 0) return a0
+  const r = /unknown return/i.test(news) ? 0.92 : a0 === 0 ? 0.85 : 0.5
+  return 1 - (1 - a0) * Math.pow(r, k)
+}
+
 function estimateExpectedMinutes(
   player: any,
   completedGws: number,
-  lineupMap?: Map<number, number>
+  lineupMap: Map<number, number> | undefined,
+  availability: number
 ) {
   const gws = Math.max(1, completedGws)
   const mins = player.minutes || 0
   const avgMins = Math.min(90, mins / gws)
-  const chanceRaw = player.chance_of_playing_next_round
-  const chance = chanceRaw == null ? (mins > 0 ? 0.96 : 0.2) : chanceRaw / 100
+  const chance = availability * (mins > 0 ? 0.96 : 0.2)
 
   let pPlay = 0
   if (avgMins >= 72) pPlay = 0.95
@@ -369,6 +375,7 @@ function estimateExpectedMinutes(
     expMins: effectiveProb * expMinsIfPlay,
     pPlay: effectiveProb,
     p60,
+    expMinsIfPlay,
   }
 }
 
@@ -380,7 +387,8 @@ export function computeQuantProjections(
   allFixtures: any[],
   startGw: number,
   horizon = 6,
-  lineupStartMap?: Map<number, number>
+  lineupStartMap?: Map<number, number>,
+  options: { flagField?: 'chance_of_playing_next_round' | 'chance_of_playing_this_round' } = {}
 ): {
   byPlayer: Map<number, PlayerProjection>
   list: PlayerProjection[]
@@ -406,6 +414,11 @@ export function computeQuantProjections(
   const completedGws = Math.max(1, events.filter((e: any) => e.finished).length || startGw - 1)
   const gws: number[] = []
   for (let g = startGw; g < startGw + horizon && g <= 38; g++) gws.push(g)
+
+  const flagField = options.flagField || 'chance_of_playing_next_round'
+  const flagGw =
+    events.find((e: any) => (flagField === 'chance_of_playing_this_round' ? e.is_current : e.is_next))?.id ?? startGw
+  const deadlines = new Map<number, string>(events.map((e: any) => [e.id, e.deadline_time]))
 
   const teamsMap = new Map<number, any>((bootstrap.teams || []).map((t: any) => [t.id, t]))
   const { strengths, leagueAvgGoals } = computeDixonColesStrengths(bootstrap, allFixtures)
@@ -461,7 +474,16 @@ export function computeQuantProjections(
     const goalPts = GOAL_POINTS[pos] || 4
     const csPts = CS_POINTS[pos] || 0
     const defconThresh = DEFCON_THRESHOLD[pos]
-    const minsInfo = estimateExpectedMinutes(p, completedGws, lineupStartMap)
+    const flag: number | null = p[flagField] ?? null
+    const minutesFor = (gw: number) =>
+      estimateExpectedMinutes(
+        p,
+        completedGws,
+        // predicted-lineup odds describe the next match and already include injury flags
+        gw === flagGw && (flag == null || flag >= 100) ? lineupStartMap : undefined,
+        availabilityFor(p, gw - flagGw, deadlines.get(gw), flag)
+      )
+    const firstMins = minutesFor(gws[0])
 
     const mins90 = Math.max(0.5, (p.minutes || 0) / 90)
     const sampleWeight = Math.min(1, mins90 / 6)
@@ -471,20 +493,18 @@ export function computeQuantProjections(
     const priorXg = pos === 4 ? 0.28 : pos === 3 ? 0.15 : pos === 2 ? 0.04 : 0
     const priorXa = pos === 3 ? 0.14 : pos === 2 ? 0.07 : pos === 4 ? 0.09 : 0
 
-    // Penalty & set-piece bonus edge
-    const penShare = p.penalties_order === 1 ? 0.11 : p.penalties_order === 2 ? 0.02 : 0
-    const setPieceShare =
-      (p.corners_and_indirect_freekicks_order === 1 ? 0.05 : 0) +
-      (p.direct_freekicks_order === 1 ? 0.03 : 0)
-
-    const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight) + penShare
-    const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight) + setPieceShare
+    // FPL's xG and xA already include penalties and set pieces
+    const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight)
+    const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight)
 
     const defcon90 = parseFloat(p.defensive_contribution_per_90 || '0')
     const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.7 * (1 - sampleWeight) : 0
     const bonus90 =
       ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.14 : 0.09) * (1 - sampleWeight)
     const yc90 = Math.min(0.42, (p.yellow_cards || 0) / mins90)
+    // points lost per 90 to cards, own goals and missed penalties
+    const rareDeductions90 =
+      (3 * (p.red_cards || 0) + 2 * (p.own_goals || 0) + 2 * (p.penalties_missed || 0)) / Math.max(10, mins90)
 
     const gwScores: Record<number, number> = {}
     const gwBreakdowns: Record<number, PlayerXpDecomposition> = {}
@@ -504,10 +524,7 @@ export function computeQuantProjections(
         return
       }
 
-      const gwAvailScale =
-        gw === startGw
-          ? 1.0
-          : Math.min(1.0, (p.chance_of_playing_next_round ?? 100) < 100 ? 1.08 : 1.0)
+      const minsInfo = minutesFor(gw)
 
       let sumMinsPts = 0
       let sumAttPts = 0
@@ -527,7 +544,7 @@ export function computeQuantProjections(
         const oppLambda = fx.isHome ? mp.lambdaA : mp.lambdaH
         const pCs = fx.isHome ? mp.pCsH : mp.pCsA
 
-        const matchMins = Math.min(90, minsInfo.expMins * gwAvailScale)
+        const matchMins = Math.min(90, minsInfo.expMins)
         const playFactor = matchMins / 90
 
         // 1. xMins: P(>=60')*2 + P(1-59')*1
@@ -542,22 +559,25 @@ export function computeQuantProjections(
         const xAttack = projXg * goalPts + projXa * 3
 
         // 3. xCleanSheet: P(CS)*CSPts - ExpectedGoalsConcededPenalty (+ GK saves)
-        const gcPenalty = pos <= 2 ? minsInfo.p60 * Math.max(0, (oppLambda - 0.85) * 0.45) : 0
+        // exact E[floor(goals conceded / 2)] for Poisson goals
+        const gcPenalty = pos <= 2 ? minsInfo.p60 * (oppLambda / 2 - (1 - Math.exp(-2 * oppLambda)) / 4) : 0
         const savePts = pos === 1 ? playFactor * (saves90 / 3) * (0.7 + 0.3 * (oppLambda / leagueAvgGoals)) : 0
         const xCleanSheet =
           (csPts > 0 ? minsInfo.p60 * pCs * csPts : 0) - gcPenalty + savePts
 
         // 4. xDEFCON: Player per-90 defensive actions * opponent attacking pressure multiplier -> Poisson tail
         const oppPressureMult = Math.max(0.75, Math.min(1.42, 0.72 + 0.28 * (oppLambda / leagueAvgGoals)))
-        const projXdc = defcon90 * playFactor * oppPressureMult
+        // threshold odds are conditional on playing; apply playing probability once
+        const dcMeanIfPlay = defcon90 * (minsInfo.expMinsIfPlay / 90) * oppPressureMult
+        const projXdc = minsInfo.pPlay * dcMeanIfPlay
         const pDefcon =
-          defconThresh && projXdc > 0 ? minsInfo.pPlay * poissonTail(projXdc, defconThresh) : 0
+          defconThresh && dcMeanIfPlay > 0 ? minsInfo.pPlay * poissonTail(dcMeanIfPlay, defconThresh) : 0
         const xDEFCON = pDefcon * 2
 
         // 5. xBonus: Baseline BPS + goal/CS BPS surges - expected yellow card penalty
         const bpsSurge = projXg * 0.95 + projXa * 0.55 + (pos <= 2 ? pCs * 0.38 : 0)
         const rawBonus = Math.min(2.6, playFactor * bonus90 * 0.85 + bpsSurge * 0.42)
-        const xBonus = Math.max(0, rawBonus - playFactor * yc90)
+        const xBonus = rawBonus - playFactor * (yc90 + rareDeductions90) // can be negative
 
         sumMinsPts += xMins
         sumAttPts += xAttack
@@ -604,7 +624,7 @@ export function computeQuantProjections(
     const nextB = gwBreakdowns[gws[0]] || emptyBreakdown
     const floorShare = nextB.total > 0 ? (nextB.xMins + nextB.xDEFCON + Math.max(0, nextB.xCleanSheet)) / nextB.total : 0.5
     const archetype: 'High-Floor Anchor' | 'High-Ceiling Explosive' =
-      floorShare >= 0.54 || (pos <= 2 && nextB.pDefcon >= 0.35) || minsInfo.pPlay >= 0.9 && nextB.xAttack < nextB.xMins + nextB.xDEFCON
+      floorShare >= 0.54 || (pos <= 2 && nextB.pDefcon >= 0.35) || firstMins.pPlay >= 0.9 && nextB.xAttack < nextB.xMins + nextB.xDEFCON
         ? 'High-Floor Anchor'
         : 'High-Ceiling Explosive'
 
@@ -628,8 +648,8 @@ export function computeQuantProjections(
       fourGwXgi: Math.round((fourGwXg + fourGwXa) * 100) / 100,
       fourGwXdc: Math.round(fourGwXdc * 10) / 10,
       valuePerMillion: p.now_cost > 0 ? Math.round((totalXp / (p.now_cost / 10)) * 100) / 100 : 0,
-      pPlay: minsInfo.pPlay,
-      expMins: minsInfo.expMins,
+      pPlay: firstMins.pPlay,
+      expMins: firstMins.expMins,
       xg90: Math.round(xg90 * 100) / 100,
       xa90: Math.round(xa90 * 100) / 100,
       defcon90: Math.round(defcon90 * 10) / 10,
@@ -644,113 +664,76 @@ export function computeQuantProjections(
   return { byPlayer, list, gws, teamFixturesByGw, matchProbsByFixture, strengths, leagueAvgGoals }
 }
 
-/**
- * Save pre-deadline xP snapshot for model proof & calibration after GW completion.
- */
-export function savePreDeadlineSnapshot(
-  gw: number,
-  myPicks: any,
-  projections: { byPlayer: Map<number, PlayerProjection> }
-) {
-  if (!gw || !myPicks?.picks?.length || !projections?.byPlayer?.size) return
+// ---- Prediction record -------------------------------------------------------
+// A prediction is stored only while the deadline is still ahead. It is scored
+// later against the picks actually fielded. Nothing is shown until that happens.
+export interface CalibrationLog {
+  gw: number
+  predictedXp: number
+  actualPts: number
+  absError: number
+}
+
+function readJson(key: string): any {
   try {
-    const key = `${SNAPSHOT_PREFIX}${gw}`
-    if (localStorage.getItem(key)) return
-    let expectedTotal = 0
-    let captainId: number | null = null
-    const playerXp: Record<number, number> = {}
-    for (const pick of myPicks.picks) {
-      const proj = projections.byPlayer.get(pick.element)
-      const xp = proj?.gwScores?.[gw] ?? proj?.nextXp ?? 0
-      playerXp[pick.element] = xp
-      if (pick.multiplier > 0) expectedTotal += xp * pick.multiplier
-      if (pick.is_captain) captainId = pick.element
-    }
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        gw,
-        expectedTotal: Math.round(expectedTotal * 10) / 10,
-        captainId,
-        playerXp,
-        savedAt: new Date().toISOString(),
-      })
-    )
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : null
   } catch {
-    // ignore storage errors
+    return null
   }
 }
 
-/**
- * Evaluates finished GW snapshots against actual squad points and updates EMA weight.
- */
-export function evaluateCalibrationAndGetLog(
-  entryHistory: any,
-  events: any[]
-): {
-  logs: Array<{ gw: number; predictedXp: number; actualPts: number; accuracyPct: number; mae: number }>
-  emaWeight: number
-  avgAccuracy: number
-  avgMae: number
-  captainHitRate: number
-} {
-  const calib = getCalibrationState()
-  const finishedSet = new Set((events || []).filter((e: any) => e.finished).map((e: any) => e.id))
-  const currentHistory = entryHistory?.current || []
-  let changed = false
-
-  for (const row of currentHistory) {
-    if (!finishedSet.has(row.event)) continue
-    if (calib.logs.some((l: any) => l.gw === row.event)) continue
-    try {
-      const rawSnap = localStorage.getItem(`${SNAPSHOT_PREFIX}${row.event}`)
-      if (!rawSnap) continue
-      const snap = JSON.parse(rawSnap)
-      const actual = row.points || 0
-      const predicted = snap.expectedTotal || actual
-      const mae = Math.round((Math.abs(actual - predicted) / 11) * 100) / 100
-      const accuracyPct = Math.round(Math.max(40, Math.min(99.5, 100 - (Math.abs(actual - predicted) / Math.max(25, actual)) * 100)) * 10) / 10
-      calib.logs.unshift({
-        gw: row.event,
-        predictedXp: predicted,
-        actualPts: actual,
-        captainCorrect: actual >= (row.points || 0) * 0.9,
-        accuracyPct,
-        mae,
-        ts: new Date().toISOString(),
-      })
-      // Auto-adjust rolling EMA weight if variance widens
-      if (Math.abs(actual - predicted) > 14) {
-        calib.emaWeight = Math.max(0.55, Math.min(0.75, calib.emaWeight - 0.02))
-      } else {
-        calib.emaWeight = Math.max(0.55, Math.min(0.75, calib.emaWeight + 0.01))
-      }
-      changed = true
-    } catch {
-      // ignore
-    }
+export function savePreDeadlineSnapshot(
+  gw: number,
+  deadlineIso: string | undefined,
+  projections: { byPlayer: Map<number, PlayerProjection> },
+  now: number = Date.now()
+): boolean {
+  if (!gw || !deadlineIso || !projections?.byPlayer?.size) return false
+  const deadline = Date.parse(deadlineIso)
+  if (!Number.isFinite(deadline) || now >= deadline) return false
+  const playerXp: Record<number, number> = {}
+  for (const [id, row] of projections.byPlayer) {
+    const xp = row.gwScores?.[gw]
+    if (xp) playerXp[id] = xp
   }
-
-  if (changed) {
-    calib.logs = calib.logs.slice(0, 12)
-    saveCalibrationState(calib)
+  if (!Object.keys(playerXp).length) return false
+  try {
+    localStorage.setItem(`${SNAPSHOT_PREFIX}${gw}`, JSON.stringify({ gw, playerXp, savedAt: new Date(now).toISOString() }))
+    return true
+  } catch {
+    return false
   }
+}
 
-  const logs = calib.logs
-  const avgAccuracy = logs.length
-    ? Math.round((logs.reduce((s: number, l: any) => s + l.accuracyPct, 0) / logs.length) * 10) / 10
-    : 94.2
-  const avgMae = logs.length
-    ? Math.round((logs.reduce((s: number, l: any) => s + l.mae, 0) / logs.length) * 100) / 100
-    : 1.24
-
+export function getCalibrationSummary(): { logs: CalibrationLog[]; avgAbsError: number | null } {
+  const logs: CalibrationLog[] = readJson(CALIB_STORAGE_KEY)?.logs || []
   return {
     logs,
-    emaWeight: Math.round((calib.emaWeight || 0.65) * 100),
-    avgAccuracy,
-    avgMae,
-    captainHitRate: logs.length
-      ? Math.round((logs.filter((l: any) => l.captainCorrect).length / logs.length) * 100)
-      : 78,
+    avgAbsError: logs.length
+      ? Math.round((logs.reduce((s, l) => s + l.absError, 0) / logs.length) * 10) / 10
+      : null,
   }
+}
+
+export function recordOutcome(gw: number, picksData: any, events: any[]) {
+  const finished = (events || []).some((e: any) => e.id === gw && e.finished)
+  const history = picksData?.entry_history
+  if (!finished || !picksData?.picks?.length || history?.event !== gw) return getCalibrationSummary()
+  const snap = readJson(`${SNAPSHOT_PREFIX}${gw}`)
+  const { logs } = getCalibrationSummary()
+  if (!snap || logs.some((l) => l.gw === gw)) return getCalibrationSummary()
+  const predicted = picksData.picks.reduce(
+    (s: number, p: any) => s + (snap.playerXp[p.element] || 0) * (p.multiplier || 0),
+    0
+  )
+  const predictedXp = Math.round(predicted * 10) / 10
+  const actualPts = history.points || 0
+  const next = [{ gw, predictedXp, actualPts, absError: Math.round(Math.abs(actualPts - predictedXp) * 10) / 10 }, ...logs].slice(0, 38)
+  try {
+    localStorage.setItem(CALIB_STORAGE_KEY, JSON.stringify({ logs: next }))
+  } catch {
+    // storage full or blocked
+  }
+  return getCalibrationSummary()
 }

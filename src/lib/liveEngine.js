@@ -84,6 +84,8 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
 
   for (const f of fixtures || []) {
     if (!f.started || officialBonusFixtures.has(f.id)) continue
+    // BPS order is noise early on: no provisional bonus before minute 20
+    if (!f.finished && !f.finished_provisional && (f.minutes || 0) < 20) continue
     const bpsStat = (f.stats || []).find((s) => s.identifier === 'bps')
     if (!bpsStat) continue
     const combined = [...(bpsStat.h || []), ...(bpsStat.a || [])].map((entry) => ({
@@ -186,17 +188,20 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
 /**
  * Computes simulated delta points for a player based on What-If overrides.
  */
-export function getSimDeltaForPlayer(player, simOverride) {
+export function getSimDeltaForPlayer(player, simOverride, stat) {
   if (!simOverride || !player) return 0
   let delta = 0
   delta += (simOverride.goals || 0) * (GOAL_POINTS[player.element_type] || 4)
   delta += (simOverride.assists || 0) * 3
-  delta += (simOverride.cleanSheet || 0) * (CS_POINTS[player.element_type] || 0)
+  // never add something the live score already contains (single-fixture weeks)
+  const single = !stat || (stat.totalFixtures || 0) <= 1
+  const csHeld = single && (stat?.cleanSheets || 0) > 0
+  delta += csHeld ? 0 : (simOverride.cleanSheet || 0) * (CS_POINTS[player.element_type] || 0)
   delta += simOverride.bonus || 0
-  delta += simOverride.defcon ? 2 : 0
+  delta += simOverride.defcon && !(single && stat?.defconAwarded) ? 2 : 0
   delta += (simOverride.yellow || 0) * -1
   delta += (simOverride.red || 0) * -3
-  delta += simOverride.played && player.element_type ? 2 : 0
+  delta += simOverride.played && player.element_type && !(single && (stat?.minutes || 0) >= 60) ? 2 : 0
   return delta
 }
 
@@ -250,7 +255,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
       breakdown: [],
     }
     const sim = simOverrides[pick.element] || null
-    const simDelta = getSimDeltaForPlayer(player, sim)
+    const simDelta = getSimDeltaForPlayer(player, sim, baseStat)
     const effectiveMinutes = baseStat.minutes + (sim?.played ? 90 : 0)
     const effectivePoints = baseStat.livePoints + simDelta
 
@@ -326,7 +331,8 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
 
     // Outfield auto-subs in bench order (position 13, 14, 15) respecting min formation (3 DEF, 2 MID, 1 FWD)
     const outfieldStartersOut = starters.filter((s) => s.player.element_type !== 1 && didNotPlay(s))
-    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && playedOrMightPlay(b))
+    // includes bench players who are still to play: they keep their place in the queue
+    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && !didNotPlay(b))
 
     for (const outPlayer of outfieldStartersOut) {
       if (!activeStarters.has(outPlayer.element)) continue
@@ -342,6 +348,10 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
         const nextFwd = curFwd - (outPlayer.player.element_type === 4 ? 1 : 0) + (inPlayer.player.element_type === 4 ? 1 : 0)
 
         if (nextDef >= 3 && nextMid >= 2 && nextFwd >= 1) {
+          if (!playedOrMightPlay(inPlayer)) {
+            usedBench.add(inPlayer.element) // reserved: wait for him before using a later sub
+            break
+          }
           activeStarters.delete(outPlayer.element)
           activeStarters.add(inPlayer.element)
           usedBench.add(inPlayer.element)

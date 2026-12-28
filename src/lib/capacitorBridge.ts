@@ -68,7 +68,7 @@ export async function requestPushPermissions(): Promise<'granted' | 'denied' | '
       perm = await PushNotifications.requestPermissions()
     }
     if (perm.receive === 'granted') {
-      await PushNotifications.register()
+      // register() needs google-services.json; calling it without one can crash Android
       return 'granted'
     }
     return 'denied'

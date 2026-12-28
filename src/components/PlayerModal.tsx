@@ -95,7 +95,6 @@ export function PlayerModal({
               <PlayerAvatar
                 player={player}
                 size={84}
-                cutoutSize="250x250"
                 ringState={stat.defconAwarded ? 'cyan' : stat.livePoints >= 6 ? 'mint' : 'default'}
                 pulse={stat.inPlay && stat.livePoints >= 6}
               />
@@ -177,7 +176,7 @@ export function PlayerModal({
                 <div className="text-[10.5px] text-white/65 font-bold">1. xMins</div>
                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
                   {bd.xMins.toFixed(2)}{' '}
-                  <span className="text-[#00FF87]">({Math.round(bd.pPlay * 100)}% start)</span>
+                  <span className="text-[#00FF87]">({Math.round(bd.pPlay * 100)}% to play)</span>
                 </div>
               </div>
               <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
@@ -207,7 +206,7 @@ export function PlayerModal({
 
             <div className="grid grid-cols-3 gap-1.5">
               <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
-                <div className="text-[10.5px] text-white/65 font-bold">5. xBonus</div>
+                <div className="text-[10.5px] text-white/65 font-bold">5. Bonus − cards</div>
                 <div className="font-mono text-[12px] font-bold text-[#00FF87] tabular-nums mt-0.5">
                   {bd.xBonus.toFixed(2)}
                 </div>

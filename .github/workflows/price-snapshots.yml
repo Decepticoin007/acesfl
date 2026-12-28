@@ -1,8 +1,7 @@
 name: FPL Hourly Price Snapshots ($0)
 
 on:
-  schedule:
-    - cron: '15 * * * *'
+  # hourly schedule removed: the app does not read the snapshot file
   workflow_dispatch:
 
 permissions:

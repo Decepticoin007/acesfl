@@ -34,7 +34,7 @@ export interface CaptainPollEntry {
   player: any
   leagueVotes: number
   leaguePct: number
-  top10kRefPct: number
+  ownershipPct: number
   userPickCount: number
 }
 
@@ -170,17 +170,15 @@ export function buildCaptainPoll(params: {
     const own = Number(pl.selected_by_percent || 0)
     const leaguePct = Math.round((cnt / denom) * 1000) / 10
     const userPickCount = userVotedPlayerId === pid ? 1 : 0
-    // Proxy Top-10k effective captaincy from xP & ownership rank
-    const top10kRefPct = Math.min(88, Math.round((own * 0.85 + (proj?.nextXp || 0) * 2.2) * 10) / 10)
     entries.push({
       playerId: pid,
       player: pl,
       leagueVotes: cnt,
       leaguePct,
-      top10kRefPct,
+      ownershipPct: own,
       userPickCount,
     })
   }
 
-  return entries.sort((a, b) => b.leagueVotes - a.leagueVotes || b.top10kRefPct - a.top10kRefPct).slice(0, 6)
+  return entries.sort((a, b) => b.leagueVotes - a.leagueVotes || b.ownershipPct - a.ownershipPct).slice(0, 6)
 }

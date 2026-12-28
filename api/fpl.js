@@ -50,7 +50,11 @@ export default async function handler(req, res) {
     const isLive = normalizedPath.includes('/live/') || normalizedPath.startsWith('fixtures')
     res.setHeader(
       'Cache-Control',
-      isLive ? 's-maxage=25, stale-while-revalidate=60' : 's-maxage=120, stale-while-revalidate=300'
+      !upstream.ok
+        ? 'no-store'
+        : isLive
+        ? 's-maxage=25, stale-while-revalidate=60'
+        : 's-maxage=120, stale-while-revalidate=300'
     )
     res.setHeader('Content-Type', 'application/json')
     return res.status(upstream.status).send(data)

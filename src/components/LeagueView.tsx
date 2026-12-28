@@ -216,7 +216,7 @@ export function LeagueView({
             <div className="rounded-xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-2.5 border border-[#04F5FF]/40">
               <div className="text-[10.5px] font-bold text-[#04F5FF]">Title Odds</div>
               <div className="font-mono text-[16px] font-extrabold text-[#04F5FF] tabular-nums mt-0.5">
-                {isPro ? `${winProb.seasonTitlePct.toFixed(1)}%` : 'PRO'}
+                {!isPro ? 'PRO' : winProb.seasonTitlePct == null ? '—' : `${winProb.seasonTitlePct.toFixed(1)}%`}
               </div>
             </div>
           </div>
@@ -227,7 +227,7 @@ export function LeagueView({
               Correlated Monte Carlo ({winProb.trials} trials)
             </span>
             <span className="font-mono font-extrabold text-[#04F5FF] tabular-nums">
-              GW Top {winProb.gwTopOfLeaguePct.toFixed(1)}% • H2H {winProb.liveGwH2HWinPct.toFixed(1)}%
+              GW Top {winProb.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% • Beat leader {winProb.liveGwH2HWinPct?.toFixed(1) ?? '—'}%
             </span>
           </div>
 
@@ -548,7 +548,7 @@ export function LeagueView({
             <div>
               <h3 className="text-[14px] font-extrabold">GW{gw} Mini-League Captaincy Poll</h3>
               <p className="text-[11.5px] opacity-70">
-                Live league split vs Top-10k EO reference • Tap to lock your vote
+                Live league captain split • Tap to lock your vote
               </p>
             </div>
             <Users size={18} className="text-[#320042] dark:text-[#04F5FF]" />
@@ -577,7 +577,7 @@ export function LeagueView({
                           {voted && <CheckCircle2 size={13} className="text-[#00FF87]" />}
                         </div>
                         <div className={`text-[10.5px] font-mono ${voted ? 'text-white/75' : 'opacity-70'}`}>
-                          Top-10k Ref: {entry.top10kRefPct}%
+                          Overall ownership: {entry.ownershipPct}%
                         </div>
                       </div>
                     </div>

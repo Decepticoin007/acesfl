@@ -1,5 +1,6 @@
+import type { CalibrationLog } from '../lib/quantEngine'
 import { useState } from 'react'
-import { Award, CheckCircle2, Flame, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
+import { Award, Flame, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
 import type { AdaptiveTeamRow, FdrMetricMode } from '../lib/adaptiveFdr'
 import { formatPrice, formatRank } from '../utils/clubColors'
 import { hapticTap } from '../lib/capacitorBridge'
@@ -11,13 +12,7 @@ interface IntelViewProps {
   priceData: any
   entry: any
   entryHistory: any
-  calibration: {
-    logs: Array<{ gw: number; predictedXp: number; actualPts: number; accuracyPct: number; mae: number }>
-    emaWeight: number
-    avgAccuracy: number
-    avgMae: number
-    captainHitRate: number
-  }
+  calibration: { logs: CalibrationLog[]; avgAbsError: number | null }
   isPro: boolean
   onOpenCareerShare: () => void
 }
@@ -83,7 +78,6 @@ export function IntelView({
   entry,
   entryHistory,
   calibration,
-  isPro,
   onOpenCareerShare,
 }: IntelViewProps) {
   const [subTab, setSubTab] = useState<'afdr' | 'prices' | 'career'>('afdr')
@@ -280,6 +274,10 @@ export function IntelView({
             ))}
           </div>
 
+          <p className="text-[11px] opacity-70">
+            Estimate from transfer volume, not FPL’s official predictor. Check the FPL app before acting.
+          </p>
+
           <section className="rounded-2xl aces-surface-card divide-y divide-[var(--aces-card-border)] overflow-hidden">
             {(
               (priceTab === 'risers'
@@ -405,65 +403,36 @@ export function IntelView({
             )}
           </section>
 
-          {/* Quant Model Calibration / Proof of Accuracy */}
+          {/* Prediction record: real, scored gameweeks only */}
           <section className="rounded-2xl aces-surface-card p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck size={16} className="text-[#006D36] dark:text-[#00FF87]" />
-                <h3 className="text-[14px] font-extrabold">Quant Model Calibration &amp; Proof</h3>
+                <h3 className="text-[14px] font-extrabold">Prediction Record</h3>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[10.5px] font-extrabold">
-                {calibration.avgAccuracy}% ACC
-              </span>
+              <span className="font-mono text-[11px] font-bold opacity-70">{calibration.logs.length} GW scored</span>
             </div>
 
-            {!isPro ? (
-              <p className="text-[12px] opacity-75">Unlock AcesFL+ in Settings for full EMA calibration history.</p>
+            {calibration.logs.length === 0 ? (
+              <p className="text-[11.5px] opacity-70">
+                No verified gameweeks yet. Open the app before a deadline to record a prediction.
+              </p>
             ) : (
-              <>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
-                    <div className="text-[10px] font-bold opacity-70">xP MAE</div>
-                    <div className="font-mono text-[15px] font-extrabold text-[#006D36] dark:text-[#04F5FF] tabular-nums">
-                      {calibration.avgMae}
-                    </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-[12px] font-bold">
+                  Average squad error: {calibration.avgAbsError} points per gameweek
+                </p>
+                {calibration.logs.map((l) => (
+                  <div
+                    key={l.gw}
+                    className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
+                  >
+                    <span className="font-bold">GW{l.gw}</span>
+                    <span className="font-bold">{l.predictedXp} xP</span>
+                    <span className="font-extrabold">{l.actualPts} actual</span>
                   </div>
-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
-                    <div className="text-[10px] font-bold opacity-70">Rolling EMA</div>
-                    <div className="font-mono text-[15px] font-extrabold tabular-nums">
-                      {calibration.emaWeight}%
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
-                    <div className="text-[10px] font-bold opacity-70">(C) Hit Rate</div>
-                    <div className="font-mono text-[15px] font-extrabold text-[#006D36] dark:text-[#00FF87] tabular-nums">
-                      {calibration.captainHitRate}%
-                    </div>
-                  </div>
-                </div>
-
-                {calibration.logs.length === 0 ? (
-                  <div className="text-[11.5px] opacity-70 flex items-center gap-1.5">
-                    <CheckCircle2 size={14} className="text-[#00FF87]" />
-                    Pre-deadline xP snapshot locked for this GW — accuracy log updates automatically at FT.
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    {calibration.logs.map((l) => (
-                      <div
-                        key={l.gw}
-                        className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
-                      >
-                        <span className="font-bold">GW{l.gw}</span>
-                        <span className="text-[#04F5FF] font-bold">{l.predictedXp} xP</span>
-                        <span className="text-[#006D36] dark:text-[#00FF87] font-extrabold">
-                          {l.actualPts} Actual ({l.accuracyPct}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
+                ))}
+              </div>
             )}
           </section>
         </div>
