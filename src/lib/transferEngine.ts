@@ -42,7 +42,7 @@ export interface CaptainLeverageRow {
  * Exact 50% FPL sell-on price calculation:
  * purchase_price + floor((now_cost - purchase_price) / 2) when now_cost > purchase_price, else now_cost
  */
-export function computeSellPrice(
+function computeSellPrice(
   pick: any,
   player: any,
   transfersList: any[] = []
@@ -73,7 +73,7 @@ export function computeSellPrice(
 /**
  * Evaluates a 15-man squad across GWs using valid formations + bench weights (18%/6%/2% or 100% BB)
  */
-export function evaluateSquadHorizonWithBench(
+function evaluateSquadHorizonWithBench(
   squadIds: number[],
   projections: { byPlayer: Map<number, PlayerProjection>; gws: number[] },
   gws: number[],

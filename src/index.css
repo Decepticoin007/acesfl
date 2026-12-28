@@ -106,13 +106,11 @@ body {
 }
 
 .tabular-nums,
-.font-mono,
-.mono {
+.font-mono {
   font-variant-numeric: tabular-nums;
 }
 
-.font-mono,
-.mono {
+.font-mono {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 

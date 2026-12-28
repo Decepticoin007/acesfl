@@ -128,7 +128,7 @@ export function OnboardingView({
         {/* Main Setup Card */}
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl bg-white text-[var(--aces-text)] p-4 shadow-2xl flex flex-col gap-4"
+          className="rounded-2xl bg-white text-[#260033] p-4 shadow-2xl flex flex-col gap-4"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-bold text-[#320042]">Enter Your FPL Team ID</h2>
@@ -137,7 +137,7 @@ export function OnboardingView({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl bg-[var(--aces-card-elevated)] border-2 border-[#320042] px-3 py-2">
+          <div className="flex items-center gap-2 rounded-xl bg-[#F4F5F7] border-2 border-[#320042] px-3 py-2">
             <span className="font-mono text-[15px] font-bold text-[#320042]">#</span>
             <input
               type="text"
@@ -146,13 +146,13 @@ export function OnboardingView({
               value={teamIdInput}
               onChange={(e) => handleInputChange(e.target.value)}
               aria-label="FPL Team ID"
-              className="w-full bg-transparent border-0 outline-none font-mono text-[20px] font-extrabold text-[#320042] tabular-nums"
+              className="w-full bg-transparent border-0 outline-none font-mono text-[20px] font-extrabold text-[#320042] placeholder:text-[#9A8AA6] tabular-nums"
             />
             {previewEntry && <CheckCircle2 size={18} className="text-[#006D36] shrink-0" />}
           </div>
 
           {lookingUp && (
-            <div className="text-[12px] font-medium text-[var(--aces-text-muted)]">Looking up manager squad…</div>
+            <div className="text-[12px] font-medium text-[#5A4766]">Looking up manager squad…</div>
           )}
           {lookupError && (
             <div className="text-[12px] font-semibold text-[#FF2882]">{lookupError}</div>
@@ -162,12 +162,12 @@ export function OnboardingView({
             <div className="rounded-xl bg-[#00FF87]/18 border border-[#006D36]/40 p-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[14px] font-bold text-[#320042] truncate">{previewEntry.name}</div>
-                <div className="text-[11.5px] font-medium text-[var(--aces-text-muted)] truncate">
+                <div className="text-[11.5px] font-medium text-[#5A4766] truncate">
                   {previewEntry.player_first_name} {previewEntry.player_last_name} • OR{' '}
                   <span className="font-mono">{formatRank(previewEntry.summary_overall_rank)}</span>
                 </div>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] font-mono text-[11px] font-bold shrink-0">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[11px] font-bold shrink-0">
                 SYNCED
               </span>
             </div>
@@ -175,7 +175,7 @@ export function OnboardingView({
 
           {/* Season Target Picker */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--aces-text-muted)]">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#5A4766]">
               <Target size={13} className="text-[#320042]" />
               <span>Season Target</span>
             </div>
@@ -195,8 +195,8 @@ export function OnboardingView({
                   }}
                   className={`py-1.5 px-1 rounded-lg text-[11.5px] font-bold border transition-colors ${
                     seasonTarget === t.id
-                      ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
-                      : 'bg-[var(--aces-card-elevated)] text-[var(--aces-text)] border-[var(--aces-card-border)]'
+                      ? 'bg-[#320042] text-[#00FF87] border-[#320042]'
+                      : 'bg-[#F4F5F7] text-[#260033] border-[#E4DDF0]'
                   }`}
                 >
                   {t.label}
@@ -207,7 +207,7 @@ export function OnboardingView({
 
           {/* Copilot Default Posture */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--aces-text-muted)]">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#5A4766]">
               <Sparkles size={13} className="text-[#320042]" />
               <span>AI Copilot Default Posture</span>
             </div>
@@ -220,8 +220,8 @@ export function OnboardingView({
                 }}
                 className={`p-2.5 rounded-xl text-left border transition-all ${
                   strategyMode === 'shield'
-                    ? 'bg-[var(--aces-header-start)] text-white border-[#320042] shadow-sm'
-                    : 'bg-[var(--aces-card-elevated)] text-[var(--aces-text)] border-[var(--aces-card-border)]'
+                    ? 'bg-[#320042] text-white border-[#320042] shadow-sm'
+                    : 'bg-[#F4F5F7] text-[#260033] border-[#E4DDF0]'
                 }`}
               >
                 <div
@@ -233,7 +233,7 @@ export function OnboardingView({
                 </div>
                 <div
                   className={`text-[11px] mt-0.5 ${
-                    strategyMode === 'shield' ? 'text-white/80' : 'text-[var(--aces-text-muted)]'
+                    strategyMode === 'shield' ? 'text-white/80' : 'text-[#5A4766]'
                   }`}
                 >
                   Defend Lead &amp; EO
@@ -247,8 +247,8 @@ export function OnboardingView({
                 }}
                 className={`p-2.5 rounded-xl text-left border transition-all ${
                   strategyMode === 'sword'
-                    ? 'bg-[var(--aces-header-start)] text-white border-[#320042] shadow-sm'
-                    : 'bg-[var(--aces-card-elevated)] text-[var(--aces-text)] border-[var(--aces-card-border)]'
+                    ? 'bg-[#320042] text-white border-[#320042] shadow-sm'
+                    : 'bg-[#F4F5F7] text-[#260033] border-[#E4DDF0]'
                 }`}
               >
                 <div
@@ -260,7 +260,7 @@ export function OnboardingView({
                 </div>
                 <div
                   className={`text-[11px] mt-0.5 ${
-                    strategyMode === 'sword' ? 'text-white/80' : 'text-[var(--aces-text-muted)]'
+                    strategyMode === 'sword' ? 'text-white/80' : 'text-[#5A4766]'
                   }`}
                 >
                   Chase #1 Differential
@@ -270,10 +270,10 @@ export function OnboardingView({
           </div>
 
           {/* Deadline Alerts Quick Toggle */}
-          <label className="flex items-center justify-between gap-2 rounded-xl bg-[var(--aces-card-elevated)] px-3 py-2 border border-[var(--aces-card-border)] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F5F7] px-3 py-2 border border-[#E4DDF0] cursor-pointer">
             <div>
-              <div className="text-[12px] font-bold text-[var(--aces-text)]">Deadline &amp; Panic Room Alerts</div>
-              <div className="text-[10.5px] text-[var(--aces-text-muted)]">90 &amp; 30-min reminders, injuries, fatigue &amp; idle bank</div>
+              <div className="text-[12px] font-bold text-[#260033]">Deadline &amp; Panic Room Alerts</div>
+              <div className="text-[10.5px] text-[#5A4766]">90 &amp; 30-min reminders, injuries, fatigue &amp; idle bank</div>
             </div>
             <input
               type="checkbox"

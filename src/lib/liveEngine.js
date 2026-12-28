@@ -12,7 +12,7 @@ export const CS_POINTS = { 1: 4, 2: 4, 3: 1, 4: 0 }
  * - Single 1st, tie for 2nd (2+ players): 3, 2, 2...
  * - Single 1st, single 2nd, tie for 3rd (2+ players): 3, 2, 1, 1...
  */
-export function allocateBonusFromBps(rows) {
+function allocateBonusFromBps(rows) {
   const positive = rows
     .filter((r) => r.bps > 0)
     .sort((a, b) => b.bps - a.bps)

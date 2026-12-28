@@ -76,7 +76,7 @@ export interface PlayerProjection {
   archetype: 'High-Floor Anchor' | 'High-Ceiling Explosive'
 }
 
-export function poissonPmf(lambda: number, k: number): number {
+function poissonPmf(lambda: number, k: number): number {
   if (lambda <= 0) return k === 0 ? 1 : 0
   let p = Math.exp(-lambda)
   for (let i = 1; i <= k; i++) {

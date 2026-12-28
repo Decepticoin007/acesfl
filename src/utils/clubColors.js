@@ -1,5 +1,5 @@
 // 2026/27 Premier League club shirt badge palettes (primary fill, accent/trim, text)
-export const CLUB_COLORS = {
+const CLUB_COLORS = {
   ARS: { primary: '#dc2626', accent: '#f8fafc', text: '#ffffff' },
   AVL: { primary: '#670e36', accent: '#95bfe5', text: '#ffffff' },
   BOU: { primary: '#b5121b', accent: '#111827', text: '#ffffff' },
@@ -26,7 +26,7 @@ export function getClubStyle(shortName) {
   return CLUB_COLORS[shortName] || { primary: '#334155', accent: '#94a3b8', text: '#f8fafc' }
 }
 
-export const CHIP_LABELS = {
+const CHIP_LABELS = {
   wildcard: 'WC',
   freehit: 'FH',
   bboost: 'BB',

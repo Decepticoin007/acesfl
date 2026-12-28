@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { JerseyIcon } from './JerseyIcon'
 
 interface PlayerAvatarProps {
   player: {
     photo?: string
+    code?: number
     web_name?: string
     element_type?: number
     teamObj?: { short_name?: string } | null
@@ -13,6 +15,18 @@ interface PlayerAvatarProps {
   className?: string
 }
 
+/**
+ * FPL bootstrap elements expose `photo` as a bare file name (e.g. "154561.jpg"),
+ * while the actual headshot lives at .../players/110x140/p154561.png.
+ */
+function playerPhotoUrl(photo?: string, code?: number): string | null {
+  if (photo && /^https?:\/\//i.test(photo)) return photo
+  const raw = photo ? photo.replace(/\.[a-z0-9]+$/i, '') : code != null ? String(code) : ''
+  const id = raw.replace(/^p/i, '')
+  if (!id) return null
+  return `https://resources.premierleague.com/premierleague/photos/players/110x140/p${id}.png`
+}
+
 export function PlayerAvatar({
   player,
   size = 46,
@@ -20,8 +34,10 @@ export function PlayerAvatar({
   pulse = false,
   className = '',
 }: PlayerAvatarProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const teamShort = player?.teamObj?.short_name || '—'
   const isGk = player?.element_type === 1
+  const photoUrl = playerPhotoUrl(player?.photo, player?.code)
 
   const ringClass =
     ringState === 'mint'
@@ -34,18 +50,22 @@ export function PlayerAvatar({
       ? 'border-2 border-[#F59E0B]'
       : 'border-[1.5px] border-white/85'
 
-  // Prefer the player's portrait photo when the data provides one.
-  if (player?.photo) {
+  // Prefer the player's real FPL portrait, falling back to the jersey icon
+  // if the image is missing or fails to load.
+  if (photoUrl && failedSrc !== photoUrl) {
     return (
       <div
         style={{ width: size, height: size }}
-        className={`relative rounded-full overflow-hidden shrink-0 shadow-md ${ringClass} ${className}`}
+        className={`relative rounded-full overflow-hidden shrink-0 shadow-md bg-[var(--aces-card-bg)] ${ringClass} ${className}`}
       >
         <img
-          src={player.photo}
+          src={photoUrl}
           alt={player.web_name || 'Player portrait'}
           draggable={false}
-          className="w-full h-full object-cover"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(photoUrl)}
+          className="w-full h-full object-cover object-top"
         />
       </div>
     )

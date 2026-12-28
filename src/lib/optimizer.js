@@ -3,7 +3,7 @@
 /**
  * Solves exact optimal legal Starting XI, bench order, Captain & Vice-Captain for a 15-man squad in a GW.
  */
-export function solveBestLineup(squadIds, projections, gw, activeChip = null) {
+function solveBestLineup(squadIds, projections, gw, activeChip = null) {
   const rows = squadIds
     .map((id) => projections.byPlayer.get(id))
     .filter(Boolean)

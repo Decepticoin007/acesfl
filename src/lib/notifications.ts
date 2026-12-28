@@ -9,10 +9,10 @@ export interface NotificationPrefs {
   hapticsEnabled: boolean
 }
 
-export const STORAGE_PREFS_KEY = 'acesfl_notif_prefs'
+const STORAGE_PREFS_KEY = 'acesfl_notif_prefs'
 const STORAGE_PRICE_KEY = 'acesfl_price_costs_v1'
 
-export const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
+const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
   liveGoalsBonus: true,
   midnightPrices: true,
   deadlinePanic90m: true,

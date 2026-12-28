@@ -109,7 +109,6 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'leagues' | 'planner' | 'intel'>('pitch')
   const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups'>('transfers')
-  const [isScrolled, setIsScrolled] = useState(false)
 
   const [bootstrap, setBootstrap] = useState<any>(null)
   const [allFixtures, setAllFixtures] = useState<any[]>([])
@@ -210,13 +209,6 @@ export default function App() {
     mq?.addEventListener?.('change', apply)
     return () => mq?.removeEventListener?.('change', apply)
   }, [themeMode])
-
-  // Sticky Dynamic Island collapse on scroll
-  useEffect(() => {
-    const onScroll = () => setIsScrolled(window.scrollY > 88)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
 
   // Probe the downloadable APK once (it is only staged by the CI APK build).
   useEffect(() => {
@@ -801,96 +793,68 @@ export default function App() {
   return (
     <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-24">
       {activeTab === 'pitch' && (
-        <>
-          {/* COLLAPSIBLE DYNAMIC ISLAND HEADER */}
-          <header className="sticky top-0 z-30 px-2 pt-2 pb-1">
-        {isScrolled && mySquad ? (
-          /* Collapsed 48px Sticky Pill */
-          <div
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="h-12 rounded-full aces-hero-card text-white px-3.5 shadow-xl border border-white/15 flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  hasLiveFixtures ? 'bg-[#00FF87] animate-pulse' : 'bg-[#04F5FF]'
-                }`}
-              />
-              <span className="font-mono text-[11.5px] font-extrabold truncate tabular-nums">
-                GW{selectedGw} {hasLiveFixtures ? 'LIVE' : ''} • {mySquad.netPoints} PTS •{' '}
-                {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
-              </span>
-            </div>
-            <span className="font-mono text-[11.5px] font-extrabold text-[#04F5FF] shrink-0 tabular-nums">
-              BEAT LEADER {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
-            </span>
-          </div>
-        ) : (
-          /* Expanded Dynamic Island Hero Card */
+        <header className="sticky top-0 z-30 px-2.5 pt-2 pb-2 bg-[var(--aces-page-bg)]">
           <div className="rounded-2xl aces-hero-card text-white p-3 shadow-xl border border-white/15 flex flex-col gap-2.5">
-            {/* Top Row: Logo + Team + Chip + L|D|S + Bell */}
-            <div className="flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <AcesLogo size={36} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h1 className="text-[15px] font-extrabold leading-tight truncate">
-                      {entry?.name || `Team #${teamId}`}
-                    </h1>
-                    {mySquad?.activeChip && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[9.5px] font-black uppercase shrink-0">
-                        {formatChip(mySquad.activeChip)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#00FF87]">
-                    <span>AcesFL</span>
-                    <span>•</span>
-                    {eventsList.length > 0 && selectedGw && (
-                      <select
-                        aria-label="Select Gameweek"
-                        value={selectedGw}
-                        onChange={(e) => setSelectedGw(Number(e.target.value))}
-                        className="bg-transparent text-[#00FF87] font-mono font-extrabold outline-none cursor-pointer"
-                      >
-                        {eventsList
-                          .filter((ev: any) => ev.id <= (currentGwObj?.id || 38))
-                          .reverse()
-                          .map((ev: any) => (
-                            <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
-                              GW{ev.id} {ev.is_current ? '(Live)' : ''}
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                  </div>
-                </div>
+            {/* Utility row: theme · centered GW pill · refresh / alerts */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div
+                role="group"
+                aria-label="Theme mode"
+                className="justify-self-start inline-flex items-center p-0.5 rounded-full bg-white/10 border border-white/15"
+              >
+                {(['light', 'dark', 'system'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-label={`${m[0].toUpperCase()}${m.slice(1)} theme`}
+                    aria-pressed={themeMode === m}
+                    onClick={() => {
+                      hapticTap()
+                      setThemeMode(m)
+                    }}
+                    className={`w-6 h-7 rounded-full text-[10.5px] font-extrabold uppercase cursor-pointer transition-colors flex items-center justify-center ${
+                      themeMode === m ? 'bg-white text-[#320042]' : 'text-white/75'
+                    }`}
+                  >
+                    {m[0]}
+                  </button>
+                ))}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                {/* L | D | S Theme Toggle */}
-                <div
-                  role="group"
-                  aria-label="Theme mode"
-                  className="inline-flex items-center p-0.5 rounded-full bg-white/10 border border-white/15"
-                >
-                  {(['light', 'dark', 'system'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => {
-                        hapticTap()
-                        setThemeMode(m)
-                      }}
-                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase cursor-pointer transition-colors ${
-                        themeMode === m ? 'bg-white text-[#320042]' : 'text-white/75'
-                      }`}
-                    >
-                      {m[0]}
-                    </button>
-                  ))}
-                </div>
+              <div className="justify-self-center inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-white/10 border border-white/15">
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    hasLiveFixtures ? 'bg-[#00FF87] animate-pulse' : 'bg-[#04F5FF]'
+                  }`}
+                />
+                {eventsList.length > 0 && selectedGw ? (
+                  <select
+                    aria-label="Select Gameweek"
+                    value={selectedGw}
+                    onChange={(e) => setSelectedGw(Number(e.target.value))}
+                    className="bg-transparent text-[11.5px] font-mono font-extrabold text-white outline-none cursor-pointer"
+                  >
+                    {eventsList
+                      .filter((ev: any) => ev.id <= (currentGwObj?.id || 38))
+                      .reverse()
+                      .map((ev: any) => (
+                        <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
+                          GW{ev.id} {ev.is_current ? '(Live)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                ) : (
+                  <span className="font-mono text-[11.5px] font-extrabold">GW{selectedGw}</span>
+                )}
+                {hasLiveFixtures && (
+                  <span className="text-[9px] font-black uppercase tracking-wider text-[#00FF87]">
+                    Live
+                  </span>
+                )}
+              </div>
 
+              <div className="justify-self-end flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -902,7 +866,6 @@ export default function App() {
                 >
                   <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -917,48 +880,58 @@ export default function App() {
                     <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00FF87]" />
                   )}
                 </button>
-
               </div>
             </div>
 
-            {/* Panic Room Shield Pill + OR + Played/Left */}
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap()
-                  setShowPanicModal(true)
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border cursor-pointer ${
-                  activePanicAlerts.length > 0
-                    ? 'bg-gradient-to-r from-[#FFDAD6] to-[#FEF3C7] text-[#93000A] border-[#EF4444]'
-                    : 'bg-white/10 text-[#00FF87] border-[#00FF87]/40'
-                }`}
-              >
-                <ShieldAlert size={12} />
-                <span>
-                  PANIC ROOM ({activePanicAlerts.length} Alert{activePanicAlerts.length === 1 ? '' : 's'})
+            {/* Centered team identity */}
+            <div className="flex flex-col items-center text-center gap-1">
+              <div className="flex items-center justify-center gap-2 min-w-0 max-w-full">
+                <AcesLogo size={32} className="shrink-0" />
+                <h1 className="text-[17px] font-extrabold tracking-tight leading-tight truncate">
+                  {entry?.name || `Team #${teamId}`}
+                </h1>
+                {mySquad?.activeChip && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[9.5px] font-black uppercase shrink-0">
+                    {formatChip(mySquad.activeChip)}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <span className="font-mono text-[10.5px] font-bold text-white/70 tabular-nums">
+                  OR {formatRank(entry?.summary_overall_rank)} •{' '}
+                  {mySquad ? `${mySquad.playedCount}/${mySquad.effectiveCount} Played` : '—'}
                 </span>
-              </button>
-
-              <span className="font-mono text-[10.5px] text-white/80 tabular-nums">
-                OR {formatRank(entry?.summary_overall_rank)} •{' '}
-                {mySquad ? `${mySquad.playedCount}/${mySquad.effectiveCount} Played` : '—'}
-              </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap()
+                    setShowPanicModal(true)
+                  }}
+                  aria-label={`Open Panic Room (${activePanicAlerts.length} alerts)`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold border cursor-pointer ${
+                    activePanicAlerts.length > 0
+                      ? 'bg-gradient-to-r from-[#FFDAD6] to-[#FEF3C7] text-[#93000A] border-[#EF4444]'
+                      : 'bg-white/10 text-[#00FF87] border-[#00FF87]/40'
+                  }`}
+                >
+                  <ShieldAlert size={11} />
+                  <span>PANIC ROOM ({activePanicAlerts.length})</span>
+                </button>
+              </div>
             </div>
 
-            {/* Hero Telemetry Grid */}
+            {/* Centered telemetry */}
             {mySquad && (
               <>
                 <div className="grid grid-cols-4 gap-1.5">
-                  <div className="rounded-xl bg-white/10 border border-white/15 p-2">
-                    <div className="text-[9.5px] font-bold text-white/75">Live Pts</div>
+                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Live Pts</div>
                     <div className="font-mono text-[18px] font-extrabold tabular-nums leading-tight">
                       {mySquad.netPoints}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 border border-white/15 p-2">
-                    <div className="text-[9.5px] font-bold text-white/75">Safety</div>
+                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Safety</div>
                     <div
                       className={`font-mono text-[17px] font-extrabold tabular-nums leading-tight ${
                         safetyDelta >= 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'
@@ -967,21 +940,21 @@ export default function App() {
                       {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 p-2">
-                    <div className="text-[9.5px] font-bold text-white/75">Beat leader</div>
+                  <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 px-1 py-1.5 text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Beat leader</div>
                     <div className="font-mono text-[17px] font-extrabold text-[#04F5FF] cyan-glow tabular-nums leading-tight">
                       {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white/10 border border-white/15 p-2">
-                    <div className="text-[9.5px] font-bold text-white/75">Total</div>
+                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Total</div>
                     <div className="font-mono text-[15px] font-extrabold tabular-nums leading-tight">
                       {formatRank(provOverallTotal)}
                     </div>
                   </div>
                 </div>
 
-                {/* Season Target Progress Bar */}
+                {/* Season Target Progress */}
                 <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-1.5">
                   <div className="flex items-center justify-between text-[10.5px] mb-1">
                     <span className="font-bold text-white/85">Season Target</span>
@@ -997,9 +970,7 @@ export default function App() {
               </>
             )}
           </div>
-        )}
-          </header>
-        </>
+        </header>
       )}
 
       {/* MAIN CONTENT */}
