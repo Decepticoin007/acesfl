@@ -34,6 +34,23 @@ export function PlayerAvatar({
       ? 'border-2 border-[#F59E0B]'
       : 'border-[1.5px] border-white/85'
 
+  // Prefer the player's portrait photo when the data provides one.
+  if (player?.photo) {
+    return (
+      <div
+        style={{ width: size, height: size }}
+        className={`relative rounded-full overflow-hidden shrink-0 shadow-md ${ringClass} ${className}`}
+      >
+        <img
+          src={player.photo}
+          alt={player.web_name || 'Player portrait'}
+          draggable={false}
+          className="w-full h-full object-cover"
+        />
+      </div>
+    )
+  }
+
   return (
     <div
       style={{ width: size, height: size }}

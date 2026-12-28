@@ -5,7 +5,6 @@ import {
   Calendar,
   LineChart,
   RefreshCw,
-  Settings,
   ShieldAlert,
   Sparkles,
   Trophy,
@@ -285,6 +284,7 @@ export default function App() {
   // Display/load the live or most recently played GW; never jump ahead to is_next.
   const currentGwObj = useMemo(() => resolveDisplayGw(eventsList), [eventsList])
   const nextEventObj = useMemo(() => resolveNextGw(eventsList, currentGwObj), [eventsList, currentGwObj])
+  const selectedGwEvent = useMemo(() => eventsList.find((ev: any) => ev.id === selectedGw), [eventsList, selectedGw])
 
   const isOffSeason = useMemo(() => isSeasonComplete(eventsList), [eventsList])
 
@@ -800,8 +800,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-24">
-      {/* COLLAPSIBLE DYNAMIC ISLAND HEADER */}
-      <header className="sticky top-0 z-30 px-2 pt-2 pb-1">
+      {activeTab === 'pitch' && (
+        <>
+          {/* COLLAPSIBLE DYNAMIC ISLAND HEADER */}
+          <header className="sticky top-0 z-30 px-2 pt-2 pb-1">
         {isScrolled && mySquad ? (
           /* Collapsed 48px Sticky Pill */
           <div
@@ -826,7 +828,7 @@ export default function App() {
         ) : (
           /* Expanded Dynamic Island Hero Card */
           <div className="rounded-2xl aces-hero-card text-white p-3 shadow-xl border border-white/15 flex flex-col gap-2.5">
-            {/* Top Row: Logo + Team + Chip + L|D|S + Bell + Settings */}
+            {/* Top Row: Logo + Team + Chip + L|D|S + Bell */}
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-2 min-w-0">
                 <AcesLogo size={36} />
@@ -916,17 +918,6 @@ export default function App() {
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap()
-                    setShowSettingsModal(true)
-                  }}
-                  aria-label="Settings"
-                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
-                >
-                  <Settings size={13} />
-                </button>
               </div>
             </div>
 
@@ -1007,7 +998,9 @@ export default function App() {
             )}
           </div>
         )}
-      </header>
+          </header>
+        </>
+      )}
 
       {/* MAIN CONTENT */}
       <main className="px-2.5 pt-2 flex-1 flex flex-col gap-3">
@@ -1058,6 +1051,27 @@ export default function App() {
               <X size={14} />
             </button>
           </div>
+        )}
+
+        {/* GW Has Ended notice */}
+        {selectedGwEvent?.finished && (
+          <section className="rounded-2xl aces-surface-card p-4 flex flex-col gap-1.5">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[10.5px] font-black w-fit">
+              GW ENDED
+            </span>
+            <p className="text-[12.5px] font-bold">
+              GW{selectedGw} has ended. Picks unlock after the deadline.
+            </p>
+            {nextEventObj?.id && (
+              <button
+                type="button"
+                onClick={() => setSelectedGw(nextEventObj.id as number)}
+                className="px-3 py-1.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11.5px] cursor-pointer w-fit"
+              >
+                Show next gameweek
+              </button>
+            )}
+          </section>
         )}
 
         {/* Off-Season / GW38 Complete Guardrail Card */}

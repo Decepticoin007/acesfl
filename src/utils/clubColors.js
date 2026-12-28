@@ -27,10 +27,10 @@ export function getClubStyle(shortName) {
 }
 
 export const CHIP_LABELS = {
-  wildcard: 'Wildcard',
-  freehit: 'Free Hit',
-  bboost: 'Bench Boost',
-  '3xc': 'Triple Captain',
+  wildcard: 'WC',
+  freehit: 'FH',
+  bboost: 'BB',
+  '3xc': 'TC',
 }
 
 export function formatChip(chip) {
