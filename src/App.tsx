@@ -883,8 +883,11 @@ export default function App() {
           setSeasonTarget(cfg.seasonTarget)
           setStrategyMode(cfg.strategyMode)
           setTeamId(cfg.teamId)
-          // Ensure data pipeline triggers after onboarding complete
-          setSelectedGw(prev => prev || resolveDisplayGw(bootstrap?.events)?.id || 1)
+          // CRITICAL: Set selectedGw=1 to trigger the data loading effect:
+          // useEffect: if (teamId && selectedGw) loadTeamData(teamId, selectedGw)
+          // This fires even if bootstrap isn't loaded yet; bootstrap will be available
+          // via the interval that fetches it every 5 minutes.
+          setSelectedGw(1)
           setActiveLeagueId('')
           setInspectRivalId(null)
           setPicksGw(null)
