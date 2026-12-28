@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Trophy, Users } from 'lucide-react'
+import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Target, Trophy, Users } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
 import { analyzeRivalIntel, buildCaptainPoll, type RivalSpyIntel } from '../lib/rivalTracker'
 import type { PlayerProjection } from '../lib/quantEngine'
@@ -22,6 +22,7 @@ interface LeagueViewProps {
   projections: { byPlayer: Map<number, PlayerProjection> }
   gwProjections: { byPlayer: Map<number, PlayerProjection> }
   eoData: any
+  targetMeta: { goalLabel: string; label: string; pct: number }
   onOpenPodiumShare: () => void
   onInspectTeam: (id: string) => void
 }
@@ -41,6 +42,7 @@ export function LeagueView({
   projections,
   gwProjections,
   eoData,
+  targetMeta,
   onOpenPodiumShare,
   onInspectTeam,
 }: LeagueViewProps) {
@@ -199,6 +201,33 @@ export function LeagueView({
       {/* STANDINGS SUB-VIEW */}
       {subTab === 'standings' && (
         <>
+          {/* Season Target Progress */}
+          <section className="rounded-2xl aces-surface-card p-3 flex flex-col gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Target size={13} className="text-[#006D36] dark:text-[#00FF87] shrink-0" />
+              <span className="text-[11px] font-extrabold uppercase tracking-wider opacity-70">
+                Season Target
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[9.5px] font-bold">
+                {targetMeta.goalLabel}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-extrabold text-[#006D36] dark:text-[#00FF87] tabular-nums min-w-0 break-words">
+                {targetMeta.label}
+              </span>
+              <span className="font-mono text-[10px] font-bold opacity-60 tabular-nums shrink-0">
+                {targetMeta.pct}%
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-[var(--aces-pill-bg)] overflow-hidden">
+              <div
+                style={{ width: `${targetMeta.pct}%` }}
+                className="h-full rounded-full bg-gradient-to-r from-[#00FF87] to-[#04F5FF]"
+              />
+            </div>
+          </section>
+
           {/* League Telemetry Strip */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl aces-surface-card p-2.5">

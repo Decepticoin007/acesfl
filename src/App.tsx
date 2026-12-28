@@ -738,6 +738,32 @@ export default function App() {
   const provOverallTotal =
     prevOverallTotal != null && mySquad ? prevOverallTotal + mySquad.netPoints : myBaseHistory.total_points
 
+  // Season Target Progress Calculation (shown in Leagues > Standings)
+  const targetMeta = useMemo(() => {
+    const or = entry?.summary_overall_rank || 1_000_000
+    if (seasonTarget === 'ml1') {
+      const myR = leagueRows.find((r) => String(r.entry) === String(teamId))
+      const topR = leagueRows[0]
+      if (!myR || !topR) {
+        return { goalLabel: '#1 Mini-League', label: 'Loading league…', pct: 0 }
+      }
+      const gap = topR.liveTotal - myR.liveTotal
+      const pct = gap <= 0 ? 100 : Math.max(15, Math.min(96, 100 - gap * 1.2))
+      return {
+        goalLabel: '#1 Mini-League',
+        label: gap <= 0 ? '#1 Mini-League Leader' : `${gap} pts behind #1`,
+        pct,
+      }
+    }
+    const goalRank = seasonTarget === 'top10k' ? 10_000 : seasonTarget === 'top50k' ? 50_000 : 100_000
+    const goalLabel = seasonTarget === 'top10k' ? 'Top 10k' : seasonTarget === 'top50k' ? 'Top 50k' : 'Top 100k'
+    if (or <= goalRank) {
+      return { goalLabel, label: `Inside ${goalLabel} (${formatRank(or)})`, pct: 100 }
+    }
+    const ratio = Math.max(12, Math.min(95, Math.round((Math.log10(10_000_000 / or) / Math.log10(10_000_000 / goalRank)) * 100)))
+    return { goalLabel, label: `${formatRank(or)} → ${goalLabel}`, pct: ratio }
+  }, [seasonTarget, entry, leagueRows, teamId])
+
   const hindsight = useMemo(() => solveRetrospectiveHindsight(mySquad), [mySquad])
   const seasonHindsight = useMemo(() => computeSeasonHindsightSummary(entryHistory), [entryHistory])
   const careerStats = useMemo(() => computeCareerStats(entryHistory), [entryHistory])
@@ -1103,6 +1129,7 @@ export default function App() {
                 projections={projections}
                 gwProjections={liveProjections}
                 eoData={eoData}
+                targetMeta={targetMeta}
                 onOpenPodiumShare={() => setShareModalState({ open: true, variant: 'podium' })}
                 onInspectTeam={(id) => {
                   hapticTap()
