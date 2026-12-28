@@ -550,7 +550,7 @@ describe('fpl proxy handler', () => {
     )
     expect(state.status).toBe(200)
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://fantasy.premierleague.com/api/bootstrap-static/?foo=bar'
+      'https://fantasy.premierleague.com/api/bootstrap-static/'
     )
     expect(state.headers['cache-control']).toContain('s-maxage=120')
     expect(state.body).toBe(JSON.stringify({ elements: [] }))

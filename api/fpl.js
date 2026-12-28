@@ -2,6 +2,7 @@
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
 
+const QUERY_ALLOWLIST = ['']
 const ALLOWED_PREFIXES = [
   'bootstrap-static/',
   'fixtures/',
@@ -52,13 +53,15 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Endpoint not allowed', path: normalizedPath })
   }
 
-  const qs = buildQueryString(rest)
-  const subPath = qs ? `${normalizedPath}?${qs}` : normalizedPath
+  const filteredRest = Object.fromEntries(
+    Object.entries(rest || {}).filter(([key]) => QUERY_ALLOWLIST.includes(key))
+  )
+  const subPath = buildQueryString(filteredRest) ? `${normalizedPath}?${buildQueryString(filteredRest)}` : normalizedPath
 
   try {
     const upstream = await fetchFplWithRetry(subPath, {
-      timeoutMs: 3000,
-      retries: 2,
+      timeoutMs: 4000,
+      retries: 1,
       retryDelayMs: 200,
     })
     const data = await upstream.text()
