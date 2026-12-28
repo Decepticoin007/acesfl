@@ -1,43 +1,17 @@
 // Pure FPL 2026/27 Live Scoring, Provisional Bonus, DEFCON, Auto-Sub & EO Engine
+// All point values come from the shared official rules engine (game_config).
+import {
+  FALLBACK_RULES,
+  POS_LABELS,
+  allocateBonusFromBps,
+  defconThresholdFor,
+  scoreEventDelta,
+} from './rulesEngine.js'
 
-export const POS_LABELS = { 1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD' }
-export const DEFCON_THRESHOLD = { 1: null, 2: 10, 3: 12, 4: 12 }
-export const GOAL_POINTS = { 1: 10, 2: 6, 3: 5, 4: 4 }
-export const CS_POINTS = { 1: 4, 2: 4, 3: 1, 4: 0 }
-
-/**
- * Exact FPL bonus allocation handling ties on BPS:
- * - Tie for 1st (2 players): 3, 3, 1
- * - Tie for 1st (3+ players): all 3
- * - Single 1st, tie for 2nd (2+ players): 3, 2, 2...
- * - Single 1st, single 2nd, tie for 3rd (2+ players): 3, 2, 1, 1...
- */
-function allocateBonusFromBps(rows) {
-  const positive = rows
-    .filter((r) => r.bps > 0)
-    .sort((a, b) => b.bps - a.bps)
-
-  const bonusMap = new Map()
-  if (positive.length === 0) return bonusMap
-
-  let rank = 1
-  let i = 0
-  while (i < positive.length && rank <= 3) {
-    const score = positive[i].bps
-    let j = i
-    while (j < positive.length && positive[j].bps === score) {
-      j++
-    }
-    const bonusPoints = 4 - rank // rank 1 -> 3, rank 2 -> 2, rank 3 -> 1
-    for (let k = i; k < j; k++) {
-      bonusMap.set(positive[k].element, bonusPoints)
-    }
-    rank += j - i
-    i = j
-  }
-
-  return bonusMap
-}
+export { POS_LABELS }
+export const DEFCON_THRESHOLD = FALLBACK_RULES.defconThreshold
+export const GOAL_POINTS = FALLBACK_RULES.goalPoints
+export const CS_POINTS = FALLBACK_RULES.csPoints
 
 export function buildIndex(bootstrap) {
   const players = new Map()
@@ -59,7 +33,7 @@ export function buildIndex(bootstrap) {
  * Builds per-player live points map combining official FPL live stats
  * with tie-aware provisional bonus points for in-play fixtures.
  */
-export function computeLivePlayerStats(liveData, fixtures, index) {
+export function computeLivePlayerStats(liveData, fixtures, index, rules = /** @type {any} */ (FALLBACK_RULES)) {
   const fixturesById = new Map()
   const fixturesByTeam = new Map()
   for (const f of fixtures || []) {
@@ -92,7 +66,7 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
       element: entry.element,
       bps: entry.value,
     }))
-    provBonusByFixture.set(f.id, allocateBonusFromBps(combined))
+    provBonusByFixture.set(f.id, allocateBonusFromBps(combined, rules.bonusTiers))
   }
 
   const statsMap = new Map()
@@ -139,7 +113,7 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
 
     // In 2026/27 FPL: DEFCON points are already included in total_points & explain when threshold hit
     const defcon = raw.defensive_contribution || 0
-    const threshold = player ? DEFCON_THRESHOLD[player.element_type] : null
+    const threshold = player ? defconThresholdFor(rules, player.element_type) : null
     const defconAwarded = (el.explain || []).some((ex) =>
       (ex.stats || []).some((s) => s.identifier === 'defensive_contribution' && s.points > 0)
     )
@@ -188,32 +162,39 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
 /**
  * Computes simulated delta points for a player based on What-If overrides.
  */
-export function getSimDeltaForPlayer(player, simOverride, stat) {
+export function getSimDeltaForPlayer(player, simOverride, stat, rules = /** @type {any} */ (FALLBACK_RULES)) {
   if (!simOverride || !player) return 0
-  let delta = 0
-  const pos = Number(player.element_type)
-  // Official FPL scoring: DEFCON (+2) exists only for DEF (10 actions) and MID/FWD (12 actions).
+  // Official FPL scoring: DEFCON exists only for DEF (10 actions) and MID/FWD (12 actions).
   // Goalkeepers score saves (1 pt per 3), not defensive contribution.
-  const defconEligible = pos === 2 || pos === 3 || pos === 4
-  delta += (simOverride.goals || 0) * (GOAL_POINTS[pos] || 4)
-  delta += (simOverride.assists || 0) * 3
-  // never add something the live score already contains (single-fixture weeks)
+  // Never add something the live score already contains (single-fixture weeks).
   const single = !stat || (stat.totalFixtures || 0) <= 1
   const csHeld = single && (stat?.cleanSheets || 0) > 0
-  delta += csHeld ? 0 : (simOverride.cleanSheet || 0) * (CS_POINTS[pos] || 0)
-  delta += simOverride.bonus || 0
-  delta += simOverride.defcon && defconEligible && !(single && stat?.defconAwarded) ? 2 : 0
-  delta += (simOverride.yellow || 0) * -1
-  delta += (simOverride.red || 0) * -3
-  delta += simOverride.played && pos && !(single && (stat?.minutes || 0) >= 60) ? 2 : 0
-  return delta
+  return scoreEventDelta(
+    player,
+    {
+      goals: simOverride.goals || 0,
+      assists: simOverride.assists || 0,
+      cleanSheet: csHeld ? 0 : simOverride.cleanSheet || 0,
+      bonus: simOverride.bonus || 0,
+      defcon: Boolean(simOverride.defcon),
+      yellow: simOverride.yellow || 0,
+      red: simOverride.red || 0,
+      played: Boolean(simOverride.played),
+    },
+    stat,
+    rules,
+    {
+      defconAlreadyAwarded: Boolean(single && stat?.defconAwarded),
+      longPlayAlreadyAwarded: Boolean(single && (stat?.minutes || 0) >= 60),
+    }
+  )
 }
 
 /**
  * Evaluates a single manager's squad for live points, provisional auto-subs,
  * captain/vice-captain promotion, remaining players, and effective multipliers.
  */
-export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
+export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rules = /** @type {any} */ (FALLBACK_RULES)) {
   if (!picksData?.picks?.length) return null
 
   const activeChip = picksData.active_chip || null
@@ -240,7 +221,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
       basePoints: 0,
       livePoints: 0,
       defcon: 0,
-      defconThreshold: DEFCON_THRESHOLD[player.element_type] || null,
+      defconThreshold: defconThresholdFor(rules, player.element_type),
       defconAwarded: false,
       goals: 0,
       assists: 0,
@@ -259,7 +240,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
       breakdown: [],
     }
     const sim = simOverrides[pick.element] || null
-    const simDelta = getSimDeltaForPlayer(player, sim, baseStat)
+    const simDelta = getSimDeltaForPlayer(player, sim, baseStat, rules)
     const effectiveMinutes = baseStat.minutes + (sim?.played ? 90 : 0)
     const effectivePoints = baseStat.livePoints + simDelta
 

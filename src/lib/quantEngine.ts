@@ -1,10 +1,25 @@
 // Dixon-Coles Poisson Match Model, 5-Component Player xP Decomposition,
-// 70th-Minute Clean Sheet Decay & Pre-Deadline Snapshot Calibration
-import { CS_POINTS, DEFCON_THRESHOLD, GOAL_POINTS, POS_LABELS } from './liveEngine.js'
+// Minutes Model, BPS-Threshold Bonus Expectation, 70th-Minute Clean Sheet
+// Decay & Pre-Deadline Snapshot Calibration.
+import {
+  FALLBACK_RULES,
+  POS_LABELS,
+  cleanSheetPointsFor,
+  defconPointsFor,
+  defconThresholdFor,
+  goalPointsFor,
+  resolveOfficialRules,
+} from './rulesEngine.js'
+import {
+  baseStartProbability,
+  computeClubTurnarounds,
+  estimateMinutesModel,
+  minutesFromStartProbability,
+} from './minutesModel.js'
 
-const CALIB_STORAGE_KEY = 'acesfl_calib_v3'
 const SNAPSHOT_PREFIX = 'acesfl_pred_v3_'
 const ROLLING_WEIGHT = 0.65
+const RANGE_Z = 1.28 // ~10th-90th percentile band for floor / ceiling
 
 export interface TeamStrength {
   teamId: number
@@ -34,6 +49,12 @@ export interface MatchProbabilities {
   pAwayWin: number
 }
 
+export interface XpRange {
+  expected: number
+  floor: number
+  ceiling: number
+}
+
 export interface PlayerXpDecomposition {
   xMins: number
   xAttack: number
@@ -41,6 +62,7 @@ export interface PlayerXpDecomposition {
   xDEFCON: number
   xBonus: number
   total: number
+  pStart: number
   p60: number
   pPlay: number
   expMins: number
@@ -50,6 +72,9 @@ export interface PlayerXpDecomposition {
   xDC: number
   pCs: number
   pDefcon: number
+  sigma: number
+  floor: number
+  ceiling: number
 }
 
 export interface PlayerProjection {
@@ -58,15 +83,22 @@ export interface PlayerProjection {
   gwScores: Record<number, number>
   gwBreakdowns: Record<number, PlayerXpDecomposition>
   gwFixtures: Record<number, any[]>
+  gwRanges: Record<number, XpRange>
   nextXp: number
   fourGwXp: number
+  threeGwXp: number
+  fiveGwXp: number
   totalXp: number
   nextBreakdown: PlayerXpDecomposition
+  nextRange: XpRange
+  range3: XpRange
+  range5: XpRange
   fourGwXg: number
   fourGwXa: number
   fourGwXgi: number
   fourGwXdc: number
   valuePerMillion: number
+  pStart: number
   pPlay: number
   expMins: number
   xg90: number
@@ -74,6 +106,11 @@ export interface PlayerProjection {
   defcon90: number
   xgc90: number
   archetype: 'High-Floor Anchor' | 'High-Ceiling Explosive'
+}
+
+export interface BpsBonusModel {
+  thresholds: [number, number, number]
+  source: string
 }
 
 function poissonPmf(lambda: number, k: number): number {
@@ -374,44 +411,91 @@ export function availabilityFor(player: any, k: number, deadlineIso?: string, ch
   return 1 - (1 - a0) * Math.pow(r, k)
 }
 
-function estimateExpectedMinutes(
-  player: any,
-  completedGws: number,
-  lineupMap: Map<number, number> | undefined,
-  availability: number
-) {
-  const gws = Math.max(1, completedGws)
-  const mins = player.minutes || 0
-  const avgMins = Math.min(90, mins / gws)
-  const chance = availability * (mins > 0 ? 0.96 : 0.2)
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1
+  const ax = Math.abs(x)
+  const t = 1 / (1 + 0.3275911 * ax)
+  const y =
+    1 -
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t *
+      Math.exp(-ax * ax)
+  return sign * y
+}
 
-  let pPlay = 0
-  if (avgMins >= 72) pPlay = 0.95
-  else if (avgMins >= 55) pPlay = 0.84
-  else if (avgMins >= 35) pPlay = 0.62
-  else if (avgMins >= 15) pPlay = 0.36
-  else if (mins > 0) pPlay = 0.16
-  else pPlay = 0.04
+/** P(Normal(mean, sd^2) >= threshold). */
+export function normalTail(mean: number, sd: number, threshold: number): number {
+  if (!(sd > 0)) return mean >= threshold ? 1 : 0
+  const z = (threshold - mean) / (sd * Math.SQRT2)
+  return Math.max(0, Math.min(1, 0.5 * (1 - erfApprox(z))))
+}
 
-  if (lineupMap && lineupMap.has(player.id)) {
-    const startProb = (lineupMap.get(player.id) || 0) / 100
-    pPlay = 0.6 * pPlay + 0.4 * startProb
+function quantile(sorted: number[], q: number): number {
+  if (!sorted.length) return 0
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * q)))
+  return sorted[idx]
+}
+
+/**
+ * Derives single-match BPS bonus thresholds from the current player pool's
+ * BPS/90 distribution. Per-match BPS is noisier than a season average, so the
+ * observed quantiles carry a small match-variance buffer. Falls back to the
+ * long-standing 26/30/34 BPS bands when the pool is too small.
+ */
+export function computeBpsBonusModel(bootstrap: any): BpsBonusModel {
+  const rates = (bootstrap?.elements || [])
+    .filter((p: any) => (p.minutes || 0) >= 300 && (p.bps || 0) > 0)
+    .map((p: any) => ((p.bps || 0) / Math.max(1, p.minutes || 1)) * 90)
+    .sort((a: number, b: number) => a - b)
+  if (rates.length < 12) {
+    return { thresholds: [26, 30, 34], source: 'fallback' }
   }
-
-  const effectiveProb = Math.max(0, Math.min(0.99, pPlay * chance))
-  const expMinsIfPlay =
-    avgMins >= 60
-      ? Math.min(89, Math.max(66, avgMins * 1.03))
-      : Math.max(25, Math.min(72, avgMins * 1.32))
-  const p60 =
-    effectiveProb * (expMinsIfPlay >= 60 ? Math.min(0.96, (expMinsIfPlay - 20) / 60) : 0.18)
-
+  const one = Math.round(quantile(rates, 0.6) + 8)
+  const two = Math.round(quantile(rates, 0.78) + 9)
+  const three = Math.round(quantile(rates, 0.9) + 10)
   return {
-    expMins: effectiveProb * expMinsIfPlay,
-    pPlay: effectiveProb,
-    p60,
-    expMinsIfPlay,
+    thresholds: [one, Math.max(one + 1, two), Math.max(one + 3, three)],
+    source: 'player-pool-bps',
   }
+}
+
+/**
+ * Expected bonus points from BPS threshold tails, blended with the player's
+ * own empirical bonus rate so a small sample cannot run away.
+ */
+export function expectedBonusFromBps(params: {
+  bps90: number
+  bonus90: number
+  playFactor: number
+  eventBps: number
+  bonusModel: BpsBonusModel
+}): number {
+  const { bps90, bonus90, playFactor, eventBps, bonusModel } = params
+  if (playFactor <= 0) return 0
+  const mu = playFactor * bps90 + eventBps
+  const sd = Math.max(5.5, 0.42 * bps90 + 3.5)
+  const fromBps = bonusModel.thresholds.reduce((sum, t) => sum + normalTail(mu, sd, t), 0)
+  const empirical = playFactor * bonus90
+  return Math.max(0, Math.min(3.2, 0.7 * fromBps + 0.3 * empirical))
+}
+
+function combineRanges(breakdowns: PlayerXpDecomposition[]): XpRange {
+  const expected = breakdowns.reduce((s, b) => s + (b.total || 0), 0)
+  const variance = breakdowns.reduce((s, b) => s + Math.pow(b.sigma || 0, 2), 0)
+  const sigma = Math.sqrt(variance)
+  return {
+    expected: Math.round(expected * 100) / 100,
+    floor: Math.round(Math.max(0, expected - RANGE_Z * sigma) * 10) / 10,
+    ceiling: Math.round((expected + RANGE_Z * sigma) * 10) / 10,
+  }
+}
+
+/** Per-GW floor / expected / ceiling range for captaincy and transfer cards. */
+export function getProjectionRangeForGw(proj: PlayerProjection | undefined, gw: number): XpRange {
+  if (!proj) return { expected: 0, floor: 0, ceiling: 0 }
+  if (proj.gwRanges && proj.gwRanges[gw]) return proj.gwRanges[gw]
+  const expected = proj.gwScores?.[gw] || 0
+  return { expected, floor: Math.round(expected * 0.35 * 10) / 10, ceiling: Math.round(expected * 1.7 * 10) / 10 }
 }
 
 /**
@@ -423,7 +507,10 @@ export function computeQuantProjections(
   startGw: number,
   horizon = 6,
   lineupStartMap?: Map<number, number>,
-  options: { flagField?: 'chance_of_playing_next_round' | 'chance_of_playing_this_round' } = {}
+  options: {
+    flagField?: 'chance_of_playing_next_round' | 'chance_of_playing_this_round'
+    lineupInfo?: Map<number, { startProb: number; startConfidence?: number; newsConfidence?: number }>
+  } = {}
 ): {
   byPlayer: Map<number, PlayerProjection>
   list: PlayerProjection[]
@@ -432,7 +519,11 @@ export function computeQuantProjections(
   matchProbsByFixture: Map<number, MatchProbabilities>
   strengths: Map<number, TeamStrength>
   leagueAvgGoals: number
+  rules: any
+  bonusModel: BpsBonusModel
 } {
+  const rules = resolveOfficialRules(bootstrap)
+  const bonusModel = computeBpsBonusModel(bootstrap)
   if (!bootstrap?.elements?.length || !allFixtures?.length) {
     return {
       byPlayer: new Map(),
@@ -442,6 +533,8 @@ export function computeQuantProjections(
       matchProbsByFixture: new Map(),
       strengths: new Map(),
       leagueAvgGoals: 1.38,
+      rules,
+      bonusModel,
     }
   }
 
@@ -493,6 +586,7 @@ export function computeQuantProjections(
     xDEFCON: 0,
     xBonus: 0,
     total: 0,
+    pStart: 0,
     p60: 0,
     pPlay: 0,
     expMins: 0,
@@ -502,22 +596,81 @@ export function computeQuantProjections(
     xDC: 0,
     pCs: 0,
     pDefcon: 0,
+    sigma: 0,
+    floor: 0,
+    ceiling: 0,
   }
+
+  // Rest / congestion per club for each horizon GW (shared minutes model)
+  const turnaroundsByGw = new Map<number, Map<number, any>>()
+  for (const gw of gws) {
+    turnaroundsByGw.set(gw, computeClubTurnarounds(allFixtures, gw, teamsMap))
+  }
+
+  const clamp01 = (v: number) => Math.max(0, Math.min(0.99, v))
 
   for (const p of bootstrap.elements) {
     const pos = p.element_type
-    const goalPts = GOAL_POINTS[pos] || 4
-    const csPts = CS_POINTS[pos] || 0
-    const defconThresh = DEFCON_THRESHOLD[pos]
+    const goalPts = goalPointsFor(rules, pos)
+    const csPts = cleanSheetPointsFor(rules, pos)
+    const defconThresh = defconThresholdFor(rules, pos)
+    const defconPts = defconPointsFor(rules, pos)
+    const assistsPts = Number(rules.assists ?? FALLBACK_RULES.assists)
+    const gcRule = Number(rules.goalsConceded?.[pos] ?? 0)
+    const gcCost = gcRule < 0 ? Math.abs(gcRule) : 0
     const flag: number | null = p[flagField] ?? null
-    const minutesFor = (gw: number) =>
-      estimateExpectedMinutes(
-        p,
-        completedGws,
-        // predicted-lineup odds describe the next match and already include injury flags
-        gw === flagGw && (flag == null || flag >= 100) ? lineupStartMap : undefined,
-        availabilityFor(p, gw - flagGw, deadlines.get(gw), flag)
-      )
+    const baseProbInfo = baseStartProbability(p, completedGws)
+
+    const minutesFor = (gw: number) => {
+      const fxs = teamFixturesByGw.get(p.team)?.get(gw) || []
+      const rest = turnaroundsByGw.get(gw)?.get(p.team)
+      if (fxs.length === 0) {
+        return {
+          pStart: 0,
+          pPlay: 0,
+          p60: 0,
+          expMins: 0,
+          expMinsIfPlay: 0,
+          expMinsIfStart: 0,
+          subRate: 0,
+          startProbPct: 0,
+          confidence: 1,
+          source: 'blank',
+          hardOut: true,
+          fatigueApplied: false,
+          restHours: rest?.hoursRest ?? null,
+        }
+      }
+      const isFlagGw = gw === flagGw
+      if (isFlagGw) {
+        const lineupVal =
+          lineupStartMap && lineupStartMap.has(p.id) ? lineupStartMap.get(p.id) : undefined
+        const li = lineupVal != null ? options.lineupInfo?.get(p.id) : undefined
+        return estimateMinutesModel(p, {
+          completedGws,
+          chanceField: flagField,
+          fatigueRisk: rest?.fatigueRisk ?? false,
+          restHours: rest?.hoursRest ?? null,
+          lineupStartProb: lineupVal,
+          lineupConfidence: li?.startConfidence ?? 0.86,
+          newsSignal: (li as any)?.newsSignal || null,
+        })
+      }
+      // Future GWs use the recovery curve from FPL's return date / status instead
+      // of carrying this week's injury flag forward forever.
+      const avail = availabilityFor(p, gw - flagGw, deadlines.get(gw), flag)
+      const pStart = clamp01((baseProbInfo.prob / 100) * avail)
+      const mins = minutesFromStartProbability(p, pStart, completedGws)
+      return {
+        ...mins,
+        startProbPct: Math.round(pStart * 100),
+        confidence: 0.74,
+        source: 'availability+minutes',
+        hardOut: pStart <= 0,
+        fatigueApplied: false,
+        restHours: rest?.hoursRest ?? null,
+      }
+    }
     const firstMins = minutesFor(gws[0])
 
     const mins90 = Math.max(0.5, (p.minutes || 0) / 90)
@@ -537,14 +690,19 @@ export function computeQuantProjections(
     const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.7 * (1 - sampleWeight) : 0
     const bonus90 =
       ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.14 : 0.09) * (1 - sampleWeight)
+    const bps90 = ((p.bps || 0) / mins90) * sampleWeight + (pos === 4 ? 14 : 11) * (1 - sampleWeight)
     const yc90 = Math.min(0.42, (p.yellow_cards || 0) / mins90)
     // points lost per 90 to cards, own goals and missed penalties
     const rareDeductions90 =
-      (3 * (p.red_cards || 0) + 2 * (p.own_goals || 0) + 2 * (p.penalties_missed || 0)) / Math.max(10, mins90)
+      (Math.abs(rules.redCard ?? 3) * (p.red_cards || 0) +
+        Math.abs(rules.ownGoal ?? 2) * (p.own_goals || 0) +
+        Math.abs(rules.penaltyMissed ?? 2) * (p.penalties_missed || 0)) /
+      Math.max(10, mins90)
 
     const gwScores: Record<number, number> = {}
     const gwBreakdowns: Record<number, PlayerXpDecomposition> = {}
     const gwFixtures: Record<number, any[]> = {}
+    const gwRanges: Record<number, XpRange> = {}
     let totalXp = 0
     let fourGwXp = 0
     let fourGwXg = 0
@@ -557,6 +715,7 @@ export function computeQuantProjections(
       if (fxs.length === 0) {
         gwScores[gw] = 0
         gwBreakdowns[gw] = { ...emptyBreakdown }
+        gwRanges[gw] = { expected: 0, floor: 0, ceiling: 0 }
         return
       }
 
@@ -570,6 +729,7 @@ export function computeQuantProjections(
       let sumXg = 0
       let sumXa = 0
       let sumXdc = 0
+      let sumVariance = 0
       let maxPCs = 0
       let maxPDefcon = 0
 
@@ -591,12 +751,19 @@ export function computeQuantProjections(
         const attFdrMult = (fx.isHome ? 1.06 : 0.94) * (0.55 + 0.45 * oppDefMult)
         const projXg = xg90 * playFactor * attFdrMult
         const projXa = xa90 * playFactor * attFdrMult
-        const xAttack = projXg * goalPts + projXa * 3
+        const xAttack = projXg * goalPts + projXa * assistsPts
 
         // 3. xCleanSheet: P(CS)*CSPts - ExpectedGoalsConcededPenalty (+ GK saves)
         // exact E[floor(goals conceded / 2)] for Poisson goals
-        const gcPenalty = pos <= 2 ? minsInfo.p60 * (oppLambda / 2 - (1 - Math.exp(-2 * oppLambda)) / 4) : 0
-        const savePts = pos === 1 ? playFactor * (saves90 / 3) * (0.7 + 0.3 * (oppLambda / leagueAvgGoals)) : 0
+        const gcPenalty =
+          gcCost > 0
+            ? minsInfo.p60 * gcCost * (oppLambda / 2 - (1 - Math.exp(-2 * oppLambda)) / 4)
+            : 0
+        const saveFactor = Number(rules.saves ?? 1) / Math.max(1, Number(rules.savesPerPoint ?? 3))
+        const savePts =
+          pos === 1
+            ? playFactor * saves90 * saveFactor * (0.7 + 0.3 * (oppLambda / leagueAvgGoals))
+            : 0
         const xCleanSheet =
           (csPts > 0 ? minsInfo.p60 * pCs * csPts : 0) - gcPenalty + savePts
 
@@ -606,13 +773,40 @@ export function computeQuantProjections(
         const dcMeanIfPlay = defcon90 * (minsInfo.expMinsIfPlay / 90) * oppPressureMult
         const projXdc = minsInfo.pPlay * dcMeanIfPlay
         const pDefcon =
-          defconThresh && dcMeanIfPlay > 0 ? minsInfo.pPlay * poissonTail(dcMeanIfPlay, defconThresh) : 0
-        const xDEFCON = pDefcon * 2
+          defconThresh != null && defconPts > 0 && dcMeanIfPlay > 0
+            ? minsInfo.pPlay * poissonTail(dcMeanIfPlay, defconThresh)
+            : 0
+        const xDEFCON = pDefcon * defconPts
 
-        // 5. xBonus: Baseline BPS + goal/CS BPS surges - expected yellow card penalty
-        const bpsSurge = projXg * 0.95 + projXa * 0.55 + (pos <= 2 ? pCs * 0.38 : 0)
-        const rawBonus = Math.min(2.6, playFactor * bonus90 * 0.85 + bpsSurge * 0.42)
-        const xBonus = rawBonus - playFactor * (yc90 + rareDeductions90) // can be negative
+        // 5. xBonus: BPS-threshold bonus expectation (blended with empirical bonus rate)
+        // minus expected card / own-goal / missed-penalty deductions.
+        const eventBps =
+          projXg * 16 +
+          projXa * 8 +
+          (csPts > 0 ? minsInfo.p60 * pCs * 4 : 0) +
+          (pos === 1 ? savePts * 2.2 : 0)
+        const rawBonus = expectedBonusFromBps({
+          bps90,
+          bonus90,
+          playFactor,
+          eventBps,
+          bonusModel,
+        })
+        const xBonus = rawBonus - playFactor * (yc90 + rareDeductions90)
+
+        // Variance proxy for floor / ceiling bands (sum of independent-ish components)
+        const attVar =
+          projXg * goalPts * goalPts + projXa * assistsPts * assistsPts
+        const csVar =
+          csPts > 0 ? minsInfo.p60 * pCs * (1 - pCs) * csPts * csPts : 0
+        const dcVar =
+          pDefcon > 0 ? Math.max(0, pDefcon - pDefcon * pDefcon) * defconPts * defconPts : 0
+        const bonusVar = playFactor > 0 ? 1.15 * Math.max(0.35, playFactor) : 0
+        const minsVar =
+          minsInfo.pPlay * (1 - minsInfo.pPlay) * 1.5 +
+          (minsInfo.p60 - minsInfo.pPlay * minsInfo.pPlay) * 0.4
+        const variance =
+          attVar + csVar + dcVar + bonusVar + Math.max(0, minsVar) + playFactor * 0.5
 
         sumMinsPts += xMins
         sumAttPts += xAttack
@@ -622,13 +816,18 @@ export function computeQuantProjections(
         sumXg += projXg
         sumXa += projXa
         sumXdc += projXdc
+        sumVariance += Math.max(0, variance)
         maxPCs = Math.max(maxPCs, pCs)
         maxPDefcon = Math.max(maxPDefcon, pDefcon)
       }
 
       const gwTotal = Math.max(0, sumMinsPts + sumAttPts + sumCsPts + sumDefconPts + sumBonusPts)
       const roundedTotal = Math.round(gwTotal * 100) / 100
+      const sigma = Math.sqrt(Math.max(0, sumVariance))
+      const floor = Math.round(Math.max(0, roundedTotal - RANGE_Z * sigma) * 10) / 10
+      const ceiling = Math.round((roundedTotal + RANGE_Z * sigma) * 10) / 10
       gwScores[gw] = roundedTotal
+      gwRanges[gw] = { expected: roundedTotal, floor, ceiling }
       gwBreakdowns[gw] = {
         xMins: Math.round(sumMinsPts * 100) / 100,
         xAttack: Math.round(sumAttPts * 100) / 100,
@@ -636,6 +835,7 @@ export function computeQuantProjections(
         xDEFCON: Math.round(sumDefconPts * 100) / 100,
         xBonus: Math.round(sumBonusPts * 100) / 100,
         total: roundedTotal,
+        pStart: Math.round((minsInfo.pStart || 0) * 100) / 100,
         p60: Math.round(minsInfo.p60 * 1000) / 1000,
         pPlay: Math.round(minsInfo.pPlay * 1000) / 1000,
         expMins: Math.round(minsInfo.expMins * 10) / 10,
@@ -645,6 +845,9 @@ export function computeQuantProjections(
         xDC: Math.round(sumXdc * 10) / 10,
         pCs: Math.round(maxPCs * 1000) / 1000,
         pDefcon: Math.round(maxPDefcon * 1000) / 1000,
+        sigma: Math.round(sigma * 10) / 10,
+        floor,
+        ceiling,
       }
 
       totalXp += roundedTotal
@@ -663,6 +866,12 @@ export function computeQuantProjections(
         ? 'High-Floor Anchor'
         : 'High-Ceiling Explosive'
 
+    const threeGwXp = Math.round(gws.slice(0, 3).reduce((s, g) => s + (gwScores[g] || 0), 0) * 100) / 100
+    const fiveGwXp = Math.round(gws.slice(0, 5).reduce((s, g) => s + (gwScores[g] || 0), 0) * 100) / 100
+    const nextRange = gwRanges[gws[0]] || { expected: 0, floor: 0, ceiling: 0 }
+    const range3 = combineRanges(gws.slice(0, 3).map((g) => gwBreakdowns[g]).filter(Boolean))
+    const range5 = combineRanges(gws.slice(0, 5).map((g) => gwBreakdowns[g]).filter(Boolean))
+
     const teamStr = strengths.get(p.team)
     const row: PlayerProjection = {
       id: p.id,
@@ -674,15 +883,22 @@ export function computeQuantProjections(
       gwScores,
       gwBreakdowns,
       gwFixtures,
+      gwRanges,
       nextXp: gwScores[gws[0]] ?? 0,
       fourGwXp: Math.round(fourGwXp * 100) / 100,
+      threeGwXp,
+      fiveGwXp,
       totalXp: Math.round(totalXp * 100) / 100,
       nextBreakdown: nextB,
+      nextRange,
+      range3,
+      range5,
       fourGwXg: Math.round(fourGwXg * 100) / 100,
       fourGwXa: Math.round(fourGwXa * 100) / 100,
       fourGwXgi: Math.round((fourGwXg + fourGwXa) * 100) / 100,
       fourGwXdc: Math.round(fourGwXdc * 10) / 10,
       valuePerMillion: p.now_cost > 0 ? Math.round((totalXp / (p.now_cost / 10)) * 100) / 100 : 0,
+      pStart: Math.round((firstMins.pStart || 0) * 1000) / 1000,
       pPlay: firstMins.pPlay,
       expMins: firstMins.expMins,
       xg90: Math.round(xg90 * 100) / 100,
@@ -696,17 +912,54 @@ export function computeQuantProjections(
   }
 
   list.sort((a, b) => b.fourGwXp - a.fourGwXp || b.totalXp - a.totalXp)
-  return { byPlayer, list, gws, teamFixturesByGw, matchProbsByFixture, strengths, leagueAvgGoals }
+  return {
+    byPlayer,
+    list,
+    gws,
+    teamFixturesByGw,
+    matchProbsByFixture,
+    strengths,
+    leagueAvgGoals,
+    rules,
+    bonusModel,
+  }
 }
 
 // ---- Prediction record -------------------------------------------------------
 // A prediction is stored only while the deadline is still ahead. It is scored
 // later against the picks actually fielded. Nothing is shown until that happens.
+// v4 adds per-position predicted vs actual rows (v3 snapshots/logs still read).
+const CALIB_STORAGE_KEY_V3 = 'acesfl_calib_v3'
+const CALIB_STORAGE_KEY_V4 = 'acesfl_calib_v4'
+
+export interface PositionCalibrationRow {
+  position: string
+  predicted: number
+  actual: number
+  bias: number
+  mae: number
+  sampleSize: number
+}
+
 export interface CalibrationLog {
   gw: number
   predictedXp: number
   actualPts: number
   absError: number
+  bias?: number
+  byPosition?: Record<string, { predicted: number; actual: number }>
+}
+
+export interface CalibrationSummary {
+  logs: CalibrationLog[]
+  avgAbsError: number | null
+  bias?: number | null
+  mae?: number | null
+  byPosition?: PositionCalibrationRow[]
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10
 }
 
 function readJson(key: string): any {
@@ -728,30 +981,74 @@ export function savePreDeadlineSnapshot(
   const deadline = Date.parse(deadlineIso)
   if (!Number.isFinite(deadline) || now >= deadline) return false
   const playerXp: Record<number, number> = {}
+  const playerMeta: Record<number, { xp: number; pos: number }> = {}
   for (const [id, row] of projections.byPlayer) {
     const xp = row.gwScores?.[gw]
-    if (xp) playerXp[id] = xp
+    if (xp) {
+      playerXp[id] = xp
+      playerMeta[id] = { xp, pos: Number(row.player?.element_type || 0) }
+    }
   }
   if (!Object.keys(playerXp).length) return false
   try {
-    localStorage.setItem(`${SNAPSHOT_PREFIX}${gw}`, JSON.stringify({ gw, playerXp, savedAt: new Date(now).toISOString() }))
+    localStorage.setItem(
+      `${SNAPSHOT_PREFIX}${gw}`,
+      JSON.stringify({ gw, playerXp, playerMeta, savedAt: new Date(now).toISOString() })
+    )
     return true
   } catch {
     return false
   }
 }
 
-export function getCalibrationSummary(): { logs: CalibrationLog[]; avgAbsError: number | null } {
-  const logs: CalibrationLog[] = readJson(CALIB_STORAGE_KEY)?.logs || []
+export function getCalibrationSummary(): CalibrationSummary {
+  const raw = readJson(CALIB_STORAGE_KEY_V4) || readJson(CALIB_STORAGE_KEY_V3)
+  const logs: CalibrationLog[] = Array.isArray(raw?.logs) ? raw.logs : []
+  if (!logs.length) return { logs: [], avgAbsError: null }
+
+  const avgAbsError = round1(logs.reduce((s, l) => s + l.absError, 0) / logs.length)
+  const bias = round1(
+    logs.reduce((s, l) => s + ((l.actualPts || 0) - (l.predictedXp || 0)), 0) / logs.length
+  )
+
+  const posAgg = new Map<string, { predicted: number; actual: number; absError: number; sampleSize: number }>()
+  for (const log of logs) {
+    if (!log.byPosition) continue
+    for (const [position, row] of Object.entries(log.byPosition)) {
+      const prev = posAgg.get(position) || { predicted: 0, actual: 0, absError: 0, sampleSize: 0 }
+      prev.predicted += Number(row.predicted) || 0
+      prev.actual += Number(row.actual) || 0
+      prev.absError += Math.abs((Number(row.actual) || 0) - (Number(row.predicted) || 0))
+      prev.sampleSize += 1
+      posAgg.set(position, prev)
+    }
+  }
+  const byPosition: PositionCalibrationRow[] = [...posAgg.entries()]
+    .map(([position, agg]) => ({
+      position,
+      predicted: round1(agg.predicted),
+      actual: round1(agg.actual),
+      bias: round1(agg.actual - agg.predicted),
+      mae: round1(agg.absError / Math.max(1, agg.sampleSize)),
+      sampleSize: agg.sampleSize,
+    }))
+    .sort((a, b) => b.sampleSize - a.sampleSize || a.position.localeCompare(b.position))
+
   return {
     logs,
-    avgAbsError: logs.length
-      ? Math.round((logs.reduce((s, l) => s + l.absError, 0) / logs.length) * 10) / 10
-      : null,
+    avgAbsError,
+    bias,
+    mae: avgAbsError,
+    byPosition,
   }
 }
 
-export function recordOutcome(gw: number, picksData: any, events: any[]) {
+export function recordOutcome(
+  gw: number,
+  picksData: any,
+  events: any[],
+  statsMap?: Map<number, any>
+) {
   const finished = (events || []).some((e: any) => e.id === gw && e.finished)
   const history = picksData?.entry_history
   if (!finished || !picksData?.picks?.length || history?.event !== gw) return getCalibrationSummary()
@@ -762,11 +1059,47 @@ export function recordOutcome(gw: number, picksData: any, events: any[]) {
     (s: number, p: any) => s + (snap.playerXp[p.element] || 0) * (p.multiplier || 0),
     0
   )
-  const predictedXp = Math.round(predicted * 10) / 10
+  const predictedXp = round1(predicted)
   const actualPts = history.points || 0
-  const next = [{ gw, predictedXp, actualPts, absError: Math.round(Math.abs(actualPts - predictedXp) * 10) / 10 }, ...logs].slice(0, 38)
+
+  // Per-position breakdown when live player points are available for the GW
+  let byPosition: Record<string, { predicted: number; actual: number }> | undefined
+  if (statsMap && statsMap.size > 0) {
+    const agg = new Map<string, { predicted: number; actual: number }>()
+    for (const pick of picksData.picks) {
+      const mult = Number(pick.multiplier || 0)
+      if (mult <= 0) continue
+      const meta = snap.playerMeta?.[pick.element]
+      const xp = meta?.xp ?? snap.playerXp?.[pick.element]
+      if (xp == null) continue
+      const stat = statsMap.get(pick.element)
+      if (!stat) continue
+      const pos = Number(meta?.pos || 0)
+      const label = POS_LABELS[pos] || 'UNK'
+      const prev = agg.get(label) || { predicted: 0, actual: 0 }
+      prev.predicted += Number(xp) * mult
+      prev.actual += Number(stat.livePoints || 0) * mult
+      agg.set(label, prev)
+    }
+    if (agg.size > 0) {
+      byPosition = {}
+      for (const [label, row] of agg.entries()) {
+        byPosition[label] = { predicted: round1(row.predicted), actual: round1(row.actual) }
+      }
+    }
+  }
+
+  const log: CalibrationLog = {
+    gw,
+    predictedXp,
+    actualPts,
+    absError: round1(Math.abs(actualPts - predictedXp)),
+    bias: round1(actualPts - predictedXp),
+  }
+  if (byPosition) log.byPosition = byPosition
+  const next = [log, ...logs].slice(0, 38)
   try {
-    localStorage.setItem(CALIB_STORAGE_KEY, JSON.stringify({ logs: next }))
+    localStorage.setItem(CALIB_STORAGE_KEY_V4, JSON.stringify({ logs: next }))
   } catch {
     // storage full or blocked
   }

@@ -198,3 +198,356 @@ describe('optimal XI', () => {
     expect(hindsight.optimalCaptain?.effectivePoints).toBe(12)
   })
 })
+
+describe('official rules engine (game_config)', () => {
+  it('reads scoring and rules from bootstrap.game_config', async () => {
+    const R = await import('../src/lib/rulesEngine.js')
+    const bootstrap = {
+      game_config: {
+        scoring: {
+          goals_scored: { GKP: 12, DEF: 7, MID: 6, FWD: 5 },
+          clean_sheets: { GKP: 5, DEF: 5, MID: 2, FWD: 1 },
+          defensive_contribution: { GKP: 0, DEF: 2, MID: 2, FWD: 2 },
+          goals_conceded: { GKP: -2, DEF: -2, MID: 0, FWD: 0 },
+          assists: 4,
+          saves: 1,
+          saves_per_point: 3,
+          penalties_saved: 6,
+          penalties_missed: -2,
+          yellow_cards: -2,
+          red_cards: -4,
+          own_goals: -2,
+          long_play: 3,
+          short_play: 1,
+          bonus: 1,
+        },
+        rules: {
+          max_extra_free_transfers: 4,
+          transfers_sell_on_fee: 0.5,
+          transfers_cap: 20,
+          squad_squadsize: 15,
+          squad_squadplay: 11,
+          squad_team_limit: 3,
+        },
+      },
+    }
+    const rules = R.resolveOfficialRules(bootstrap)
+    expect(rules.source).toBe('game_config')
+    expect(rules.goalPoints[1]).toBe(12)
+    expect(rules.goalPoints[2]).toBe(7)
+    expect(rules.csPoints[3]).toBe(2)
+    expect(rules.assists).toBe(4)
+    expect(rules.yellowCard).toBe(-2)
+    expect(rules.redCard).toBe(-4)
+    expect(rules.longPlay).toBe(3)
+    expect(rules.maxFreeTransfers).toBe(5)
+    expect(R.goalPointsFor(rules, 4)).toBe(5)
+    expect(R.cleanSheetPointsFor(rules, 4)).toBe(1)
+    expect(R.defconPointsFor(rules, 1)).toBe(0)
+    expect(R.defconPointsFor(rules, 2)).toBe(2)
+    expect(R.defconThresholdFor(rules, 2)).toBe(10)
+    expect(R.defconThresholdFor(rules, 3)).toBe(12)
+  })
+
+  it('falls back to published scoring constants when game_config is missing', async () => {
+    const R = await import('../src/lib/rulesEngine.js')
+    const rules = R.resolveOfficialRules({ elements: [], teams: [] })
+    expect(rules.source).toBe('fallback')
+    expect(rules.goalPoints).toMatchObject({ 1: 10, 2: 6, 3: 5, 4: 4 })
+    expect(rules.csPoints).toMatchObject({ 1: 4, 2: 4, 3: 1, 4: 0 })
+    expect(rules.defconThreshold).toMatchObject({ 1: null, 2: 10, 3: 12, 4: 12 })
+    expect(rules.maxFreeTransfers).toBe(5)
+  })
+
+  it('allocates BPS bonus with official tie handling', async () => {
+    const R = await import('../src/lib/rulesEngine.js')
+    const alloc = (rows: Array<[number, number]>) =>
+      [...R.allocateBonusFromBps(rows.map(([element, bps]) => ({ element, bps }))).entries()].sort(
+        (a, b) => a[0] - b[0]
+      )
+    // Clear winner
+    expect(alloc([[1, 40], [2, 32], [3, 28], [4, 20]])).toEqual([[1, 3], [2, 2], [3, 1]])
+    // Tie for first between two: 3, 3, 1
+    expect(alloc([[1, 40], [2, 40], [3, 28]])).toEqual([[1, 3], [2, 3], [3, 1]])
+    // Three-way tie for first: all 3
+    expect(alloc([[1, 40], [2, 40], [3, 40], [4, 28]])).toEqual([[1, 3], [2, 3], [3, 3]])
+    // Single first, tie for second: 3, 2, 2
+    expect(alloc([[1, 40], [2, 32], [3, 32]])).toEqual([[1, 3], [2, 2], [3, 2]])
+    // Single first, single second, tie for third: 3, 2, 1, 1
+    expect(alloc([[1, 40], [2, 32], [3, 28], [4, 28]])).toEqual([[1, 3], [2, 2], [3, 1], [4, 1]])
+  })
+
+  it('scores events with the resolved rules including clean sheets and cards', async () => {
+    const R = await import('../src/lib/rulesEngine.js')
+    const custom = {
+      ...R.FALLBACK_RULES,
+      goalPoints: { 1: 10, 2: 6, 3: 5, 4: 4 },
+      csPoints: { 1: 4, 2: 4, 3: 1, 4: 0 },
+      assists: 3,
+      saves: 1,
+      savesPerPoint: 3,
+      penaltySaved: 5,
+      penaltyMissed: -2,
+      yellowCard: -1,
+      redCard: -3,
+      ownGoal: -2,
+      longPlay: 2,
+      shortPlay: 1,
+      defconPoints: { 1: 0, 2: 2, 3: 2, 4: 2 },
+      defconThreshold: { 1: null, 2: 10, 3: 12, 4: 12 },
+    }
+    expect(
+      R.scoreEventDelta({ element_type: 2 }, { goals: 1, assists: 1, cleanSheet: 1, played: true }, null, custom)
+    ).toBe(6 + 3 + 4 + 2)
+    expect(
+      R.scoreEventDelta({ element_type: 1 }, { saves: 6, penaltySaved: 1, goalsConceded: 2, played: true }, null, custom)
+    ).toBe(2 + 5 + 2)
+    expect(R.scoreEventDelta({ element_type: 3 }, { yellow: 1, red: 1, ownGoal: 1 }, null, custom)).toBe(-6)
+    expect(R.scoreEventDelta({ element_type: 1 }, { defcon: true }, null, custom)).toBe(0)
+    expect(R.scoreEventDelta({ element_type: 4 }, { defcon: true }, null, custom)).toBe(2)
+  })
+
+  it('applies bootstrap game_config to live scoring and What-If', async () => {
+    const R = await import('../src/lib/rulesEngine.js')
+    const rules = R.resolveOfficialRules({
+      game_config: {
+        scoring: { goals_scored: { GKP: 10, DEF: 9, MID: 5, FWD: 4 }, bonus: 1 },
+        rules: { max_extra_free_transfers: 4 },
+      },
+    })
+    // 31 BPS before minute 20 produces no provisional bonus; 30 at minute 20 ties.
+    const live = computeLivePlayerStats(
+      [{ id: 1, stats: { minutes: 30, bps: 30 }, explain: [] }],
+      [
+        {
+          id: 7,
+          team_h: 1,
+          team_a: 2,
+          started: true,
+          minutes: 30,
+          stats: [
+            {
+              identifier: 'bps',
+              h: [{ element: 1, value: 30 }, { element: 2, value: 30 }],
+              a: [],
+            },
+          ],
+        },
+      ],
+      { players: new Map([[1, { id: 1, team: 1, element_type: 2 }]]) },
+      rules
+    )
+    expect(live.provBonusByFixture.get(7)?.get(1)).toBe(3)
+    expect(live.provBonusByFixture.get(7)?.get(2)).toBe(3)
+    expect(getSimDeltaForPlayer({ element_type: 2 }, { goals: 1 }, { totalFixtures: 0 }, rules)).toBe(9)
+  })
+})
+
+describe('shared minutes model', () => {
+  const basePlayer = {
+    element_type: 3,
+    starts: 15,
+    minutes: 1300,
+    status: 'a',
+    chance_of_playing_next_round: null,
+  }
+  it('orders status, chance flag, news signal then <72h fatigue', async () => {
+    const M = await import('../src/lib/minutesModel.js')
+    expect(M.estimateStartProbability({ ...basePlayer, status: 'i' }, { completedGws: 20 }).startProb).toBe(0)
+    expect(
+      M.estimateStartProbability({ ...basePlayer, status: 'd', chance_of_playing_next_round: 75 }, { completedGws: 20 })
+        .startProb
+    ).toBeLessThanOrEqual(75)
+    expect(
+      M.estimateStartProbability(basePlayer, {
+        completedGws: 20,
+        newsSignal: { impact: 'out', cap: 0 },
+      }).startProb
+    ).toBe(0)
+    const newsDoubt = M.estimateStartProbability(basePlayer, {
+      completedGws: 20,
+      newsSignal: { impact: 'doubt', cap: 45 },
+    })
+    expect(newsDoubt.startProb).toBeLessThanOrEqual(45)
+    const fresh = M.estimateStartProbability(basePlayer, { completedGws: 20 }).startProb
+    const tired = M.estimateStartProbability(basePlayer, { completedGws: 20, fatigueRisk: true }).startProb
+    expect(tired).toBeLessThan(fresh)
+    // News does not override a hard status out
+    expect(
+      M.estimateStartProbability(
+        { ...basePlayer, status: 'i' },
+        { completedGws: 20, newsSignal: { impact: 'positive' } }
+      ).startProb
+    ).toBe(0)
+  })
+
+  it('never double-applies fatigue when lineups already include it and hard-outs override', async () => {
+    const M = await import('../src/lib/minutesModel.js')
+    const out = M.estimateStartProbability({ ...basePlayer, status: 'u' }, { completedGws: 20 })
+    const minsWithLineup = M.estimateMinutesModel(basePlayer, {
+      completedGws: 20,
+      lineupStartProb: 80,
+      lineupConfidence: 0.9,
+      fatigueRisk: true,
+    })
+    expect(out.startProb).toBe(0)
+    expect(minsWithLineup.fatigueApplied).toBe(false)
+    expect(minsWithLineup.source).toBe('lineup+minutes')
+    const hardOut = M.estimateMinutesModel({ ...basePlayer, status: 'i' }, {
+      completedGws: 20,
+      lineupStartProb: 80,
+      lineupConfidence: 0.9,
+    })
+    expect(hardOut.pStart).toBe(0)
+    expect(hardOut.pPlay).toBe(0)
+    expect(hardOut.expMins).toBe(0)
+  })
+
+  it('derives P(start), P(play), P(60+) and expected minutes', async () => {
+    const M = await import('../src/lib/minutesModel.js')
+    const m = M.minutesFromStartProbability(basePlayer, 0.8, 20)
+    expect(m.pStart).toBe(0.8)
+    expect(m.pPlay).toBeGreaterThanOrEqual(0.8)
+    expect(m.p60).toBeGreaterThan(0.5)
+    expect(m.p60).toBeLessThanOrEqual(m.pPlay)
+    expect(m.expMins).toBeGreaterThan(50)
+    expect(m.expMins).toBeLessThan(90)
+    const zero = M.minutesFromStartProbability(basePlayer, 0, 20)
+    expect(zero.pStart).toBe(0)
+    expect(zero.pPlay).toBeLessThan(0.1)
+    expect(zero.expMins).toBeLessThan(2)
+  })
+
+  it('detects <72h club turnarounds and double gameweeks', async () => {
+    const M = await import('../src/lib/minutesModel.js')
+    const fixtures = [
+      { id: 1, event: 10, team_h: 1, team_a: 2, kickoff_time: '2026-10-24T14:00:00Z' },
+      { id: 2, event: 11, team_h: 2, team_a: 1, kickoff_time: '2026-10-27T10:00:00Z' },
+      { id: 3, event: 11, team_h: 1, team_a: 3, kickoff_time: '2026-10-31T14:00:00Z' },
+    ]
+    const teams = new Map([[1, { short_name: 'ARS' }], [2, { short_name: 'CHE' }], [3, { short_name: 'LIV' }]])
+    const map = M.computeClubTurnarounds(fixtures, 11, teams)
+    expect(map.get(2).fatigueRisk).toBe(true)
+    expect(map.get(2).hoursRest).toBe(68) // 14:00 -> 10:00 two days later is 68h
+    expect(map.get(1).matchesInGw).toBe(2)
+    expect(map.get(2).matchesInGw).toBe(1)
+    expect(map.get(3).matchesInGw).toBe(1)
+  })
+})
+
+describe('BPS bonus model and projection ranges', () => {
+  const events = Array.from({ length: 38 }, (_, i) => ({
+    id: i + 1,
+    finished: i < 9,
+    is_next: i === 9,
+    deadline_time: new Date(Date.UTC(2026, 9, 24 + (i - 9) * 7)).toISOString(),
+  }))
+  const player = (id: number, extra: any = {}) => ({
+    id,
+    team: 1,
+    element_type: 3,
+    minutes: 900,
+    starts: 10,
+    now_cost: 80,
+    bps: 0,
+    bonus: 0,
+    expected_goals_per_90: '0.25',
+    expected_assists_per_90: '0.25',
+    expected_goal_involvements_per_90: '0.5',
+    defensive_contribution_per_90: '8',
+    ...extra,
+  })
+  const bootstrap = {
+    teams: [{ id: 1, short_name: 'A' }, { id: 2, short_name: 'B' }],
+    events,
+    elements: [
+      player(1, { bps: 420, bonus: 8 }),
+      player(2, { bps: 260, bonus: 3 }),
+      player(3, { bps: 140, bonus: 0 }),
+      player(4, { bps: 90, bonus: 0 }),
+      player(5, { bps: 40, bonus: 0 }),
+    ],
+  }
+  const fixtures = [10, 11, 12, 13, 14].map((g) => ({ id: g, event: g, team_h: 1, team_a: 2 }))
+  const out = Q.computeQuantProjections(bootstrap, fixtures, 10, 5)
+
+  it('derives BPS thresholds from the player pool with a safe fallback', () => {
+    const model = Q.computeBpsBonusModel(bootstrap)
+    expect(model.thresholds.length).toBe(3)
+    expect(model.thresholds[0]).toBeLessThanOrEqual(model.thresholds[1])
+    expect(model.thresholds[1]).toBeLessThanOrEqual(model.thresholds[2])
+    expect(model.thresholds[0]).toBeGreaterThan(10)
+    const fallback = Q.computeBpsBonusModel({ elements: [] })
+    expect(fallback.thresholds).toEqual([26, 30, 34])
+    const p = Q.expectedBonusFromBps({
+      bps90: 42,
+      bonus90: 2.5,
+      playFactor: 0.8,
+      eventBps: 0,
+      bonusModel: model,
+    })
+    expect(p).toBeGreaterThan(0)
+    expect(p).toBeLessThanOrEqual(3.2)
+    expect(
+      Q.expectedBonusFromBps({
+        bps90: 0,
+        bonus90: 0,
+        playFactor: 0,
+        eventBps: 0,
+        bonusModel: model,
+      })
+    ).toBe(0)
+  })
+
+  it('exposes floored, expected and ceiling single-GW and multi-GW ranges', () => {
+    expect(out.rules.source).toBe('fallback')
+    expect(out.bonusModel.thresholds.length).toBe(3)
+    const row = out.byPlayer.get(1)!
+    for (const gw of out.gws) {
+      const range = row.gwRanges[gw]
+      expect(range.floor).toBeLessThanOrEqual(range.expected + 1e-9)
+      expect(range.expected).toBeLessThanOrEqual(range.ceiling + 1e-9)
+    }
+    expect(Q.getProjectionRangeForGw(row, out.gws[0])).toEqual(row.gwRanges[out.gws[0]])
+    expect(row.range3.expected).toBeGreaterThan(row.nextRange.expected)
+    expect(row.range3.floor).toBeLessThanOrEqual(row.range3.expected)
+    expect(row.range5.ceiling).toBeGreaterThanOrEqual(row.range3.ceiling)
+    expect(row.nextRange.expected).toBeCloseTo(row.gwScores[out.gws[0]], 1)
+  })
+
+  it('records per-position calibration on v4 when live stats are supplied', () => {
+    const projections = {
+      byPlayer: new Map([
+        [1, { player: { element_type: 2 }, gwScores: { 10: 5 } }],
+        [2, { player: { element_type: 3 }, gwScores: { 10: 6 } }],
+      ]),
+    } as any
+    Q.savePreDeadlineSnapshot(10, '2026-10-24T10:00:00Z', projections, Date.parse('2026-10-23T10:00:00Z'))
+    const picks = {
+      picks: [
+        { element: 1, multiplier: 2 },
+        { element: 2, multiplier: 1 },
+      ],
+      entry_history: { event: 10, points: 14 },
+    }
+    const statsMap = new Map<number, any>([
+      [1, { livePoints: 4 }],
+      [2, { livePoints: 2 }],
+    ])
+    const summary = Q.recordOutcome(10, picks, [{ id: 10, finished: true }], statsMap)
+    expect(summary.logs[0]).toMatchObject({ gw: 10, predictedXp: 16, actualPts: 14, absError: 2 })
+    expect(summary.mae).toBe(2)
+    expect(summary.bias).toBe(-2)
+    expect(summary.byPosition?.length).toBe(2)
+    expect(summary.byPosition?.find((r) => r.position === 'DEF')).toMatchObject({
+      predicted: 10,
+      actual: 8,
+      bias: -2,
+    })
+    expect(summary.byPosition?.find((r) => r.position === 'MID')).toMatchObject({
+      predicted: 6,
+      actual: 2,
+      bias: -4,
+    })
+  })
+})

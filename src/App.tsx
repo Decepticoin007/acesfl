@@ -30,6 +30,7 @@ import {
 import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
 import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
+import { resolveOfficialRules } from './lib/rulesEngine.js'
 import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
 import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
 import { formatGwCountdown, resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
@@ -483,11 +484,13 @@ export default function App() {
     return () => clearInterval(timer)
   }, [selectedGw, teamId, currentGwId, currentGwObj?.finished, currentGwObj?.is_current, loadGwData])
 
-  // Reactive Quantitative Pipeline
+  // Reactive Quantitative Pipeline — every scoring surface reads the same
+  // official rules resolved from bootstrap.game_config (fallback constants).
   const index = useMemo(() => buildIndex(bootstrap), [bootstrap])
+  const rules = useMemo(() => resolveOfficialRules(bootstrap), [bootstrap])
   const liveEngineOut = useMemo(
-    () => computeLivePlayerStats(liveData, fixtures, index),
-    [liveData, fixtures, index]
+    () => computeLivePlayerStats(liveData, fixtures, index, rules),
+    [liveData, fixtures, index, rules]
   )
 
   const planStartGw = nextEventObj?.id || (currentGwObj?.id || 1) + 1
@@ -516,13 +519,29 @@ export default function App() {
   )
 
   const baseSquad = useMemo(
-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, {}, liveProjections.matchProbsByFixture),
-    [myPicks, liveEngineOut.statsMap, index, liveProjections.matchProbsByFixture]
+    () =>
+      evaluateLiveSquadWithAutoSubs(
+        myPicks,
+        liveEngineOut.statsMap,
+        index,
+        {},
+        liveProjections.matchProbsByFixture,
+        rules
+      ),
+    [myPicks, liveEngineOut.statsMap, index, liveProjections.matchProbsByFixture, rules]
   )
 
   const mySquad = useMemo(
-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture),
-    [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture]
+    () =>
+      evaluateLiveSquadWithAutoSubs(
+        myPicks,
+        liveEngineOut.statsMap,
+        index,
+        simOverrides,
+        liveProjections.matchProbsByFixture,
+        rules
+      ),
+    [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, rules]
   )
 
   // Live goal / assist / bonus and auto-sub notifications
@@ -556,8 +575,8 @@ export default function App() {
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
-    if (selectedGw) setCalibration(recordOutcome(selectedGw, myPicks, eventsList))
-  }, [selectedGw, myPicks, eventsList])
+    if (selectedGw) setCalibration(recordOutcome(selectedGw, myPicks, eventsList, liveEngineOut.statsMap))
+  }, [selectedGw, myPicks, eventsList, liveEngineOut.statsMap])
 
   const { leagueRows, sampleSquads } = useMemo(() => {
     const rawRows = leagueStandings?.standings?.results || []
@@ -566,7 +585,14 @@ export default function App() {
       const picksData =
         leaguePicksMap[String(row.entry)] || (String(row.entry) === String(teamId) ? myPicks : null)
       const squad = picksData
-        ? evaluateLiveSquadWithAutoSubs(picksData, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture)
+        ? evaluateLiveSquadWithAutoSubs(
+            picksData,
+            liveEngineOut.statsMap,
+            index,
+            simOverrides,
+            liveProjections.matchProbsByFixture,
+            rules
+          )
         : null
       const prevTotal = row.total - row.event_total
       const past = Boolean(currentGwId && selectedGw && selectedGw < currentGwId)
@@ -589,7 +615,7 @@ export default function App() {
     )
     const ranked = evaluated.map((r: any, idx: number) => ({ ...r, liveRank: idx + 1 }))
     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
-  }, [leagueStandings, leaguePicksMap, leagueChipHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
+  }, [leagueStandings, leaguePicksMap, leagueChipHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId, rules])
 
   const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
   const inspectRow = useMemo(

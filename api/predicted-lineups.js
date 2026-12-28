@@ -3,6 +3,7 @@
 // and public team-news headlines (FFScout/BBC/Sky/r FantasyPL/X mirrors).
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
 import { fetchLineupNewsItems } from './_lib/lineupNews.js'
+import { computeClubTurnarounds, estimateStartProbability } from '../src/lib/minutesModel.js'
 
 export const LEGAL_FORMATIONS = [
   [3, 4, 3],
@@ -15,7 +16,6 @@ export const LEGAL_FORMATIONS = [
   [5, 2, 3],
 ]
 
-const UNAVAILABLE_STATUSES = new Set(['i', 's', 'u', 'n'])
 const POSITION_CAPS = { 1: 1, 2: 5, 3: 5, 4: 3 }
 
 // News headline classification. Positive phrases are checked before injury words so
@@ -184,16 +184,6 @@ export function pickStartingEleven(squad) {
   }
 }
 
-/** Appearances-based start probability fallback when the FPL starts field is missing. */
-function minutesBucketStartProb(avgMins) {
-  if (avgMins >= 74) return 95
-  if (avgMins >= 58) return 84
-  if (avgMins >= 40) return 68
-  if (avgMins >= 20) return 44
-  if (avgMins > 0) return 24
-  return 15
-}
-
 export function computePredictedLineupsPayload(bootstrap, allFixtures, options = {}) {
   const events = bootstrap?.events || []
   const nextEv = events.find((e) => e.is_next) || events.find((e) => e.is_current) || events[0]
@@ -208,40 +198,8 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
 
   const teamsMap = new Map((bootstrap?.teams || []).map((t) => [t.id, t]))
 
-  // Detect <72h turnaround fatigue per club around targetGw
-  const fxByTeam = new Map()
-  for (const fx of allFixtures || []) {
-    if (!fx.kickoff_time) continue
-    const ts = Date.parse(fx.kickoff_time)
-    if (Number.isNaN(ts)) continue
-    for (const tid of [fx.team_h, fx.team_a]) {
-      if (!fxByTeam.has(tid)) fxByTeam.set(tid, [])
-      fxByTeam
-        .get(tid)
-        .push({ gw: fx.event, ts, isHome: tid === fx.team_h, oppId: tid === fx.team_h ? fx.team_a : fx.team_h })
-    }
-  }
-
-  const clubTurnaroundMap = new Map()
-  for (const [tid, list] of fxByTeam.entries()) {
-    list.sort((a, b) => a.ts - b.ts)
-    const targetMatches = list.filter((m) => m.gw === targetGw)
-    let minHours = 168
-    if (targetMatches.length > 0) {
-      const firstTarget = targetMatches[0]
-      const prev = [...list].reverse().find((m) => m.ts < firstTarget.ts)
-      if (prev) {
-        minHours = Math.round((firstTarget.ts - prev.ts) / 3_600_000)
-      }
-    }
-    clubTurnaroundMap.set(tid, {
-      hoursRest: minHours,
-      fatigueRisk: minHours < 72,
-      matchesInGw: targetMatches.length,
-      nextOppShort: targetMatches[0] ? teamsMap.get(targetMatches[0].oppId)?.short_name || '?' : 'BLANK',
-      isHome: targetMatches[0]?.isHome ?? true,
-    })
-  }
+  // Shared minutes model: rest days, congestion, status, news and minutes history
+  const clubTurnaroundMap = computeClubTurnarounds(allFixtures, targetGw, teamsMap)
 
   const clubs = []
   for (const team of [...(bootstrap?.teams || [])].sort((a, b) => a.short_name.localeCompare(b.short_name))) {
@@ -256,49 +214,20 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
     const squad = (bootstrap?.elements || [])
       .filter((p) => p.team === team.id)
       .map((p) => {
-        const avgMins = (p.minutes || 0) / completedGws
         const chance = p.chance_of_playing_next_round
         const hasStartsData = p.starts != null && Number.isFinite(Number(p.starts))
         const starts = hasStartsData ? Math.max(0, Number(p.starts)) : null
-
-        let baseStartProb
-        if (starts != null) {
-          // Empirical-Bayes style smoothing keeps a 1-game sample from reading 100%.
-          // 4 "prior" matches at 65% start rate, so 17/17 starts ≈ 93%, 10/17 ≈ 60%.
-          const smoothed = ((starts + 2.6) / (completedGws + 4)) * 100
-          baseStartProb = Math.round(smoothed)
-          // Regular substitute appearances (0 starts) should not be projected to start.
-          if (starts === 0 && avgMins > 0) baseStartProb = Math.min(baseStartProb, 35)
-        } else {
-          baseStartProb = minutesBucketStartProb(avgMins)
-        }
-
-        if (UNAVAILABLE_STATUSES.has(p.status)) {
-          baseStartProb = 0
-        } else if (chance != null) {
-          baseStartProb = Math.min(baseStartProb, Number(chance))
-        } else if (p.status === 'd') {
-          baseStartProb = Math.min(baseStartProb, 50)
-        }
-
-        // Public team-news headlines (press conferences, injuries, suspensions)
         const signal = newsSignals.get(p.id) || null
-        if (signal?.impact === 'out') {
-          baseStartProb = 0
-        } else if (signal?.impact === 'doubt') {
-          baseStartProb = Math.min(baseStartProb, signal.cap ?? 45)
-        }
 
-        if (
-          baseStartProb > 0 &&
-          turnaround.fatigueRisk &&
-          avgMins >= 60 &&
-          p.element_type !== 1
-        ) {
-          baseStartProb = Math.max(25, Math.round(baseStartProb * 0.82))
-        }
-
-        const startProb = Math.max(0, Math.min(99, Math.round(baseStartProb)))
+        const estimate = estimateStartProbability(p, {
+          completedGws,
+          chanceField: 'chance_of_playing_next_round',
+          newsSignal: signal,
+          fatigueRisk: turnaround.fatigueRisk,
+          restHours: turnaround.hoursRest,
+        })
+        const startProb = estimate.startProb
+        const avgMins = Math.round(estimate.avgMins)
         const badgeTone = startProb >= 85 ? 'mint' : startProb >= 60 ? 'amber' : 'magenta'
         const statusLabel =
           startProb === 0
@@ -320,7 +249,9 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
           news: p.news || '',
           newsNote: signal?.note || null,
           newsImpact: signal?.impact || null,
+          newsConfidence: signal ? (signal.impact === 'positive' ? 0.65 : 0.85) : 0,
           startProb,
+          startConfidence: estimate.confidence,
           badgeTone,
           statusLabel,
           ep_next: Number(p.ep_next || 0),

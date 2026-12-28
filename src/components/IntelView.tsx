@@ -1,4 +1,4 @@
-import type { CalibrationLog } from '../lib/quantEngine'
+import type { CalibrationLog, PositionCalibrationRow } from '../lib/quantEngine'
 import { useState } from 'react'
 import { Award, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
 import { computeCareerStats } from '../lib/careerStats'
@@ -13,7 +13,13 @@ interface IntelViewProps {
   priceData: any
   entry: any
   entryHistory: any
-  calibration: { logs: CalibrationLog[]; avgAbsError: number | null }
+  calibration: {
+    logs: CalibrationLog[]
+    avgAbsError: number | null
+    bias?: number | null
+    mae?: number | null
+    byPosition?: PositionCalibrationRow[]
+  }
   onOpenCareerShare: () => void
 }
 
@@ -373,20 +379,90 @@ export function IntelView({
                 No verified gameweeks yet. Open the app before a deadline to record a prediction.
               </p>
             ) : (
-              <div className="flex flex-col gap-1.5">
-                <p className="text-[12px] font-bold">
-                  Average squad error: {calibration.avgAbsError} points per gameweek
-                </p>
-                {calibration.logs.map((l) => (
-                  <div
-                    key={l.gw}
-                    className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
-                  >
-                    <span className="font-bold">GW{l.gw}</span>
-                    <span className="font-bold">{l.predictedXp} xP</span>
-                    <span className="font-extrabold">{l.actualPts} actual</span>
+              <div className="flex flex-col gap-2.5">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wide opacity-65">MAE</div>
+                    <div className="font-mono text-[15px] font-extrabold tabular-nums">
+                      {calibration.mae ?? calibration.avgAbsError}
+                    </div>
                   </div>
-                ))}
+                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wide opacity-65">Bias</div>
+                    <div
+                      className={`font-mono text-[15px] font-extrabold tabular-nums ${
+                        (calibration.bias || 0) >= 0
+                          ? 'text-[#006D36] dark:text-[#00FF87]'
+                          : 'text-[#FF2882]'
+                      }`}
+                    >
+                      {(calibration.bias || 0) > 0 ? '+' : ''}
+                      {calibration.bias ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wide opacity-65">GWs</div>
+                    <div className="font-mono text-[15px] font-extrabold tabular-nums">
+                      {calibration.logs.length}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] opacity-70">
+                  MAE = mean absolute squad error (xP vs actual). Bias = actual minus predicted; positive means
+                  the model is under-projecting, negative means it is over-projecting.
+                </p>
+
+                {calibration.byPosition && calibration.byPosition.length > 0 && (
+                  <div className="rounded-xl border border-[var(--aces-card-border)] overflow-hidden">
+                    <div className="grid grid-cols-12 px-2.5 py-1.5 bg-[var(--aces-pill-bg)] text-[9.5px] font-extrabold uppercase tracking-wide opacity-75">
+                      <span className="col-span-3">Pos</span>
+                      <span className="col-span-3 text-right">xP</span>
+                      <span className="col-span-3 text-right">Actual</span>
+                      <span className="col-span-3 text-right">Bias</span>
+                    </div>
+                    {calibration.byPosition.map((row) => (
+                      <div
+                        key={row.position}
+                        className="grid grid-cols-12 px-2.5 py-1.5 border-t border-[var(--aces-card-border)] font-mono text-[11px] tabular-nums"
+                      >
+                        <span className="col-span-3 font-extrabold">{row.position}</span>
+                        <span className="col-span-3 text-right">{row.predicted}</span>
+                        <span className="col-span-3 text-right">{row.actual}</span>
+                        <span
+                          className={`col-span-3 text-right font-extrabold ${
+                            row.bias >= 0 ? 'text-[#006D36] dark:text-[#00FF87]' : 'text-[#FF2882]'
+                          }`}
+                        >
+                          {row.bias > 0 ? '+' : ''}
+                          {row.bias}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="text-[11px] font-extrabold uppercase tracking-wide opacity-65">By Gameweek</div>
+                <div className="flex flex-col gap-1.5">
+                  {calibration.logs.map((l) => (
+                    <div
+                      key={l.gw}
+                      className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
+                    >
+                      <span className="font-bold">GW{l.gw}</span>
+                      <span className="font-bold">{l.predictedXp} xP</span>
+                      <span className="font-extrabold">{l.actualPts} actual</span>
+                      <span
+                        className={`font-bold ${
+                          (l.bias ?? l.actualPts - l.predictedXp) >= 0
+                            ? 'text-[#006D36] dark:text-[#00FF87]'
+                            : 'text-[#FF2882]'
+                        }`}
+                      >
+                        {l.absError} err
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </section>

@@ -7,9 +7,10 @@ export function evaluateLiveSquadWithAutoSubs(
   statsMap: Map<number, any>,
   index: { players: Map<number, any>; teams: Map<number, any> },
   simOverrides: Record<number, any> = {},
-  matchProbsByFixture?: Map<number, MatchProbabilities>
+  matchProbsByFixture?: Map<number, MatchProbabilities>,
+  rules?: any
 ) {
-  const evaluated = evaluateSquad(picksData, statsMap, index, simOverrides)
+  const evaluated = evaluateSquad(picksData, statsMap, index, simOverrides, rules)
   if (!evaluated) return null
 
   const enrichedPicks = evaluated.picks.map((pick: any) => {
