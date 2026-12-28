@@ -15,7 +15,7 @@ import {
 } from '../src/lib/notifications'
 import { computePanicRoomAlerts } from '../src/lib/panicRoom'
 import { computeCareerStats } from '../src/lib/careerStats'
-import { availabilityFor } from '../src/lib/quantEngine'
+import { availabilityFor, parseNewsRecovery } from '../src/lib/quantEngine'
 import { fetchPermanentPicks } from '../src/lib/planSquad'
 import { analyzeRivalIntel, buildCaptainPoll } from '../src/lib/rivalTracker'
 
@@ -251,6 +251,45 @@ describe('availability and quant status handling', () => {
   })
 })
 
+describe('parseNewsRecovery', () => {
+  it('parses suspension and injury recovery dates tolerantly', () => {
+    expect(parseNewsRecovery('Suspended until 27 Dec')).toEqual({
+      kind: 'suspended',
+      month: 'Dec',
+      day: 27,
+    })
+    expect(parseNewsRecovery('Suspended until the 27th of December')).toBeNull()
+    expect(parseNewsRecovery('Expected back on 15 Jan')).toEqual({
+      kind: 'back',
+      month: 'Jan',
+      day: 15,
+    })
+    expect(parseNewsRecovery('hamstring - expected back 15 Jan')).toEqual({
+      kind: 'back',
+      month: 'Jan',
+      day: 15,
+    })
+    expect(parseNewsRecovery('No news here')).toBeNull()
+  })
+
+  it('availabilityFor honours news recovery dates', () => {
+    const suspended = {
+      status: 's',
+      chance_of_playing_next_round: null,
+      news: 'Suspended until 27 Dec',
+    }
+    expect(availabilityFor(suspended, 0, '2026-12-20T11:30:00Z')).toBe(0)
+    expect(availabilityFor(suspended, 0, '2026-12-29T11:30:00Z')).toBe(1)
+    const injured = {
+      status: 'i',
+      chance_of_playing_next_round: null,
+      news: 'Hamstring - Expected back 15 Jan',
+    }
+    expect(availabilityFor(injured, 0, '2027-01-05T11:30:00Z')).toBe(0)
+    expect(availabilityFor(injured, 0, '2027-01-20T11:30:00Z')).toBe(0.75)
+  })
+})
+
 describe('permanent picks recovery', () => {
   it('returns null picks instead of throwing when all gameweeks 404', async () => {
     const calls: number[] = []
@@ -370,6 +409,50 @@ describe('rival intel and captain poll', () => {
     expect(poll.find((p) => p.playerId === 3)?.userPickCount).toBe(1)
     // My top GW17 candidate (3) and next (4) must be included even without votes
     expect(ids).toContain(4)
+  })
+
+  it('falls back to the nearest gameweek score when the displayed GW has none', () => {
+    const mkPlayer = (id: number, name: string) => ({ id, web_name: name, selected_by_percent: 0 })
+    const mySquad = {
+      picks: [1, 2, 3, 4, 5].map((id) => ({ element: id, player: mkPlayer(id, `P${id}`) })),
+    }
+    const row = {
+      entry: 1,
+      squad: { captain: null, picks: [{ element: 2, player: mkPlayer(2, 'P2') }] },
+    }
+    const mkProj = (scores: Record<number, Record<number, number>>) => ({
+      byPlayer: new Map(
+        Object.entries(scores).map(([id, gwMap]) => [
+          Number(id),
+          {
+            player: mkPlayer(Number(id), `P${id}`),
+            gwScores: gwMap,
+          } as any
+        ])
+      ),
+    })
+    // Player 1 has no GW20 score but a strong GW19 score; the others have
+    // GW20 scores 1..4. Without the fallback player 1 is ranked last and
+    // drops out of the top-4 candidates; with it, player 1 ranks first.
+    const gwProjections = mkProj({
+      1: { 19: 10 },
+      2: { 20: 1 },
+      3: { 20: 2 },
+      4: { 20: 3 },
+      5: { 20: 4 },
+    })
+    const poll = buildCaptainPoll({
+      leagueRows: [row],
+      mySquad,
+      projections: gwProjections,
+      gwProjections,
+      gw: 20,
+      leagueId: '1',
+      userVotedPlayerId: null,
+    })
+    const ids = poll.map((p) => p.playerId)
+    expect(ids).toContain(1)
+    expect(ids).not.toContain(2)
   })
 })
 

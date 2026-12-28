@@ -162,7 +162,21 @@ export function buildCaptainPoll(params: {
   const xpFor = (id: number) => {
     const gwProj = gwProjections?.byPlayer?.get(id)?.gwScores?.[gw]
     if (gwProj != null) return gwProj
-    return projections?.byPlayer?.get(id)?.gwScores?.[gw] ?? 0
+    // Fall back to the closest gameweek with a known score for this player,
+    // so my squad candidates are not silently ranked last.
+    const fallbackProj = gwProjections?.byPlayer?.get(id) || projections?.byPlayer?.get(id)
+    if (!fallbackProj?.gwScores) return 0
+    const keys = Object.keys(fallbackProj.gwScores).sort((a, b) => Number(a) - Number(b))
+    let bestKey = keys[0]
+    let bestDist = Infinity
+    for (const k of keys) {
+      const dist = Math.abs(Number(k) - gw)
+      if (dist < bestDist) {
+        bestDist = dist
+        bestKey = k
+      }
+    }
+    return fallbackProj.gwScores[bestKey] ?? 0
   }
 
   // Ensure top projected user squad candidates for this gameweek are included in the poll

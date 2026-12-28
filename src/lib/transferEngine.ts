@@ -208,7 +208,7 @@ export function runBeamSearchOptimizer(params: {
 
   // 2-Transfer Search
   const doubleMoves: TransferMoveOption[] = []
-  const outCandidates = [...squadRows].sort((a, b) => score4Gw(a) - score4Gw(b)).slice(0, 7)
+  const outCandidates = [...squadRows].sort((a, b) => score4Gw(a) - score4Gw(b)).slice(0, 10)
   const seenPairs = new Set<string>()
 
   for (let i = 0; i < outCandidates.length; i++) {
@@ -219,8 +219,8 @@ export function runBeamSearchOptimizer(params: {
       const sellB = sellPriceMap.get(outB.id) ?? outB.player.now_cost
       const totalBudget = sellA + sellB + bankTenths
 
-      const poolA = candidatesByPos[outA.player.element_type].slice(0, 8)
-      const poolB = candidatesByPos[outB.player.element_type].slice(0, 8)
+      const poolA = candidatesByPos[outA.player.element_type].slice(0, 12)
+      const poolB = candidatesByPos[outB.player.element_type].slice(0, 12)
 
       for (const inA of poolA) {
         for (const inB of poolB) {
@@ -270,6 +270,43 @@ export function runBeamSearchOptimizer(params: {
   }
   doubleMoves.sort((a, b) => b.netGain4Gw - a.netGain4Gw)
 
+  // Best 3-move combination: greedily apply the best compatible single moves.
+  const tryGreedyTriple = (): { chosen: TransferMoveOption[]; xpGain: number; hitTotal: number } | null => {
+    let ftLeft = freeTransfers
+    const usedOuts = new Set<number>()
+    const usedIns = new Set<number>()
+    const chosen: TransferMoveOption[] = []
+    for (let n = 0; n < 3; n++) {
+      const best = singleMoves.find(
+        (m) =>
+          !m.outs.some((o) => usedOuts.has(o.id)) &&
+          !m.ins.some((i) => usedIns.has(i.id)) &&
+          m.hit <= ftLeft
+      )
+      if (!best) break
+      chosen.push(best)
+      for (const o of best.outs) usedOuts.add(o.id)
+      for (const i of best.ins) usedIns.add(i.id)
+      ftLeft -= best.hit
+    }
+    if (chosen.length < 3) return null
+    // Apply the swaps to get the resulting squad (pair each out with its replacement).
+    const inByOut = new Map<number, number>()
+    for (const m of chosen) {
+      for (let i = 0; i < m.outs.length; i++) {
+        const replacement = m.outs.length === m.ins.length ? m.ins[i] : m.ins.find((x) => !m.outs.some((o) => o.id === x.id))
+        inByOut.set(m.outs[i].id, replacement ? replacement.id : m.outs[i].id)
+      }
+    }
+    const finalIds = squadIds.map((id) => inByOut.get(id) ?? id)
+    const finalXp = evaluateSquadHorizonWithBench(finalIds, projections, gws4, benchBoostGw)
+    return {
+      chosen,
+      xpGain: Math.round((finalXp - base4GwXp) * 100) / 100,
+      hitTotal: chosen.reduce((s, m) => s + m.hit, 0),
+    }
+  }
+
   // Compare fixed paths on one scale: xP gained, plus the value of transfers still banked
   const FT_FLEX_VALUE = 2.0
   const beamPaths: BeamPath[] = []
@@ -309,6 +346,24 @@ export function runBeamSearchOptimizer(params: {
         topDouble.netGain4Gw,
         topDouble.hit,
         ftAfter(freeTransfers, 2)
+      )
+    )
+  }
+
+  // A three-move path: best compatible single moves stacked together.
+  const triple = tryGreedyTriple()
+  if (triple) {
+    beamPaths.push(
+      path(
+        `Three moves in GW${gws4[0]}`,
+        triple.chosen.flatMap((m) =>
+          [
+            `GW${gws4[0]}: ${names(m.outs)} → ${names(m.ins)} (${m.hit > 0 ? `-${m.hit} hit` : 'Free'})`,
+          ]
+        ),
+        triple.xpGain,
+        triple.hitTotal,
+        ftAfter(freeTransfers, 3)
       )
     )
   }

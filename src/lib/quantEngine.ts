@@ -311,6 +311,28 @@ export function computeLiveCsWipeoutRisk(
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+interface NewsRecovery {
+  kind: 'back' | 'suspended'
+  month: string
+  day: number
+}
+
+/**
+ * Parses FPL news like "Suspended until 27 Dec" or "Expected back on 15 Jan".
+ * Tolerates "on"/"by" prepositions and case differences.
+ */
+export function parseNewsRecovery(news: string): NewsRecovery | null {
+  const m = String(news || '').match(
+    /(Expected back|Suspended until)\s+(?:on\s+|by\s+)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i
+  )
+  if (!m) return null
+  return {
+    kind: /^suspended/i.test(m[1]) ? 'suspended' : 'back',
+    month: m[3].charAt(0).toUpperCase() + m[3].slice(1).toLowerCase(),
+    day: Number(m[2]),
+  }
+}
+
 /**
  * Probability a player is available `k` gameweeks after the one his flag refers to.
  * Uses the return date in FPL's news text when there is one. The recovery rates
@@ -335,16 +357,16 @@ export function availabilityFor(player: any, k: number, deadlineIso?: string, ch
   }
   if (a0 >= 1) return 1
   const news = String(player.news || '')
-  const m = news.match(/(Expected back|Suspended until)\s+(\d{1,2})\s+([A-Z][a-z]{2})/)
+  const recovery = parseNewsRecovery(news)
   const deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
-  if (m && Number.isFinite(deadline) && MONTHS.includes(m[3])) {
+  if (recovery && Number.isFinite(deadline) && MONTHS.includes(recovery.month)) {
     const year = new Date(deadline).getUTCFullYear()
     const half = 183 * 86_400_000
-    let back = Date.UTC(year, MONTHS.indexOf(m[3]), Number(m[2]))
-    if (back - deadline > half) back = Date.UTC(year - 1, MONTHS.indexOf(m[3]), Number(m[2]))
-    if (deadline - back > half) back = Date.UTC(year + 1, MONTHS.indexOf(m[3]), Number(m[2]))
+    let back = Date.UTC(year, MONTHS.indexOf(recovery.month), recovery.day)
+    if (back - deadline > half) back = Date.UTC(year - 1, MONTHS.indexOf(recovery.month), recovery.day)
+    if (deadline - back > half) back = Date.UTC(year + 1, MONTHS.indexOf(recovery.month), recovery.day)
     if (deadline < back) return k === 0 ? a0 : 0
-    if (m[1] === 'Suspended until') return deadline < back ? 0 : 1
+    if (recovery.kind === 'suspended') return deadline < back ? 0 : 1
     return deadline - back < 14 * 86_400_000 ? 0.75 : 1
   }
   if (k <= 0) return a0
