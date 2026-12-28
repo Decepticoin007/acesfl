@@ -1,0 +1,3771 @@
+From 8474f0e66eea780b219e7f6ed6a40d02af94a0d1 Mon Sep 17 00:00:00 2001
+From: AcesFL fixes <fixes@localhost>
+Date: Mon, 28 Dec 2026 05:52:27 +0000
+Subject: [PATCH 1/2] fix: audit findings (live odds, prediction record,
+ planner squad, maths, auto-subs, alerts)
+
+---
+ .github/workflows/price-snapshots.yml     |   3 +-
+ api/fpl.js                                |   6 +-
+ package-lock.json                         | 316 +++++++++---
+ package.json                              |   6 +-
+ src/App.tsx                               | 147 ++++--
+ src/components/CopilotDrawer.tsx          |  16 +-
+ src/components/IntelView.tsx              |  87 +---
+ src/components/LeagueView.tsx             |   8 +-
+ src/components/NotificationPrefsModal.tsx | 104 +---
+ src/components/PanicRoomModal.tsx         |   2 +-
+ src/components/PlannerView.tsx            |  18 +-
+ src/lib/capacitorBridge.ts                |   2 +-
+ src/lib/entitlements.ts                   |  31 +-
+ src/lib/liveEngine.js                     |  22 +-
+ src/lib/optimizer.js                      | 244 ---------
+ src/lib/planSquad.ts                      |  22 +
+ src/lib/quantEngine.ts                    | 317 ++++++------
+ src/lib/rivalTracker.ts                   |   8 +-
+ src/lib/transferEngine.ts                 |  99 ++--
+ src/lib/useWinProbability.ts              |  36 ++
+ src/lib/winProb.worker.ts                 |   6 +
+ src/lib/winProbability.ts                 | 592 +++++++++++++---------
+ src/lib/xpEngine.js                       | 263 +---------
+ tests/fixes.test.ts                       | 166 ++++++
+ 24 files changed, 1238 insertions(+), 1283 deletions(-)
+ create mode 100644 src/lib/planSquad.ts
+ create mode 100644 src/lib/useWinProbability.ts
+ create mode 100644 src/lib/winProb.worker.ts
+ create mode 100644 tests/fixes.test.ts
+
+diff --git a/.github/workflows/price-snapshots.yml b/.github/workflows/price-snapshots.yml
+index 60bc210..51325d2 100644
+--- a/.github/workflows/price-snapshots.yml
++++ b/.github/workflows/price-snapshots.yml
+@@ -1,8 +1,7 @@
+ name: FPL Hourly Price Snapshots ($0)
+ 
+ on:
+-  schedule:
+-    - cron: '15 * * * *'
++  # hourly schedule removed: the app does not read the snapshot file
+   workflow_dispatch:
+ 
+ permissions:
+diff --git a/api/fpl.js b/api/fpl.js
+index 135a058..348e722 100644
+--- a/api/fpl.js
++++ b/api/fpl.js
+@@ -50,7 +50,11 @@ export default async function handler(req, res) {
+     const isLive = normalizedPath.includes('/live/') || normalizedPath.startsWith('fixtures')
+     res.setHeader(
+       'Cache-Control',
+-      isLive ? 's-maxage=25, stale-while-revalidate=60' : 's-maxage=120, stale-while-revalidate=300'
++      !upstream.ok
++        ? 'no-store'
++        : isLive
++        ? 's-maxage=25, stale-while-revalidate=60'
++        : 's-maxage=120, stale-while-revalidate=300'
+     )
+     res.setHeader('Content-Type', 'application/json')
+     return res.status(upstream.status).send(data)
+diff --git a/package-lock.json b/package-lock.json
+index d755d95..3145eb3 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -29,7 +29,8 @@
+         "@vitejs/plugin-react": "^6.3.1",
+         "oxlint": "^1.98.0",
+         "typescript": "^7.1.2",
+-        "vite": "^8.4.5"
++        "vite": "^8.4.5",
++        "vitest": "^5.1.2"
+       }
+     },
+     "node_modules/@capacitor/android": {
+@@ -457,9 +458,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -477,9 +475,6 @@
+         "arm64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -497,9 +492,6 @@
+         "ppc64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -517,9 +509,6 @@
+         "riscv64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -537,9 +526,6 @@
+         "riscv64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -557,9 +543,6 @@
+         "s390x"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -577,9 +560,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -597,9 +577,6 @@
+         "x64"
+       ],
+       "dev": true,
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -780,9 +757,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -799,9 +773,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -818,9 +789,6 @@
+       "cpu": [
+         "ppc64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -837,9 +805,6 @@
+       "cpu": [
+         "s390x"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -856,9 +821,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -875,9 +837,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1082,9 +1041,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1101,9 +1057,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1120,9 +1073,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1139,9 +1089,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MIT",
+       "optional": true,
+       "os": [
+@@ -1286,6 +1233,31 @@
+         "vite": "^5.2.0 || ^6 || ^7 || ^8"
+       }
+     },
++    "node_modules/@types/chai": {
++      "version": "5.2.3",
++      "resolved": "https://registry.npmjs.org/@types/chai/-/chai-5.2.3.tgz",
++      "integrity": "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/deep-eql": "*",
++        "assertion-error": "^2.0.1"
++      }
++    },
++    "node_modules/@types/deep-eql": {
++      "version": "4.0.2",
++      "resolved": "https://registry.npmjs.org/@types/deep-eql/-/deep-eql-4.0.2.tgz",
++      "integrity": "sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/@types/estree": {
++      "version": "1.0.11",
++      "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
++      "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/@types/fs-extra": {
+       "version": "8.1.5",
+       "resolved": "https://registry.npmjs.org/@types/fs-extra/-/fs-extra-8.1.5.tgz",
+@@ -1720,6 +1692,44 @@
+         }
+       }
+     },
++    "node_modules/@vitest/mocker": {
++      "version": "5.1.2",
++      "resolved": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz",
++      "integrity": "sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@jridgewell/trace-mapping": "0.3.31",
++        "@vitest/spy": "5.1.2",
++        "estree-walker": "^3.0.3",
++        "magic-string": "^1.4.5"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      },
++      "peerDependencies": {
++        "msw": "^2.4.9 || ^3.0.0",
++        "vite": "^6.0.0 || ^7.0.0 || ^8.0.0"
++      },
++      "peerDependenciesMeta": {
++        "msw": {
++          "optional": true
++        },
++        "vite": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/@vitest/spy": {
++      "version": "5.1.2",
++      "resolved": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz",
++      "integrity": "sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==",
++      "dev": true,
++      "license": "MIT",
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      }
++    },
+     "node_modules/@xmldom/xmldom": {
+       "version": "0.9.12",
+       "resolved": "https://registry.npmjs.org/@xmldom/xmldom/-/xmldom-0.9.12.tgz",
+@@ -1756,6 +1766,16 @@
+         "url": "https://github.com/chalk/ansi-styles?sponsor=1"
+       }
+     },
++    "node_modules/assertion-error": {
++      "version": "2.0.1",
++      "resolved": "https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz",
++      "integrity": "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=12"
++      }
++    },
+     "node_modules/astral-regex": {
+       "version": "2.0.0",
+       "resolved": "https://registry.npmjs.org/astral-regex/-/astral-regex-2.0.0.tgz",
+@@ -1863,6 +1883,16 @@
+         "node": "*"
+       }
+     },
++    "node_modules/chai": {
++      "version": "6.3.0",
++      "resolved": "https://registry.npmjs.org/chai/-/chai-6.3.0.tgz",
++      "integrity": "sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=18"
++      }
++    },
+     "node_modules/color-convert": {
+       "version": "2.0.1",
+       "resolved": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
+@@ -1995,6 +2025,33 @@
+         "node": ">=6"
+       }
+     },
++    "node_modules/es-module-lexer": {
++      "version": "2.3.2",
++      "resolved": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-2.3.2.tgz",
++      "integrity": "sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/estree-walker": {
++      "version": "3.0.3",
++      "resolved": "https://registry.npmjs.org/estree-walker/-/estree-walker-3.0.3.tgz",
++      "integrity": "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/estree": "^1.0.0"
++      }
++    },
++    "node_modules/expect-type": {
++      "version": "1.4.0",
++      "resolved": "https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz",
++      "integrity": "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=12.0.0"
++      }
++    },
+     "node_modules/fd-slicer": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/fd-slicer/-/fd-slicer-1.1.0.tgz",
+@@ -2337,9 +2394,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2360,9 +2414,6 @@
+       "cpu": [
+         "arm64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2383,9 +2434,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "glibc"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2406,9 +2454,6 @@
+       "cpu": [
+         "x64"
+       ],
+-      "libc": [
+-        "musl"
+-      ],
+       "license": "MPL-2.0",
+       "optional": true,
+       "os": [
+@@ -2586,6 +2631,20 @@
+         "node": ">=16.0.0"
+       }
+     },
++    "node_modules/obug": {
++      "version": "3.0.0",
++      "resolved": "https://registry.npmjs.org/obug/-/obug-3.0.0.tgz",
++      "integrity": "sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==",
++      "dev": true,
++      "funding": [
++        "https://github.com/sponsors/sxzz",
++        "https://opencollective.com/debug"
++      ],
++      "license": "MIT",
++      "engines": {
++        "node": ">=12.20.0"
++      }
++    },
+     "node_modules/open": {
+       "version": "8.4.2",
+       "resolved": "https://registry.npmjs.org/open/-/open-8.4.2.tgz",
+@@ -3011,6 +3070,13 @@
+         "node": ">= 10.x"
+       }
+     },
++    "node_modules/std-env": {
++      "version": "4.3.0",
++      "resolved": "https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz",
++      "integrity": "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==",
++      "dev": true,
++      "license": "MIT"
++    },
+     "node_modules/stream-buffers": {
+       "version": "2.2.0",
+       "resolved": "https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz",
+@@ -3098,6 +3164,26 @@
+         "readable-stream": "3"
+       }
+     },
++    "node_modules/tinybench": {
++      "version": "6.2.6",
++      "resolved": "https://registry.npmjs.org/tinybench/-/tinybench-6.2.6.tgz",
++      "integrity": "sha512-0VTuwLCnhglnPcrN1N4QAE2OIjYP25YJy6/o5YEYG6I9vrJ+z60WX4tLgozOyxo4M5P0XwLO/SnwPfH+mlR/Yg==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=20.0.0"
++      }
++    },
++    "node_modules/tinyexec": {
++      "version": "1.6.0",
++      "resolved": "https://registry.npmjs.org/tinyexec/-/tinyexec-1.6.0.tgz",
++      "integrity": "sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=18"
++      }
++    },
+     "node_modules/tinyglobby": {
+       "version": "0.2.17",
+       "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
+@@ -3278,6 +3364,89 @@
+         }
+       }
+     },
++    "node_modules/vitest": {
++      "version": "5.1.2",
++      "resolved": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz",
++      "integrity": "sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/chai": "^5.2.2",
++        "@vitest/mocker": "5.1.2",
++        "chai": "^6.3.0",
++        "es-module-lexer": "^2.3.2",
++        "expect-type": "^1.4.0",
++        "magic-string": "^1.4.5",
++        "obug": "^3.0.0",
++        "picomatch": "^4.0.7",
++        "std-env": "^4.3.0",
++        "tinybench": "^6.2.3",
++        "tinyexec": "^1.3.1",
++        "tinyglobby": "^0.2.17",
++        "why-is-node-running": "3.2.1"
++      },
++      "bin": {
++        "vitest": "vitest.mjs"
++      },
++      "engines": {
++        "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
++      },
++      "funding": {
++        "url": "https://opencollective.com/vitest"
++      },
++      "peerDependencies": {
++        "@edge-runtime/vm": "*",
++        "@opentelemetry/api": "^1.9.0",
++        "@types/node": "^22.0.0 || >=24.0.0",
++        "@vitest/browser-playwright": "5.1.2",
++        "@vitest/browser-preview": "5.1.2",
++        "@vitest/browser-webdriverio": "^5.0.0-beta.5 || >=5.0.0",
++        "@vitest/coverage-istanbul": "5.1.2",
++        "@vitest/coverage-v8": "5.1.2",
++        "@vitest/ui": "5.1.2",
++        "happy-dom": "*",
++        "jsdom": "*",
++        "vite": "^6.4.0 || ^7.0.0 || ^8.0.0"
++      },
++      "peerDependenciesMeta": {
++        "@edge-runtime/vm": {
++          "optional": true
++        },
++        "@opentelemetry/api": {
++          "optional": true
++        },
++        "@types/node": {
++          "optional": true
++        },
++        "@vitest/browser-playwright": {
++          "optional": true
++        },
++        "@vitest/browser-preview": {
++          "optional": true
++        },
++        "@vitest/browser-webdriverio": {
++          "optional": true
++        },
++        "@vitest/coverage-istanbul": {
++          "optional": true
++        },
++        "@vitest/coverage-v8": {
++          "optional": true
++        },
++        "@vitest/ui": {
++          "optional": true
++        },
++        "happy-dom": {
++          "optional": true
++        },
++        "jsdom": {
++          "optional": true
++        },
++        "vite": {
++          "optional": false
++        }
++      }
++    },
+     "node_modules/which": {
+       "version": "2.0.2",
+       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+@@ -3294,6 +3463,19 @@
+         "node": ">= 8"
+       }
+     },
++    "node_modules/why-is-node-running": {
++      "version": "3.2.1",
++      "resolved": "https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-3.2.1.tgz",
++      "integrity": "sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ==",
++      "dev": true,
++      "license": "MIT",
++      "bin": {
++        "why-is-node-running": "cli.js"
++      },
++      "engines": {
++        "node": ">=20.11"
++      }
++    },
+     "node_modules/wrap-ansi": {
+       "version": "7.0.0",
+       "resolved": "https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-7.0.0.tgz",
+diff --git a/package.json b/package.json
+index d17d864..86b597f 100644
+--- a/package.json
++++ b/package.json
+@@ -8,7 +8,8 @@
+     "typecheck": "tsc --noEmit",
+     "build": "tsc --noEmit && vite build",
+     "lint": "oxlint",
+-    "preview": "vite preview"
++    "preview": "vite preview",
++    "test": "vitest run"
+   },
+   "dependencies": {
+     "@capacitor/core": "^9.2.1",
+@@ -32,6 +33,7 @@
+     "@vitejs/plugin-react": "^6.3.1",
+     "oxlint": "^1.98.0",
+     "typescript": "^7.1.2",
+-    "vite": "^8.4.5"
++    "vite": "^8.4.5",
++    "vitest": "^5.1.2"
+   }
+ }
+diff --git a/src/App.tsx b/src/App.tsx
+index db82c56..f947075 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -22,14 +22,16 @@ import { computeChipStatus, computePricePredictions, estimateFreeTransfers } fro
+ import { recommendChips } from './lib/optimizer'
+ import {
+   computeQuantProjections,
+-  evaluateCalibrationAndGetLog,
++  getCalibrationSummary,
++  recordOutcome,
+   savePreDeadlineSnapshot,
+ } from './lib/quantEngine'
+-import { runCorrelatedMonteCarlo } from './lib/winProbability'
++import { useWinProbability } from './lib/useWinProbability'
+ import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
+ import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './lib/optimalLineup'
+ import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
+ import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
++import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
+ import { loadEntitlement, saveEntitlement } from './lib/entitlements'
+ import { hapticTap, syncThemeChrome } from './lib/capacitorBridge'
+ import { formatChip, formatRank } from './utils/clubColors'
+@@ -103,6 +105,9 @@ export default function App() {
+   const [entryTransfers, setEntryTransfers] = useState<any[]>([])
+   const [myPicks, setMyPicks] = useState<any>(null)
+   const [freeTransfers, setFreeTransfers] = useState(1)
++  const [plan, setPlan] = useState<{ teamId: string; picks: any; gw: number } | null>(null)
++  const [calibration, setCalibration] = useState(() => getCalibrationSummary())
++  const [now, setNow] = useState(() => Date.now())
+ 
+   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
+   const [leagueStandings, setLeagueStandings] = useState<any>(null)
+@@ -277,6 +282,33 @@ export default function App() {
+     if (teamId && selectedGw) loadTeamData(teamId, selectedGw)
+   }, [teamId, selectedGw, loadTeamData])
+ 
++  // Planner squad: always the latest permanent one, whatever gameweek is on screen
++  const currentGwId: number | undefined = currentGwObj?.id
++  useEffect(() => {
++    if (!teamId || !currentGwId) return
++    let active = true
++    fetchPermanentPicks((g) => fplApi.getEntryPicks(teamId, g), currentGwId)
++      .then((res) => active && setPlan({ teamId, ...res }))
++      .catch(() => active && setPlan(null))
++    return () => {
++      active = false
++    }
++  }, [teamId, currentGwId])
++
++  // Prices, injuries and the current gameweek change during a session
++  useEffect(() => {
++    const timer = setInterval(() => {
++      fplApi.getBootstrap().then(setBootstrap).catch(() => {})
++      fplApi.getFixtures().then((fx) => setAllFixtures(fx || [])).catch(() => {})
++    }, 300_000)
++    return () => clearInterval(timer)
++  }, [])
++
++  useEffect(() => {
++    const timer = setInterval(() => setNow(Date.now()), 60_000)
++    return () => clearInterval(timer)
++  }, [])
++
+   const loadLeagueData = useCallback(async (leagueId: string, gw: number) => {
+     if (!leagueId || !gw) return
+     const reqToken = ++leagueAbortRef.current
+@@ -339,27 +371,35 @@ export default function App() {
+     [bootstrap, allFixtures, planStartGw, lineupStartMap]
+   )
+ 
++  // The gameweek on screen needs its own match probabilities
++  const liveProjections = useMemo(
++    () =>
++      computeQuantProjections(bootstrap, allFixtures, selectedGw || planStartGw, 1, undefined, {
++        flagField: 'chance_of_playing_this_round',
++      }),
++    [bootstrap, allFixtures, selectedGw, planStartGw]
++  )
++
+   const baseSquad = useMemo(
+-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, {}, projections.matchProbsByFixture),
+-    [myPicks, liveEngineOut.statsMap, index, projections.matchProbsByFixture]
++    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, {}, liveProjections.matchProbsByFixture),
++    [myPicks, liveEngineOut.statsMap, index, liveProjections.matchProbsByFixture]
+   )
+ 
+   const mySquad = useMemo(
+-    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture),
+-    [myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture]
++    () => evaluateLiveSquadWithAutoSubs(myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture),
++    [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture]
+   )
+ 
+-  // Save Pre-Deadline Snapshot for Model Proof & Calibration
++  // Record a prediction before each deadline, score it once the week is finished
+   useEffect(() => {
+-    if (selectedGw && myPicks && projections?.byPlayer?.size) {
+-      savePreDeadlineSnapshot(selectedGw, myPicks, projections)
++    if (nextEventObj?.is_next) {
++      savePreDeadlineSnapshot(nextEventObj.id, nextEventObj.deadline_time, projections)
+     }
+-  }, [selectedGw, myPicks, projections])
++  }, [nextEventObj, projections])
+ 
+-  const calibration = useMemo(
+-    () => evaluateCalibrationAndGetLog(entryHistory, eventsList),
+-    [entryHistory, eventsList]
+-  )
++  useEffect(() => {
++    if (selectedGw) setCalibration(recordOutcome(selectedGw, myPicks, eventsList))
++  }, [selectedGw, myPicks, eventsList])
+ 
+   const { leagueRows, sampleSquads } = useMemo(() => {
+     const rawRows = leagueStandings?.standings?.results || []
+@@ -368,10 +408,16 @@ export default function App() {
+       const picksData =
+         leaguePicksMap[String(row.entry)] || (String(row.entry) === String(teamId) ? myPicks : null)
+       const squad = picksData
+-        ? evaluateLiveSquadWithAutoSubs(picksData, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture)
++        ? evaluateLiveSquadWithAutoSubs(picksData, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture)
+         : null
+       const prevTotal = row.total - row.event_total
+-      const liveTotal = squad ? prevTotal + squad.netPoints : row.total
++      const past = Boolean(currentGwId && selectedGw && selectedGw < currentGwId)
++      // standings hold today's totals, so an old week must use that week's history
++      const liveTotal = past
++        ? picksData?.entry_history?.total_points ?? row.total
++        : squad
++        ? prevTotal + squad.netPoints
++        : row.total
+       return { ...row, squad, lastRank: row.last_rank || row.rank, liveTotal }
+     })
+     evaluated.sort(
+@@ -379,7 +425,7 @@ export default function App() {
+     )
+     const ranked = evaluated.map((r: any, idx: number) => ({ ...r, liveRank: idx + 1 }))
+     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
+-  }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, projections.matchProbsByFixture])
++  }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
+ 
+   const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
+   const eoData = useMemo(
+@@ -391,51 +437,63 @@ export default function App() {
+     [mySquad, eoData, leagueName]
+   )
+ 
+-  const winProb = useMemo(
+-    () =>
+-      runCorrelatedMonteCarlo({
+-        myTeamId: teamId,
+-        mySquad,
+-        leagueRows,
+-        gw: selectedGw || 1,
+-        totalGwsRemaining: Math.max(1, 38 - (selectedGw || 1)),
+-        projections,
+-        matchProbsByFixture: projections.matchProbsByFixture,
+-        trials: 2000,
+-      }),
+-    [teamId, mySquad, leagueRows, selectedGw, projections]
++  // odds only make sense for the current gameweek
++  const oddsRows = useMemo(
++    () => (selectedGw === currentGwId ? leagueRows : []),
++    [selectedGw, currentGwId, leagueRows]
+   )
++  const winProb = useWinProbability({
++    myTeamId: teamId,
++    mySquad,
++    leagueRows: oddsRows,
++    gw: selectedGw || 1,
++    totalGwsRemaining: 38 - (selectedGw || 1),
++    projections: liveProjections,
++    matchProbsByFixture: liveProjections.matchProbsByFixture,
++    seasonProjections: projections,
++    trials: 10000,
++  })
+ 
+   const myBaseHistory = myPicks?.entry_history || {}
+-  const bankTenths = myBaseHistory.bank ?? 0
++  const planPicks = plan && plan.teamId === teamId ? plan.picks : null
++  const bankTenths = planPicks?.entry_history?.bank ?? 0
++  const planSquadIds = useMemo(() => (planPicks?.picks || []).map((p: any) => p.element), [planPicks])
++  const planTransfers = useMemo(
++    () => permanentTransfers(entryTransfers, entryHistory),
++    [entryTransfers, entryHistory]
++  )
+   const mySquadIds = useMemo(() => (myPicks?.picks || []).map((p: any) => p.element), [myPicks])
+   const mySquadTeamIds = useMemo(
+     () => (mySquad?.picks || []).map((p: any) => p.player.team),
+     [mySquad]
+   )
++  const planTeamIds = useMemo(
++    () => planSquadIds.map((id: number) => index.players.get(id)?.team).filter(Boolean) as number[],
++    [planSquadIds, index]
++  )
+ 
+   const priceData = useMemo(() => computePricePredictions(bootstrap), [bootstrap])
+   const optResult = useMemo(
+     () =>
+       runBeamSearchOptimizer({
+-        myPicks,
++        myPicks: planPicks,
+         bankTenths,
+         freeTransfers,
+         projections,
+-        entryTransfers,
++        entryTransfers: planTransfers,
+       }),
+-    [myPicks, bankTenths, freeTransfers, projections, entryTransfers]
++    [planPicks, bankTenths, freeTransfers, projections, planTransfers]
+   )
+ 
+   const chipStatus = useMemo(() => computeChipStatus(entryHistory, planStartGw), [entryHistory, planStartGw])
+-  const chipRecs = useMemo(() => recommendChips(myPicks, chipStatus, projections), [myPicks, chipStatus, projections])
++  const chipRecs = useMemo(() => recommendChips(planPicks, chipStatus, projections), [planPicks, chipStatus, projections])
+   const afdrMatrix = useMemo(
+     () => computeAdaptiveFdrMatrix(bootstrap, allFixtures, projections.strengths, planStartGw, 6),
+     [bootstrap, allFixtures, projections.strengths, planStartGw]
+   )
+   const chipRoadmap = useMemo(
+-    () => scanBgwDgwRoadmap(bootstrap, allFixtures, mySquadTeamIds, planStartGw, chipStatus),
+-    [bootstrap, allFixtures, mySquadTeamIds, planStartGw, chipStatus]
++    () => scanBgwDgwRoadmap(bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus),
++    [bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus]
+   )
+ 
+   const panicAlerts = useMemo(
+@@ -456,9 +514,9 @@ export default function App() {
+   const minutesToDeadline = useMemo(() => {
+     const dl = nextEventObj?.deadline_time
+     if (!dl) return null
+-    const diff = Math.round((Date.parse(dl) - Date.now()) / 60_000)
++    const diff = Math.round((Date.parse(dl) - now) / 60_000)
+     return diff > 0 ? diff : null
+-  }, [nextEventObj])
++  }, [nextEventObj, now])
+ 
+   useEffect(() => {
+     if (
+@@ -569,7 +627,7 @@ export default function App() {
+               </span>
+             </div>
+             <span className="font-mono text-[11.5px] font-extrabold text-[#04F5FF] shrink-0 tabular-nums">
+-              WIN {winProb.liveGwH2HWinPct.toFixed(1)}%
++              BEAT LEADER {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
+             </span>
+           </div>
+         ) : (
+@@ -726,9 +784,9 @@ export default function App() {
+                     </div>
+                   </div>
+                   <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 p-2">
+-                    <div className="text-[9.5px] font-bold text-white/75">Win %</div>
++                    <div className="text-[9.5px] font-bold text-white/75">Beat leader</div>
+                     <div className="font-mono text-[17px] font-extrabold text-[#04F5FF] cyan-glow tabular-nums leading-tight">
+-                      {winProb.liveGwH2HWinPct.toFixed(0)}%
++                      {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
+                     </div>
+                   </div>
+                   <div className="rounded-xl bg-white/10 border border-white/15 p-2">
+@@ -859,7 +917,8 @@ export default function App() {
+                 onChangeSubTab={setPlannerSubTab}
+                 mySquad={mySquad}
+                 baseSquad={baseSquad}
+-                mySquadIds={mySquadIds}
++                mySquadIds={planSquadIds}
++                revertedFromFreeHit={plan && currentGwId && plan.gw < currentGwId ? plan.gw : null}
+                 projections={projections}
+                 optResult={optResult}
+                 chipStatus={chipStatus}
+@@ -1048,7 +1107,7 @@ export default function App() {
+         ctx={{
+           gw: selectedGw || 1,
+           mySquad,
+-          mySquadIds,
++          mySquadIds: planSquadIds,
+           projections,
+           optResult,
+           chipRecs,
+diff --git a/src/components/CopilotDrawer.tsx b/src/components/CopilotDrawer.tsx
+index 09e246f..083813a 100644
+--- a/src/components/CopilotDrawer.tsx
++++ b/src/components/CopilotDrawer.tsx
+@@ -34,7 +34,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
+     if (!top) return 'Load your squad ID to compute Shield/Sword captaincy leverage.'
+     return mode === 'sword'
+       ? `Sword Mode (Chase #1): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}). Runner-up: ${alt?.row.player.web_name || '—'}.`
+-      : `Shield Mode (Defend Lead): Lock ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% EO) to protect your ${ctx.winProb?.gwTopOfLeaguePct?.toFixed(1) ?? 50}% GW Win Prob.`
++      : `Shield Mode (Defend Lead): Lock ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% EO) to protect your ${ctx.winProb?.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% GW Win Prob.`
+   }
+ 
+   if (q.includes('transfer') || q.includes('move') || q.includes('buy') || q.includes('sell')) {
+@@ -43,7 +43,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
+     if (!top) {
+       return `No 1-FT move beats +0.4 xP right now. Roll your FT (+2.0 xP flexibility) to reach ${Math.min(5, (ctx.freeTransfers || 1) + 1)} FTs.`
+     }
+-    return `Beam Search Top Move: ${top.outs[0].player.web_name} → ${top.ins[0].player.web_name} (${formatPrice(top.ins[0].player.now_cost)}) projects +${top.netGain4Gw.toFixed(1)} net 4-GW xP (${top.hit > 0 ? `-${top.hit} hit` : 'Free'}, ${formatPrice(top.remainingBank)} ITB). ${bp ? `Alt path: ${bp.label}.` : ''}`
++    return `Top Move: ${top.outs[0].player.web_name} → ${top.ins[0].player.web_name} (${formatPrice(top.ins[0].player.now_cost)}) projects +${top.netGain4Gw.toFixed(1)} net 4-GW xP (${top.hit > 0 ? `-${top.hit} hit` : 'Free'}, ${formatPrice(top.remainingBank)} ITB). ${bp ? `Alt path: ${bp.label}.` : ''}`
+   }
+ 
+   if (q.includes('hit') || q.includes('-4')) {
+@@ -61,7 +61,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
+       .filter((r: any) => r.diffMult < -0.1)
+       .slice(0, 3)
+       .map((t: any) => `${t.player.web_name} (${t.eo.toFixed(0)}% EO, ${t.netSwing.toFixed(1)} swing)`)
+-    return `Monte Carlo Win Prob: ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}% H2H • ${ctx.winProb?.seasonTitlePct?.toFixed(1) ?? 50}% Title. Top threats: ${threats.join(' • ') || 'None detected yet'}.`
++    return `Monte Carlo Win Prob: ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader • ${ctx.winProb?.seasonTitlePct?.toFixed(1) ?? '—'}% Title. Top threats: ${threats.join(' • ') || 'None detected yet'}.`
+   }
+ 
+   if (q.includes('chip') || q.includes('dgw') || q.includes('bgw')) {
+@@ -69,7 +69,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
+     return `Chip Roadmap: ${lines.join(' | ')}.`
+   }
+ 
+-  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: Win Prob ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}%, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
++  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: Win Prob ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}%, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
+ }
+ 
+ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provider: string, apiKey: string) {
+@@ -91,13 +91,14 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
+   const sys = `You are AcesFL Copilot (${mode.toUpperCase()} mode). Answer strictly using this live quantitative JSON:\n${JSON.stringify(payload)}`
+   if (provider === 'gemini') {
+     const res = await fetch(
+-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
++      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+       {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${sys}\n\nUser: ${question}` }] }] }),
+       }
+     )
++    if (!res.ok) throw new Error(`Gemini ${res.status}`) // caller falls back to the local engine
+     const j = await res.json()
+     return j?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response from Gemini.'
+   }
+@@ -105,13 +106,14 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+     body: JSON.stringify({
+-      model: 'llama-3.3-70b-versatile',
++      model: 'openai/gpt-oss-120b',
+       messages: [
+         { role: 'system', content: sys },
+         { role: 'user', content: question },
+       ],
+     }),
+   })
++  if (!res.ok) throw new Error(`Groq ${res.status}`)
+   const j = await res.json()
+   return j?.choices?.[0]?.message?.content || 'No response from Groq.'
+ }
+@@ -200,7 +202,7 @@ export function CopilotDrawer({
+               <div>
+                 <h2 className="text-[15px] font-extrabold leading-tight">AcesFL Copilot</h2>
+                 <p className="text-[11px] font-bold text-[#00FF87]">
+-                  Quant Engine Active • {ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}% Win Prob
++                  Quant Engine Active • {ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader
+                 </p>
+               </div>
+             </div>
+diff --git a/src/components/IntelView.tsx b/src/components/IntelView.tsx
+index bf10a9e..2e58652 100644
+--- a/src/components/IntelView.tsx
++++ b/src/components/IntelView.tsx
+@@ -1,5 +1,6 @@
++import type { CalibrationLog } from '../lib/quantEngine'
+ import { useState } from 'react'
+-import { Award, CheckCircle2, Flame, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
++import { Award, Flame, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
+ import type { AdaptiveTeamRow, FdrMetricMode } from '../lib/adaptiveFdr'
+ import { formatPrice, formatRank } from '../utils/clubColors'
+ import { hapticTap } from '../lib/capacitorBridge'
+@@ -11,13 +12,7 @@ interface IntelViewProps {
+   priceData: any
+   entry: any
+   entryHistory: any
+-  calibration: {
+-    logs: Array<{ gw: number; predictedXp: number; actualPts: number; accuracyPct: number; mae: number }>
+-    emaWeight: number
+-    avgAccuracy: number
+-    avgMae: number
+-    captainHitRate: number
+-  }
++  calibration: { logs: CalibrationLog[]; avgAbsError: number | null }
+   isPro: boolean
+   onOpenCareerShare: () => void
+ }
+@@ -83,7 +78,6 @@ export function IntelView({
+   entry,
+   entryHistory,
+   calibration,
+-  isPro,
+   onOpenCareerShare,
+ }: IntelViewProps) {
+   const [subTab, setSubTab] = useState<'afdr' | 'prices' | 'career'>('afdr')
+@@ -280,6 +274,10 @@ export function IntelView({
+             ))}
+           </div>
+ 
++          <p className="text-[11px] opacity-70">
++            Estimate from transfer volume, not FPL’s official predictor. Check the FPL app before acting.
++          </p>
++
+           <section className="rounded-2xl aces-surface-card divide-y divide-[var(--aces-card-border)] overflow-hidden">
+             {(
+               (priceTab === 'risers'
+@@ -405,65 +403,36 @@ export function IntelView({
+             )}
+           </section>
+ 
+-          {/* Quant Model Calibration / Proof of Accuracy */}
++          {/* Prediction record: real, scored gameweeks only */}
+           <section className="rounded-2xl aces-surface-card p-4 flex flex-col gap-3">
+             <div className="flex items-center justify-between">
+               <div className="flex items-center gap-1.5">
+                 <ShieldCheck size={16} className="text-[#006D36] dark:text-[#00FF87]" />
+-                <h3 className="text-[14px] font-extrabold">Quant Model Calibration &amp; Proof</h3>
++                <h3 className="text-[14px] font-extrabold">Prediction Record</h3>
+               </div>
+-              <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[10.5px] font-extrabold">
+-                {calibration.avgAccuracy}% ACC
+-              </span>
++              <span className="font-mono text-[11px] font-bold opacity-70">{calibration.logs.length} GW scored</span>
+             </div>
+ 
+-            {!isPro ? (
+-              <p className="text-[12px] opacity-75">Unlock AcesFL+ in Settings for full EMA calibration history.</p>
++            {calibration.logs.length === 0 ? (
++              <p className="text-[11.5px] opacity-70">
++                No verified gameweeks yet. Open the app before a deadline to record a prediction.
++              </p>
+             ) : (
+-              <>
+-                <div className="grid grid-cols-3 gap-2 text-center">
+-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
+-                    <div className="text-[10px] font-bold opacity-70">xP MAE</div>
+-                    <div className="font-mono text-[15px] font-extrabold text-[#006D36] dark:text-[#04F5FF] tabular-nums">
+-                      {calibration.avgMae}
+-                    </div>
+-                  </div>
+-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
+-                    <div className="text-[10px] font-bold opacity-70">Rolling EMA</div>
+-                    <div className="font-mono text-[15px] font-extrabold tabular-nums">
+-                      {calibration.emaWeight}%
+-                    </div>
++              <div className="flex flex-col gap-1.5">
++                <p className="text-[12px] font-bold">
++                  Average squad error: {calibration.avgAbsError} points per gameweek
++                </p>
++                {calibration.logs.map((l) => (
++                  <div
++                    key={l.gw}
++                    className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
++                  >
++                    <span className="font-bold">GW{l.gw}</span>
++                    <span className="font-bold">{l.predictedXp} xP</span>
++                    <span className="font-extrabold">{l.actualPts} actual</span>
+                   </div>
+-                  <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2">
+-                    <div className="text-[10px] font-bold opacity-70">(C) Hit Rate</div>
+-                    <div className="font-mono text-[15px] font-extrabold text-[#006D36] dark:text-[#00FF87] tabular-nums">
+-                      {calibration.captainHitRate}%
+-                    </div>
+-                  </div>
+-                </div>
+-
+-                {calibration.logs.length === 0 ? (
+-                  <div className="text-[11.5px] opacity-70 flex items-center gap-1.5">
+-                    <CheckCircle2 size={14} className="text-[#00FF87]" />
+-                    Pre-deadline xP snapshot locked for this GW — accuracy log updates automatically at FT.
+-                  </div>
+-                ) : (
+-                  <div className="flex flex-col gap-1.5">
+-                    {calibration.logs.map((l) => (
+-                      <div
+-                        key={l.gw}
+-                        className="rounded-xl bg-[var(--aces-pill-bg)] px-3 py-2 flex items-center justify-between font-mono text-[11.5px]"
+-                      >
+-                        <span className="font-bold">GW{l.gw}</span>
+-                        <span className="text-[#04F5FF] font-bold">{l.predictedXp} xP</span>
+-                        <span className="text-[#006D36] dark:text-[#00FF87] font-extrabold">
+-                          {l.actualPts} Actual ({l.accuracyPct}%)
+-                        </span>
+-                      </div>
+-                    ))}
+-                  </div>
+-                )}
+-              </>
++                ))}
++              </div>
+             )}
+           </section>
+         </div>
+diff --git a/src/components/LeagueView.tsx b/src/components/LeagueView.tsx
+index b2285c8..593d4ce 100644
+--- a/src/components/LeagueView.tsx
++++ b/src/components/LeagueView.tsx
+@@ -216,7 +216,7 @@ export function LeagueView({
+             <div className="rounded-xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-2.5 border border-[#04F5FF]/40">
+               <div className="text-[10.5px] font-bold text-[#04F5FF]">Title Odds</div>
+               <div className="font-mono text-[16px] font-extrabold text-[#04F5FF] tabular-nums mt-0.5">
+-                {isPro ? `${winProb.seasonTitlePct.toFixed(1)}%` : 'PRO'}
++                {!isPro ? 'PRO' : winProb.seasonTitlePct == null ? '—' : `${winProb.seasonTitlePct.toFixed(1)}%`}
+               </div>
+             </div>
+           </div>
+@@ -227,7 +227,7 @@ export function LeagueView({
+               Correlated Monte Carlo ({winProb.trials} trials)
+             </span>
+             <span className="font-mono font-extrabold text-[#04F5FF] tabular-nums">
+-              GW Top {winProb.gwTopOfLeaguePct.toFixed(1)}% • H2H {winProb.liveGwH2HWinPct.toFixed(1)}%
++              GW Top {winProb.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% • Beat leader {winProb.liveGwH2HWinPct?.toFixed(1) ?? '—'}%
+             </span>
+           </div>
+ 
+@@ -548,7 +548,7 @@ export function LeagueView({
+             <div>
+               <h3 className="text-[14px] font-extrabold">GW{gw} Mini-League Captaincy Poll</h3>
+               <p className="text-[11.5px] opacity-70">
+-                Live league split vs Top-10k EO reference • Tap to lock your vote
++                Live league captain split • Tap to lock your vote
+               </p>
+             </div>
+             <Users size={18} className="text-[#320042] dark:text-[#04F5FF]" />
+@@ -577,7 +577,7 @@ export function LeagueView({
+                           {voted && <CheckCircle2 size={13} className="text-[#00FF87]" />}
+                         </div>
+                         <div className={`text-[10.5px] font-mono ${voted ? 'text-white/75' : 'opacity-70'}`}>
+-                          Top-10k Ref: {entry.top10kRefPct}%
++                          Overall ownership: {entry.ownershipPct}%
+                         </div>
+                       </div>
+                     </div>
+diff --git a/src/components/NotificationPrefsModal.tsx b/src/components/NotificationPrefsModal.tsx
+index d9ff8be..614aea9 100644
+--- a/src/components/NotificationPrefsModal.tsx
++++ b/src/components/NotificationPrefsModal.tsx
+@@ -1,7 +1,6 @@
+-import { useState } from 'react'
+-import { Bell, Check, Crown, LogOut, Smartphone, X } from 'lucide-react'
+-import { hapticSuccess, hapticTap, requestPushPermissions } from '../lib/capacitorBridge'
+-import { getBillingProvidersConfig, type EntitlementState } from '../lib/entitlements'
++import { Bell, LogOut, Smartphone, X } from 'lucide-react'
++import { hapticTap } from '../lib/capacitorBridge'
++import { type EntitlementState } from '../lib/entitlements'
+ import type { SeasonTargetType } from './OnboardingView'
+ 
+ export interface NotificationPrefs {
+@@ -21,8 +20,6 @@ export function NotificationPrefsModal({
+   onChangePrefs,
+   seasonTarget,
+   onChangeSeasonTarget,
+-  entitlement,
+-  onToggleProPreview,
+   onSwitchTeam,
+ }: {
+   open: boolean
+@@ -37,29 +34,13 @@ export function NotificationPrefsModal({
+   onToggleProPreview: () => void
+   onSwitchTeam: () => void
+ }) {
+-  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+   if (!open) return null
+ 
+-  const billing = getBillingProvidersConfig()
+-
+   const toggle = (key: keyof NotificationPrefs) => {
+     hapticTap()
+     onChangePrefs({ ...prefs, [key]: !prefs[key] })
+   }
+ 
+-  const handleEnablePush = async () => {
+-    hapticTap('medium')
+-    const perm = await requestPushPermissions()
+-    hapticSuccess()
+-    setStatusMsg(
+-      perm === 'granted'
+-        ? 'Push channels synced & notification permission granted.'
+-        : perm === 'web'
+-        ? 'Alert thresholds saved locally (native push active on Android APK).'
+-        : 'Saved locally — enable notifications in system settings for live pings.'
+-    )
+-  }
+-
+   return (
+     <div
+       className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end justify-center"
+@@ -82,7 +63,7 @@ export function NotificationPrefsModal({
+               <Bell size={17} />
+             </div>
+             <div>
+-              <h2 className="text-[16px] font-extrabold tracking-tight">Settings &amp; Alerts</h2>
++              <h2 className="text-[16px] font-extrabold tracking-tight">Settings</h2>
+               <p className="text-[11px] font-semibold opacity-70">AcesFL • com.acesfl.app</p>
+             </div>
+           </div>
+@@ -138,77 +119,26 @@ export function NotificationPrefsModal({
+             </div>
+           </section>
+ 
+-          {/* Push Alert Channels */}
+-          <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2.5">
+-            <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
+-              Push Notification Channels
++          {/* Feedback */}
++          <section className="rounded-2xl aces-surface-card p-3.5 flex items-center justify-between gap-2">
++            <div>
++              <div className="text-[13px] font-bold">Tactile Haptic Feedback</div>
++              <div className="text-[11px] opacity-65">Subtle native vibration on Android</div>
+             </div>
+-            {[
+-              { key: 'liveGoalsBonus' as const, label: 'Live Goals, Assists & BPS', desc: 'Instant matchday return alerts' },
+-              { key: 'midnightPrices' as const, label: 'Midnight Price Changes', desc: 'Squad +/- £0.1m threshold warnings' },
+-              { key: 'deadlinePanic90m' as const, label: '90-Min Deadline Panic Alerts', desc: 'Flagged starters, <72h fatigue & idle bank' },
+-              { key: 'autoSubAlerts' as const, label: 'Real-Time Auto-Sub Alerts', desc: 'Bench replacements & VC promotions' },
+-              { key: 'hapticsEnabled' as const, label: 'Tactile Haptic Feedback', desc: 'Subtle native vibration on Android' },
+-            ].map((row) => {
+-              const on = prefs[row.key]
+-              return (
+-                <div key={row.key} className="flex items-center justify-between gap-2 py-1">
+-                  <div>
+-                    <div className="text-[13px] font-bold">{row.label}</div>
+-                    <div className="text-[11px] opacity-65">{row.desc}</div>
+-                  </div>
+-                  <button
+-                    type="button"
+-                    role="switch"
+-                    aria-checked={on}
+-                    onClick={() => toggle(row.key)}
+-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+-                      on ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
+-                    }`}
+-                  >
+-                    <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
+-                  </button>
+-                </div>
+-              )
+-            })}
+-
+             <button
+               type="button"
+-              onClick={handleEnablePush}
+-              className="mt-1 w-full py-2.5 rounded-full bg-[#320042] text-[#00FF87] font-bold text-[12.5px] flex items-center justify-center gap-1.5 cursor-pointer"
++              role="switch"
++              aria-checked={prefs.hapticsEnabled}
++              onClick={() => toggle('hapticsEnabled')}
++              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
++                prefs.hapticsEnabled ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
++              }`}
+             >
+-              <Check size={14} /> Save &amp; Sync Push Channels
++              <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
+             </button>
+-            {statusMsg && <div className="text-[11.5px] font-semibold text-[#006D36] dark:text-[#00FF87]">{statusMsg}</div>}
+           </section>
+ 
+-          {/* AcesFL+ Entitlement Hook */}
+-          <section className="rounded-2xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-3.5 flex flex-col gap-2">
+-            <div className="flex items-center justify-between">
+-              <div className="flex items-center gap-1.5">
+-                <Crown size={15} className="text-[#F59E0B]" />
+-                <span className="text-[13px] font-extrabold">AcesFL+ Pro Tier</span>
+-              </div>
+-              <span className="px-2 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[10.5px] font-bold">
+-                {entitlement.isPro ? 'ACTIVE' : 'FREE'}
+-              </span>
+-            </div>
+-            <p className="text-[11.5px] text-white/80">
+-              Includes Multi-Period Beam Search, Season Monte Carlo, Rival AI Predictions &amp; Model Calibration.
+-              Billing hooks configured for {billing.webPwa.provider} ({billing.webPwa.monthlyPriceDisplay}) &amp;{' '}
+-              {billing.android.provider}.
+-            </p>
+-            <button
+-              type="button"
+-              onClick={() => {
+-                hapticTap()
+-                onToggleProPreview()
+-              }}
+-              className="py-1.5 px-3 rounded-full bg-white/15 border border-white/25 text-[11.5px] font-bold text-white cursor-pointer self-start"
+-            >
+-              {entitlement.isPro ? 'Preview Free Tier Gate' : 'Unlock AcesFL+ Preview'}
+-            </button>
+-          </section>
++          <p className="text-[11.5px] text-center opacity-70">All features are free during beta.</p>
+ 
+           {/* Switch Team + Compliance Disclaimer */}
+           <div className="flex items-center justify-between gap-2">
+diff --git a/src/components/PanicRoomModal.tsx b/src/components/PanicRoomModal.tsx
+index 04c43f1..108c3e1 100644
+--- a/src/components/PanicRoomModal.tsx
++++ b/src/components/PanicRoomModal.tsx
+@@ -89,7 +89,7 @@ export function computePanicRoomAlerts(params: {
+       id: 'idle-bank',
+       category: 'IDLE BANK',
+       title: `${formatPrice(bankTenths)} sitting unspent in bank`,
+-      detail: 'High uninvested budget reduces your starting XI ceiling. Check Beam Search upgrades.',
++      detail: 'High uninvested budget reduces your starting XI ceiling. Check the transfer search.',
+       severity: 'warning',
+       actionLabel: 'Find Best Upgrade',
+       actionTarget: 'planner',
+diff --git a/src/components/PlannerView.tsx b/src/components/PlannerView.tsx
+index 19c7d74..e08ab3d 100644
+--- a/src/components/PlannerView.tsx
++++ b/src/components/PlannerView.tsx
+@@ -29,6 +29,7 @@ interface PlannerViewProps {
+   lineupsData: any
+   loadingLineups: boolean
+   isPro: boolean
++  revertedFromFreeHit?: number | null
+ }
+ 
+ export function PlannerView({
+@@ -53,6 +54,7 @@ export function PlannerView({
+   lineupsData,
+   loadingLineups,
+   isPro,
++  revertedFromFreeHit,
+ }: PlannerViewProps) {
+   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
+   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
+@@ -168,11 +170,17 @@ export function PlannerView({
+             </div>
+           </article>
+ 
+-          {/* Multi-Period Beam Search Transfer Optimizer */}
++          {revertedFromFreeHit ? (
++            <p className="text-[11.5px] font-bold opacity-75">
++              Planning from your GW{revertedFromFreeHit} squad: your Free Hit team reverts.
++            </p>
++          ) : null}
++
++          {/* Multi-Period Transfer Search */}
+           <section className="flex flex-col gap-2.5">
+             <div className="flex items-center justify-between gap-2 flex-wrap">
+               <h2 className="text-[13.5px] font-extrabold">
+-                Multi-Period Beam Search (GW{planGw}–GW{planGw + 3})
++                Transfer Search (GW{planGw}–GW{planGw + 3})
+               </h2>
+               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full aces-surface-card font-mono text-[11px] font-bold">
+                 <select
+@@ -196,7 +204,7 @@ export function PlannerView({
+ 
+             {!isPro && (
+               <div className="rounded-2xl bg-[#320042] text-white p-3 text-[12px] flex items-center justify-between">
+-                <span>Multi-Period Beam Search paths require AcesFL+ (unlock in Settings).</span>
++                <span>Transfer paths require AcesFL+ (unlock in Settings).</span>
+               </div>
+             )}
+ 
+@@ -214,7 +222,7 @@ export function PlannerView({
+                       Path #{idx + 1}
+                     </span>
+                     <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87] font-mono text-[11px] font-extrabold tabular-nums">
+-                      +{bp.netGainWithFtFlex.toFixed(1)} Net 4-GW xP
++                      {bp.xpGain >= 0 ? '+' : ''}{bp.xpGain.toFixed(1)} xP · {bp.ftNext} FT next
+                     </span>
+                   </div>
+                   <div className="text-[12.5px] font-extrabold">{bp.label}</div>
+@@ -229,7 +237,7 @@ export function PlannerView({
+             {/* Toggle Single vs Double Moves */}
+             <div className="flex items-center justify-between">
+               <span className="text-[12px] font-extrabold opacity-75">
+-                {showDoubleMoves ? 'Top 2-Transfer Moves (-4 Gate: > +6.0 xP)' : 'Top 1-Transfer Moves'}
++                {showDoubleMoves ? 'Top 2-Transfer Moves (a hit needs +10 xP, +6 after the -4)' : 'Top 1-Transfer Moves'}
+               </span>
+               <button
+                 type="button"
+diff --git a/src/lib/capacitorBridge.ts b/src/lib/capacitorBridge.ts
+index 378d031..9ae0937 100644
+--- a/src/lib/capacitorBridge.ts
++++ b/src/lib/capacitorBridge.ts
+@@ -68,7 +68,7 @@ export async function requestPushPermissions(): Promise<'granted' | 'denied' | '
+       perm = await PushNotifications.requestPermissions()
+     }
+     if (perm.receive === 'granted') {
+-      await PushNotifications.register()
++      // register() needs google-services.json; calling it without one can crash Android
+       return 'granted'
+     }
+     return 'denied'
+diff --git a/src/lib/entitlements.ts b/src/lib/entitlements.ts
+index d9aa060..e6d39c8 100644
+--- a/src/lib/entitlements.ts
++++ b/src/lib/entitlements.ts
+@@ -20,21 +20,8 @@ export interface EntitlementState {
+ }
+ 
+ export function loadEntitlement(): EntitlementState {
+-  try {
+-    const raw = localStorage.getItem(ENTITLEMENT_STORAGE_KEY)
+-    if (raw) {
+-      const parsed = JSON.parse(raw)
+-      if (parsed && typeof parsed.isPro === 'boolean') return parsed
+-    }
+-  } catch {
+-    // ignore
+-  }
+-  return {
+-    isPro: true, // Default preview-unlocked during beta testing; toggleable in Settings
+-    tier: 'acesfl_plus',
+-    provider: 'preview_unlock',
+-    expiresAt: null,
+-  }
++  // Everything is free during beta. Paid access must be enforced on a server, never here.
++  return { isPro: true, tier: 'acesfl_plus', provider: 'preview_unlock', expiresAt: null }
+ }
+ 
+ export function saveEntitlement(next: EntitlementState) {
+@@ -50,17 +37,3 @@ export function isFeatureUnlocked(entitlement: EntitlementState, feature: ProFea
+   return false
+ }
+ 
+-export function getBillingProvidersConfig() {
+-  return {
+-    webPwa: {
+-      provider: 'Paystack',
+-      currency: 'NGN',
+-      monthlyPriceDisplay: '₦2,500 / mo',
+-      annualPriceDisplay: '₦18,000 / season',
+-    },
+-    android: {
+-      provider: 'Google Play Billing (RevenueCat)',
+-      productId: 'com.acesfl.app.plus_monthly',
+-    },
+-  }
+-}
+diff --git a/src/lib/liveEngine.js b/src/lib/liveEngine.js
+index 6b496e3..d9708f7 100644
+--- a/src/lib/liveEngine.js
++++ b/src/lib/liveEngine.js
+@@ -84,6 +84,8 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
+ 
+   for (const f of fixtures || []) {
+     if (!f.started || officialBonusFixtures.has(f.id)) continue
++    // BPS order is noise early on: no provisional bonus before minute 20
++    if (!f.finished && !f.finished_provisional && (f.minutes || 0) < 20) continue
+     const bpsStat = (f.stats || []).find((s) => s.identifier === 'bps')
+     if (!bpsStat) continue
+     const combined = [...(bpsStat.h || []), ...(bpsStat.a || [])].map((entry) => ({
+@@ -186,17 +188,20 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
+ /**
+  * Computes simulated delta points for a player based on What-If overrides.
+  */
+-export function getSimDeltaForPlayer(player, simOverride) {
++export function getSimDeltaForPlayer(player, simOverride, stat) {
+   if (!simOverride || !player) return 0
+   let delta = 0
+   delta += (simOverride.goals || 0) * (GOAL_POINTS[player.element_type] || 4)
+   delta += (simOverride.assists || 0) * 3
+-  delta += (simOverride.cleanSheet || 0) * (CS_POINTS[player.element_type] || 0)
++  // never add something the live score already contains (single-fixture weeks)
++  const single = !stat || (stat.totalFixtures || 0) <= 1
++  const csHeld = single && (stat?.cleanSheets || 0) > 0
++  delta += csHeld ? 0 : (simOverride.cleanSheet || 0) * (CS_POINTS[player.element_type] || 0)
+   delta += simOverride.bonus || 0
+-  delta += simOverride.defcon ? 2 : 0
++  delta += simOverride.defcon && !(single && stat?.defconAwarded) ? 2 : 0
+   delta += (simOverride.yellow || 0) * -1
+   delta += (simOverride.red || 0) * -3
+-  delta += simOverride.played && player.element_type ? 2 : 0
++  delta += simOverride.played && player.element_type && !(single && (stat?.minutes || 0) >= 60) ? 2 : 0
+   return delta
+ }
+ 
+@@ -250,7 +255,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
+       breakdown: [],
+     }
+     const sim = simOverrides[pick.element] || null
+-    const simDelta = getSimDeltaForPlayer(player, sim)
++    const simDelta = getSimDeltaForPlayer(player, sim, baseStat)
+     const effectiveMinutes = baseStat.minutes + (sim?.played ? 90 : 0)
+     const effectivePoints = baseStat.livePoints + simDelta
+ 
+@@ -326,7 +331,8 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
+ 
+     // Outfield auto-subs in bench order (position 13, 14, 15) respecting min formation (3 DEF, 2 MID, 1 FWD)
+     const outfieldStartersOut = starters.filter((s) => s.player.element_type !== 1 && didNotPlay(s))
+-    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && playedOrMightPlay(b))
++    // includes bench players who are still to play: they keep their place in the queue
++    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && !didNotPlay(b))
+ 
+     for (const outPlayer of outfieldStartersOut) {
+       if (!activeStarters.has(outPlayer.element)) continue
+@@ -342,6 +348,10 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
+         const nextFwd = curFwd - (outPlayer.player.element_type === 4 ? 1 : 0) + (inPlayer.player.element_type === 4 ? 1 : 0)
+ 
+         if (nextDef >= 3 && nextMid >= 2 && nextFwd >= 1) {
++          if (!playedOrMightPlay(inPlayer)) {
++            usedBench.add(inPlayer.element) // reserved: wait for him before using a later sub
++            break
++          }
+           activeStarters.delete(outPlayer.element)
+           activeStarters.add(inPlayer.element)
+           usedBench.add(inPlayer.element)
+diff --git a/src/lib/optimizer.js b/src/lib/optimizer.js
+index f92f981..e931200 100644
+--- a/src/lib/optimizer.js
++++ b/src/lib/optimizer.js
+@@ -57,250 +57,6 @@ export function solveBestLineup(squadIds, projections, gw, activeChip = null) {
+   }
+ }
+ 
+-/**
+- * Evaluates a 15-man squad's total expected points across the horizon (optimal XI + captain each GW).
+- */
+-export function evaluateHorizonXp(squadIds, projections, gws) {
+-  let sum = 0
+-  for (const gw of gws) {
+-    sum += solveBestLineup(squadIds, projections, gw).totalXp
+-  }
+-  return Math.round(sum * 100) / 100
+-}
+-
+-/**
+- * Runs a fast in-browser 1-transfer and 2-transfer (with hit accounting) optimizer
+- * respecting budget, position matching, and the max-3-players-per-club rule.
+- */
+-export function optimizeTransfers(myPicks, bankTenths, freeTransfers, projections, horizon = 5) {
+-  const squadIds = (myPicks?.picks || []).map((p) => p.element)
+-  if (squadIds.length !== 15 || projections.gws.length === 0) {
+-    return { baseXp: 0, rollXp: 0, singleMoves: [], doubleMoves: [], weakLinks: [] }
+-  }
+-
+-  const gws = projections.gws.slice(0, horizon)
+-  const squadSet = new Set(squadIds)
+-  const squadRows = squadIds.map((id) => projections.byPlayer.get(id)).filter(Boolean)
+-
+-  // Count players per club
+-  const clubCounts = new Map()
+-  for (const r of squadRows) {
+-    const t = r.player.team
+-    clubCounts.set(t, (clubCounts.get(t) || 0) + 1)
+-  }
+-
+-  const horizonScore = (row) => gws.reduce((s, g) => s + (row.gwScores[g] || 0), 0)
+-  const baseXp = evaluateHorizonXp(squadIds, projections, gws)
+-
+-  // Shortlist top 18 replacement candidates per position for blazing-fast search
+-  const candidatesByPos = { 1: [], 2: [], 3: [], 4: [] }
+-  for (const row of projections.list) {
+-    if (squadSet.has(row.id)) continue
+-    if (row.player.chance_of_playing_next_round === 0) continue
+-    const pos = row.player.element_type
+-    if (candidatesByPos[pos].length < 18) {
+-      candidatesByPos[pos].push(row)
+-    }
+-  }
+-
+-  // Also add top value picks per position so budget enablers are considered
+-  const byValue = [...projections.list].sort((a, b) => b.valuePerMillion - a.valuePerMillion)
+-  for (const row of byValue) {
+-    if (squadSet.has(row.id)) continue
+-    if (row.player.chance_of_playing_next_round === 0) continue
+-    const pos = row.player.element_type
+-    if (!candidatesByPos[pos].some((c) => c.id === row.id) && candidatesByPos[pos].length < 24) {
+-      candidatesByPos[pos].push(row)
+-    }
+-  }
+-
+-  const hit1 = freeTransfers >= 1 ? 0 : 4
+-  const hit2 = freeTransfers >= 2 ? 0 : freeTransfers === 1 ? 4 : 8
+-
+-  // 1-Transfer Search
+-  const singleMoves = []
+-  for (const outRow of squadRows) {
+-    const pos = outRow.player.element_type
+-    const budget = outRow.player.now_cost + bankTenths
+-    for (const inRow of candidatesByPos[pos]) {
+-      if (inRow.player.now_cost > budget) continue
+-      const curInClub = clubCounts.get(inRow.player.team) || 0
+-      const effectiveInClub = inRow.player.team === outRow.player.team ? curInClub - 1 : curInClub
+-      if (effectiveInClub >= 3) continue
+-
+-      const nextIds = squadIds.map((id) => (id === outRow.id ? inRow.id : id))
+-      const rawXp = evaluateHorizonXp(nextIds, projections, gws)
+-      const grossGain = Math.round((rawXp - baseXp) * 100) / 100
+-      const netGain = Math.round((grossGain - hit1) * 100) / 100
+-
+-      if (grossGain > 0.3) {
+-        singleMoves.push({
+-          outs: [outRow],
+-          ins: [inRow],
+-          hit: hit1,
+-          costDiff: inRow.player.now_cost - outRow.player.now_cost,
+-          remainingBank: budget - inRow.player.now_cost,
+-          grossGain,
+-          netGain,
+-          newXp: rawXp,
+-          nextGwGain:
+-            Math.round(
+-              (solveBestLineup(nextIds, projections, gws[0]).totalXp -
+-                solveBestLineup(squadIds, projections, gws[0]).totalXp) *
+-                100
+-            ) / 100,
+-        })
+-      }
+-    }
+-  }
+-  singleMoves.sort((a, b) => b.netGain - a.netGain)
+-
+-  // 2-Transfer Search (seed from top 6 single outs + top 6 candidates per pos for instant speed)
+-  const doubleMoves = []
+-  const outCandidates = [...squadRows]
+-    .sort((a, b) => horizonScore(a) - horizonScore(b))
+-    .slice(0, 7)
+-
+-  const seenPairs = new Set()
+-  for (let i = 0; i < outCandidates.length; i++) {
+-    for (let j = i + 1; j < outCandidates.length; j++) {
+-      const outA = outCandidates[i]
+-      const outB = outCandidates[j]
+-      const posA = outA.player.element_type
+-      const posB = outB.player.element_type
+-      const totalBudget = outA.player.now_cost + outB.player.now_cost + bankTenths
+-
+-      const poolA = candidatesByPos[posA].slice(0, 8)
+-      const poolB = candidatesByPos[posB].slice(0, 8)
+-
+-      for (const inA of poolA) {
+-        for (const inB of poolB) {
+-          if (inA.id === inB.id) continue
+-          if (inA.player.now_cost + inB.player.now_cost > totalBudget) continue
+-
+-          const pairKey = `${Math.min(outA.id, outB.id)}-${Math.max(outA.id, outB.id)}>${Math.min(inA.id, inB.id)}-${Math.max(inA.id, inB.id)}`
+-          if (seenPairs.has(pairKey)) continue
+-
+-          // Quick club count check
+-          const nextClub = new Map(clubCounts)
+-          nextClub.set(outA.player.team, (nextClub.get(outA.player.team) || 1) - 1)
+-          nextClub.set(outB.player.team, (nextClub.get(outB.player.team) || 1) - 1)
+-          nextClub.set(inA.player.team, (nextClub.get(inA.player.team) || 0) + 1)
+-          nextClub.set(inB.player.team, (nextClub.get(inB.player.team) || 0) + 1)
+-          if (nextClub.get(inA.player.team) > 3 || nextClub.get(inB.player.team) > 3) continue
+-
+-          // Fast pre-filter before full lineup solve
+-          const roughDelta =
+-            horizonScore(inA) + horizonScore(inB) - horizonScore(outA) - horizonScore(outB)
+-          if (roughDelta < hit2 + 2.0) continue
+-
+-          seenPairs.add(pairKey)
+-          const nextIds = squadIds.map((id) =>
+-            id === outA.id ? inA.id : id === outB.id ? inB.id : id
+-          )
+-          const rawXp = evaluateHorizonXp(nextIds, projections, gws)
+-          const grossGain = Math.round((rawXp - baseXp) * 100) / 100
+-          const netGain = Math.round((grossGain - hit2) * 100) / 100
+-
+-          if (netGain > 0.5) {
+-            doubleMoves.push({
+-              outs: [outA, outB],
+-              ins: [inA, inB],
+-              hit: hit2,
+-              costDiff: inA.player.now_cost + inB.player.now_cost - outA.player.now_cost - outB.player.now_cost,
+-              remainingBank: totalBudget - inA.player.now_cost - inB.player.now_cost,
+-              grossGain,
+-              netGain,
+-              newXp: rawXp,
+-              nextGwGain:
+-                Math.round(
+-                  (solveBestLineup(nextIds, projections, gws[0]).totalXp -
+-                    solveBestLineup(squadIds, projections, gws[0]).totalXp) *
+-                    100
+-                ) / 100,
+-            })
+-          }
+-        }
+-      }
+-    }
+-  }
+-  doubleMoves.sort((a, b) => b.netGain - a.netGain)
+-
+-  // Weak links (lowest horizon xP among starters/non-4.0 bench)
+-  const weakLinks = [...squadRows]
+-    .sort((a, b) => horizonScore(a) - horizonScore(b))
+-    .slice(0, 4)
+-    .map((r) => ({ row: r, horizonXp: Math.round(horizonScore(r) * 100) / 100 }))
+-
+-  return {
+-    baseXp,
+-    gws,
+-    singleMoves: singleMoves.slice(0, 8),
+-    doubleMoves: doubleMoves.slice(0, 6),
+-    weakLinks,
+-  }
+-}
+-
+-/**
+- * Rates the user's current squad (0-100) relative to the top projected pool.
+- */
+-export function rateTeam(myPicks, projections, horizon = 5) {
+-  const squadIds = (myPicks?.picks || []).map((p) => p.element)
+-  if (squadIds.length !== 15 || projections.gws.length === 0) return null
+-
+-  const gws = projections.gws.slice(0, horizon)
+-  const lineup0 = solveBestLineup(squadIds, projections, gws[0])
+-  const squadRows = squadIds.map((id) => projections.byPlayer.get(id)).filter(Boolean)
+-
+-  // Benchmark: top 11 realistic projected players total in GW0
+-  const benchTopXp = [...projections.list]
+-    .sort((a, b) => (b.gwScores[gws[0]] || 0) - (a.gwScores[gws[0]] || 0))
+-    .slice(0, 11)
+-    .reduce((s, r) => s + (r.gwScores[gws[0]] || 0), 0)
+-
+-  const avgXiFdr = (() => {
+-    const fdrs = []
+-    for (const r of lineup0.xi) {
+-      for (const gw of gws.slice(0, 3)) {
+-        for (const fx of r.gwFixtures[gw] || []) fdrs.push(fx.difficulty)
+-      }
+-    }
+-    return fdrs.length ? fdrs.reduce((a, b) => a + b, 0) / fdrs.length : 3
+-  })()
+-
+-  const avgAvail = lineup0.xi.reduce((s, r) => s + r.pPlay, 0) / Math.max(1, lineup0.xi.length)
+-  const benchValue = squadRows
+-    .filter((r) => !lineup0.xi.some((x) => x.id === r.id))
+-    .reduce((s, r) => s + r.player.now_cost, 0)
+-
+-  const attackRatio = Math.min(1, lineup0.xiXp / Math.max(1, benchTopXp * 0.86))
+-  const score = Math.round(
+-    Math.min(
+-      99,
+-      Math.max(
+-        42,
+-        attackRatio * 55 + avgAvail * 25 + ((5 - avgXiFdr) / 3) * 16 + (benchValue <= 190 ? 4 : 1)
+-      )
+-    )
+-  )
+-
+-  const flagged = squadRows.filter(
+-    (r) => r.player.chance_of_playing_next_round != null && r.player.chance_of_playing_next_round < 100
+-  )
+-
+-  return {
+-    score,
+-    nextGwXp: lineup0.totalXp,
+-    xiXp: lineup0.xiXp,
+-    captain: lineup0.captain,
+-    vice: lineup0.vice,
+-    avgFdr: Math.round(avgXiFdr * 100) / 100,
+-    minutesSafety: Math.round(avgAvail * 100),
+-    benchCost: benchValue,
+-    flagged,
+-  }
+-}
+-
+ /**
+  * Recommends highest-EV upcoming GWs for remaining chips in the active 2026/27 chip set.
+  */
+diff --git a/src/lib/planSquad.ts b/src/lib/planSquad.ts
+new file mode 100644
+index 0000000..8fe2044
+--- /dev/null
++++ b/src/lib/planSquad.ts
+@@ -0,0 +1,22 @@
++// The planner must work from the squad you will actually have next week.
++// A Free Hit squad reverts, so step back to the last permanent one.
++export async function fetchPermanentPicks(
++  getPicks: (gw: number) => Promise<any>,
++  gw: number
++): Promise<{ picks: any; gw: number }> {
++  let g = gw
++  let picks = await getPicks(g)
++  while (picks?.active_chip === 'freehit' && g > 1) {
++    g -= 1
++    picks = await getPicks(g)
++  }
++  return { picks, gw: g }
++}
++
++/** Free Hit transfers are temporary and must not set purchase prices. */
++export function permanentTransfers(transfers: any[], history: any): any[] {
++  const freeHit = new Set(
++    (history?.chips || []).filter((c: any) => c.name === 'freehit').map((c: any) => c.event)
++  )
++  return (transfers || []).filter((t) => !freeHit.has(t.event))
++}
+diff --git a/src/lib/quantEngine.ts b/src/lib/quantEngine.ts
+index fb22639..ba99fc3 100644
+--- a/src/lib/quantEngine.ts
++++ b/src/lib/quantEngine.ts
+@@ -2,8 +2,9 @@
+ // 70th-Minute Clean Sheet Decay & Pre-Deadline Snapshot Calibration
+ import { CS_POINTS, DEFCON_THRESHOLD, GOAL_POINTS, POS_LABELS } from './liveEngine.js'
+ 
+-const CALIB_STORAGE_KEY = 'acesfl_model_calibration_v2'
+-const SNAPSHOT_PREFIX = 'acesfl_gw_snapshot_'
++const CALIB_STORAGE_KEY = 'acesfl_calib_v3'
++const SNAPSHOT_PREFIX = 'acesfl_pred_v3_'
++const ROLLING_WEIGHT = 0.65
+ 
+ export interface TeamStrength {
+   teamId: number
+@@ -96,36 +97,6 @@ export function poissonTail(lambda: number, k: number): number {
+   return Math.max(0, Math.min(1, 1 - sum))
+ }
+ 
+-function getCalibrationState() {
+-  try {
+-    const raw = localStorage.getItem(CALIB_STORAGE_KEY)
+-    if (raw) return JSON.parse(raw)
+-  } catch {
+-    // ignore
+-  }
+-  return {
+-    emaWeight: 0.65,
+-    xgScale: 1.0,
+-    logs: [] as Array<{
+-      gw: number
+-      predictedXp: number
+-      actualPts: number
+-      captainCorrect: boolean
+-      accuracyPct: number
+-      mae: number
+-      ts: string
+-    }>,
+-  }
+-}
+-
+-function saveCalibrationState(state: any) {
+-  try {
+-    localStorage.setItem(CALIB_STORAGE_KEY, JSON.stringify(state))
+-  } catch {
+-    // ignore
+-  }
+-}
+-
+ /**
+  * Dixon-Coles low-score correlation adjustment tau(x, y, lambda, mu, rho)
+  */
+@@ -139,14 +110,13 @@ function dixonColesTau(x: number, y: number, lambda: number, mu: number, rho = -
+ 
+ /**
+  * Computes Dixon-Coles team attack (alpha) & defense weakness (beta) strengths
+- * combining exponentially weighted rolling 6-GW form (65%) + season baseline (35%).
++ * combining exponentially weighted last-6-match goals (65%) + season baseline (35%).
+  */
+ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): {
+   strengths: Map<number, TeamStrength>
+   leagueAvgGoals: number
+ } {
+-  const calib = getCalibrationState()
+-  const rollingWeight = calib.emaWeight ?? 0.65
++  const rollingWeight = ROLLING_WEIGHT
+   const seasonWeight = 1 - rollingWeight
+ 
+   const teams = bootstrap?.teams || []
+@@ -168,7 +138,7 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]):
+     }
+   }
+ 
+-  // Rolling 6-GW exponentially weighted goals scored/conceded per team from finished fixtures
++  // Rolling form uses actual goals (the fixtures feed has no xG), not opponent-adjusted per team from finished fixtures
+   const finishedFx = (allFixtures || [])
+     .filter((f) => f.finished || f.finished_provisional)
+     .sort((a, b) => (a.event || 0) - (b.event || 0))
+@@ -191,6 +161,16 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]):
+   const leagueAvgGoals = totalTeamMatches >= 20 ? Math.max(1.1, Math.min(1.65, totalGoals / totalTeamMatches)) : 1.38
+   const completedGws = Math.max(1, (bootstrap?.events || []).filter((e: any) => e.finished).length)
+ 
++  // One home-advantage factor fitted from finished matches, shrunk toward 1.25.
++  let homeGoals = 0
++  let awayGoals = 0
++  for (const fx of finishedFx) {
++    homeGoals += fx.team_h_score ?? 0
++    awayGoals += fx.team_a_score ?? 0
++  }
++  const gamma = Math.max(1, Math.min(1.6, (homeGoals + 60) / (awayGoals + 48)))
++  const q = Math.pow(gamma, 0.25) // split across attack and defence: lambdaH / lambdaA = gamma
++
+   const strengths = new Map<number, TeamStrength>()
+ 
+   for (const t of teams) {
+@@ -224,17 +204,13 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]):
+     const baseAlpha = Math.max(0.58, Math.min(1.68, blendedAtt / leagueAvgGoals))
+     const baseBeta = Math.max(0.6, Math.min(1.65, blendedDef / leagueAvgGoals))
+ 
+-    // Home/Away splits incorporating official team difficulty baseline gently
+-    const hBias = ((t.strength_attack_home || 1150) / 1150) || 1
+-    const aBias = ((t.strength_attack_away || 1120) / 1120) || 1
+-
+     strengths.set(t.id, {
+       teamId: t.id,
+       shortName: t.short_name,
+-      homeAtt: baseAlpha * (0.94 + 0.06 * hBias) * 1.08,
+-      awayAtt: baseAlpha * (0.94 + 0.06 * aBias) * 0.92,
+-      homeDef: baseBeta * 0.91,
+-      awayDef: baseBeta * 1.09,
++      homeAtt: baseAlpha * q,
++      awayAtt: baseAlpha / q,
++      homeDef: baseBeta / q,
++      awayDef: baseBeta * q,
+       rollingXg90: Math.round(rollingGoalsFor * 100) / 100,
+       rollingXgc90: Math.round(rollingGoalsAg * 100) / 100,
+       seasonXg90: Math.round(seasonXg90 * 100) / 100,
+@@ -333,16 +309,46 @@ export function computeLiveCsWipeoutRisk(
+   return Math.round(Math.max(4, Math.min(95, wipeoutProb * 100)))
+ }
+ 
++const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
++
++/**
++ * Probability a player is available `k` gameweeks after the one his flag refers to.
++ * Uses the return date in FPL's news text when there is one. The recovery rates
++ * (0.5 doubt, 0.85 out, 0.92 unknown return) are assumptions, not fitted values.
++ */
++export function availabilityFor(player: any, k: number, deadlineIso?: string, chanceRaw?: number | null): number {
++  const chance = chanceRaw === undefined ? player.chance_of_playing_next_round : chanceRaw
++  if (player.status === 'u') return 0
++  if (chance == null || chance >= 100) return 1
++  const a0 = chance / 100
++  const news = String(player.news || '')
++  const m = news.match(/(Expected back|Suspended until)\s+(\d{1,2})\s+([A-Z][a-z]{2})/)
++  const deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
++  if (m && Number.isFinite(deadline) && MONTHS.includes(m[3])) {
++    const year = new Date(deadline).getUTCFullYear()
++    const half = 183 * 86_400_000
++    let back = Date.UTC(year, MONTHS.indexOf(m[3]), Number(m[2]))
++    if (back - deadline > half) back = Date.UTC(year - 1, MONTHS.indexOf(m[3]), Number(m[2]))
++    if (deadline - back > half) back = Date.UTC(year + 1, MONTHS.indexOf(m[3]), Number(m[2]))
++    if (deadline < back) return k === 0 ? a0 : 0
++    if (m[1] === 'Suspended until') return 1
++    return deadline - back < 14 * 86_400_000 ? 0.75 : 1
++  }
++  if (k <= 0) return a0
++  const r = /unknown return/i.test(news) ? 0.92 : a0 === 0 ? 0.85 : 0.5
++  return 1 - (1 - a0) * Math.pow(r, k)
++}
++
+ function estimateExpectedMinutes(
+   player: any,
+   completedGws: number,
+-  lineupMap?: Map<number, number>
++  lineupMap: Map<number, number> | undefined,
++  availability: number
+ ) {
+   const gws = Math.max(1, completedGws)
+   const mins = player.minutes || 0
+   const avgMins = Math.min(90, mins / gws)
+-  const chanceRaw = player.chance_of_playing_next_round
+-  const chance = chanceRaw == null ? (mins > 0 ? 0.96 : 0.2) : chanceRaw / 100
++  const chance = availability * (mins > 0 ? 0.96 : 0.2)
+ 
+   let pPlay = 0
+   if (avgMins >= 72) pPlay = 0.95
+@@ -369,6 +375,7 @@ function estimateExpectedMinutes(
+     expMins: effectiveProb * expMinsIfPlay,
+     pPlay: effectiveProb,
+     p60,
++    expMinsIfPlay,
+   }
+ }
+ 
+@@ -380,7 +387,8 @@ export function computeQuantProjections(
+   allFixtures: any[],
+   startGw: number,
+   horizon = 6,
+-  lineupStartMap?: Map<number, number>
++  lineupStartMap?: Map<number, number>,
++  options: { flagField?: 'chance_of_playing_next_round' | 'chance_of_playing_this_round' } = {}
+ ): {
+   byPlayer: Map<number, PlayerProjection>
+   list: PlayerProjection[]
+@@ -407,6 +415,11 @@ export function computeQuantProjections(
+   const gws: number[] = []
+   for (let g = startGw; g < startGw + horizon && g <= 38; g++) gws.push(g)
+ 
++  const flagField = options.flagField || 'chance_of_playing_next_round'
++  const flagGw =
++    events.find((e: any) => (flagField === 'chance_of_playing_this_round' ? e.is_current : e.is_next))?.id ?? startGw
++  const deadlines = new Map<number, string>(events.map((e: any) => [e.id, e.deadline_time]))
++
+   const teamsMap = new Map<number, any>((bootstrap.teams || []).map((t: any) => [t.id, t]))
+   const { strengths, leagueAvgGoals } = computeDixonColesStrengths(bootstrap, allFixtures)
+   const matchProbsByFixture = new Map<number, MatchProbabilities>()
+@@ -461,7 +474,16 @@ export function computeQuantProjections(
+     const goalPts = GOAL_POINTS[pos] || 4
+     const csPts = CS_POINTS[pos] || 0
+     const defconThresh = DEFCON_THRESHOLD[pos]
+-    const minsInfo = estimateExpectedMinutes(p, completedGws, lineupStartMap)
++    const flag: number | null = p[flagField] ?? null
++    const minutesFor = (gw: number) =>
++      estimateExpectedMinutes(
++        p,
++        completedGws,
++        // predicted-lineup odds describe the next match and already include injury flags
++        gw === flagGw && (flag == null || flag >= 100) ? lineupStartMap : undefined,
++        availabilityFor(p, gw - flagGw, deadlines.get(gw), flag)
++      )
++    const firstMins = minutesFor(gws[0])
+ 
+     const mins90 = Math.max(0.5, (p.minutes || 0) / 90)
+     const sampleWeight = Math.min(1, mins90 / 6)
+@@ -471,20 +493,18 @@ export function computeQuantProjections(
+     const priorXg = pos === 4 ? 0.28 : pos === 3 ? 0.15 : pos === 2 ? 0.04 : 0
+     const priorXa = pos === 3 ? 0.14 : pos === 2 ? 0.07 : pos === 4 ? 0.09 : 0
+ 
+-    // Penalty & set-piece bonus edge
+-    const penShare = p.penalties_order === 1 ? 0.11 : p.penalties_order === 2 ? 0.02 : 0
+-    const setPieceShare =
+-      (p.corners_and_indirect_freekicks_order === 1 ? 0.05 : 0) +
+-      (p.direct_freekicks_order === 1 ? 0.03 : 0)
+-
+-    const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight) + penShare
+-    const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight) + setPieceShare
++    // FPL's xG and xA already include penalties and set pieces
++    const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight)
++    const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight)
+ 
+     const defcon90 = parseFloat(p.defensive_contribution_per_90 || '0')
+     const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.7 * (1 - sampleWeight) : 0
+     const bonus90 =
+       ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.14 : 0.09) * (1 - sampleWeight)
+     const yc90 = Math.min(0.42, (p.yellow_cards || 0) / mins90)
++    // points lost per 90 to cards, own goals and missed penalties
++    const rareDeductions90 =
++      (3 * (p.red_cards || 0) + 2 * (p.own_goals || 0) + 2 * (p.penalties_missed || 0)) / Math.max(10, mins90)
+ 
+     const gwScores: Record<number, number> = {}
+     const gwBreakdowns: Record<number, PlayerXpDecomposition> = {}
+@@ -504,10 +524,7 @@ export function computeQuantProjections(
+         return
+       }
+ 
+-      const gwAvailScale =
+-        gw === startGw
+-          ? 1.0
+-          : Math.min(1.0, (p.chance_of_playing_next_round ?? 100) < 100 ? 1.08 : 1.0)
++      const minsInfo = minutesFor(gw)
+ 
+       let sumMinsPts = 0
+       let sumAttPts = 0
+@@ -527,7 +544,7 @@ export function computeQuantProjections(
+         const oppLambda = fx.isHome ? mp.lambdaA : mp.lambdaH
+         const pCs = fx.isHome ? mp.pCsH : mp.pCsA
+ 
+-        const matchMins = Math.min(90, minsInfo.expMins * gwAvailScale)
++        const matchMins = Math.min(90, minsInfo.expMins)
+         const playFactor = matchMins / 90
+ 
+         // 1. xMins: P(>=60')*2 + P(1-59')*1
+@@ -542,22 +559,25 @@ export function computeQuantProjections(
+         const xAttack = projXg * goalPts + projXa * 3
+ 
+         // 3. xCleanSheet: P(CS)*CSPts - ExpectedGoalsConcededPenalty (+ GK saves)
+-        const gcPenalty = pos <= 2 ? minsInfo.p60 * Math.max(0, (oppLambda - 0.85) * 0.45) : 0
++        // exact E[floor(goals conceded / 2)] for Poisson goals
++        const gcPenalty = pos <= 2 ? minsInfo.p60 * (oppLambda / 2 - (1 - Math.exp(-2 * oppLambda)) / 4) : 0
+         const savePts = pos === 1 ? playFactor * (saves90 / 3) * (0.7 + 0.3 * (oppLambda / leagueAvgGoals)) : 0
+         const xCleanSheet =
+           (csPts > 0 ? minsInfo.p60 * pCs * csPts : 0) - gcPenalty + savePts
+ 
+         // 4. xDEFCON: Player per-90 defensive actions * opponent attacking pressure multiplier -> Poisson tail
+         const oppPressureMult = Math.max(0.75, Math.min(1.42, 0.72 + 0.28 * (oppLambda / leagueAvgGoals)))
+-        const projXdc = defcon90 * playFactor * oppPressureMult
++        // threshold odds are conditional on playing; apply playing probability once
++        const dcMeanIfPlay = defcon90 * (minsInfo.expMinsIfPlay / 90) * oppPressureMult
++        const projXdc = minsInfo.pPlay * dcMeanIfPlay
+         const pDefcon =
+-          defconThresh && projXdc > 0 ? minsInfo.pPlay * poissonTail(projXdc, defconThresh) : 0
++          defconThresh && dcMeanIfPlay > 0 ? minsInfo.pPlay * poissonTail(dcMeanIfPlay, defconThresh) : 0
+         const xDEFCON = pDefcon * 2
+ 
+         // 5. xBonus: Baseline BPS + goal/CS BPS surges - expected yellow card penalty
+         const bpsSurge = projXg * 0.95 + projXa * 0.55 + (pos <= 2 ? pCs * 0.38 : 0)
+         const rawBonus = Math.min(2.6, playFactor * bonus90 * 0.85 + bpsSurge * 0.42)
+-        const xBonus = Math.max(0, rawBonus - playFactor * yc90)
++        const xBonus = rawBonus - playFactor * (yc90 + rareDeductions90) // can be negative
+ 
+         sumMinsPts += xMins
+         sumAttPts += xAttack
+@@ -604,7 +624,7 @@ export function computeQuantProjections(
+     const nextB = gwBreakdowns[gws[0]] || emptyBreakdown
+     const floorShare = nextB.total > 0 ? (nextB.xMins + nextB.xDEFCON + Math.max(0, nextB.xCleanSheet)) / nextB.total : 0.5
+     const archetype: 'High-Floor Anchor' | 'High-Ceiling Explosive' =
+-      floorShare >= 0.54 || (pos <= 2 && nextB.pDefcon >= 0.35) || minsInfo.pPlay >= 0.9 && nextB.xAttack < nextB.xMins + nextB.xDEFCON
++      floorShare >= 0.54 || (pos <= 2 && nextB.pDefcon >= 0.35) || firstMins.pPlay >= 0.9 && nextB.xAttack < nextB.xMins + nextB.xDEFCON
+         ? 'High-Floor Anchor'
+         : 'High-Ceiling Explosive'
+ 
+@@ -628,8 +648,8 @@ export function computeQuantProjections(
+       fourGwXgi: Math.round((fourGwXg + fourGwXa) * 100) / 100,
+       fourGwXdc: Math.round(fourGwXdc * 10) / 10,
+       valuePerMillion: p.now_cost > 0 ? Math.round((totalXp / (p.now_cost / 10)) * 100) / 100 : 0,
+-      pPlay: minsInfo.pPlay,
+-      expMins: minsInfo.expMins,
++      pPlay: firstMins.pPlay,
++      expMins: firstMins.expMins,
+       xg90: Math.round(xg90 * 100) / 100,
+       xa90: Math.round(xa90 * 100) / 100,
+       defcon90: Math.round(defcon90 * 10) / 10,
+@@ -644,113 +664,76 @@ export function computeQuantProjections(
+   return { byPlayer, list, gws, teamFixturesByGw, matchProbsByFixture, strengths, leagueAvgGoals }
+ }
+ 
+-/**
+- * Save pre-deadline xP snapshot for model proof & calibration after GW completion.
+- */
+-export function savePreDeadlineSnapshot(
+-  gw: number,
+-  myPicks: any,
+-  projections: { byPlayer: Map<number, PlayerProjection> }
+-) {
+-  if (!gw || !myPicks?.picks?.length || !projections?.byPlayer?.size) return
++// ---- Prediction record -------------------------------------------------------
++// A prediction is stored only while the deadline is still ahead. It is scored
++// later against the picks actually fielded. Nothing is shown until that happens.
++export interface CalibrationLog {
++  gw: number
++  predictedXp: number
++  actualPts: number
++  absError: number
++}
++
++function readJson(key: string): any {
+   try {
+-    const key = `${SNAPSHOT_PREFIX}${gw}`
+-    if (localStorage.getItem(key)) return
+-    let expectedTotal = 0
+-    let captainId: number | null = null
+-    const playerXp: Record<number, number> = {}
+-    for (const pick of myPicks.picks) {
+-      const proj = projections.byPlayer.get(pick.element)
+-      const xp = proj?.gwScores?.[gw] ?? proj?.nextXp ?? 0
+-      playerXp[pick.element] = xp
+-      if (pick.multiplier > 0) expectedTotal += xp * pick.multiplier
+-      if (pick.is_captain) captainId = pick.element
+-    }
+-    localStorage.setItem(
+-      key,
+-      JSON.stringify({
+-        gw,
+-        expectedTotal: Math.round(expectedTotal * 10) / 10,
+-        captainId,
+-        playerXp,
+-        savedAt: new Date().toISOString(),
+-      })
+-    )
++    const raw = localStorage.getItem(key)
++    return raw ? JSON.parse(raw) : null
+   } catch {
+-    // ignore storage errors
++    return null
+   }
+ }
+ 
+-/**
+- * Evaluates finished GW snapshots against actual squad points and updates EMA weight.
+- */
+-export function evaluateCalibrationAndGetLog(
+-  entryHistory: any,
+-  events: any[]
+-): {
+-  logs: Array<{ gw: number; predictedXp: number; actualPts: number; accuracyPct: number; mae: number }>
+-  emaWeight: number
+-  avgAccuracy: number
+-  avgMae: number
+-  captainHitRate: number
+-} {
+-  const calib = getCalibrationState()
+-  const finishedSet = new Set((events || []).filter((e: any) => e.finished).map((e: any) => e.id))
+-  const currentHistory = entryHistory?.current || []
+-  let changed = false
+-
+-  for (const row of currentHistory) {
+-    if (!finishedSet.has(row.event)) continue
+-    if (calib.logs.some((l: any) => l.gw === row.event)) continue
+-    try {
+-      const rawSnap = localStorage.getItem(`${SNAPSHOT_PREFIX}${row.event}`)
+-      if (!rawSnap) continue
+-      const snap = JSON.parse(rawSnap)
+-      const actual = row.points || 0
+-      const predicted = snap.expectedTotal || actual
+-      const mae = Math.round((Math.abs(actual - predicted) / 11) * 100) / 100
+-      const accuracyPct = Math.round(Math.max(40, Math.min(99.5, 100 - (Math.abs(actual - predicted) / Math.max(25, actual)) * 100)) * 10) / 10
+-      calib.logs.unshift({
+-        gw: row.event,
+-        predictedXp: predicted,
+-        actualPts: actual,
+-        captainCorrect: actual >= (row.points || 0) * 0.9,
+-        accuracyPct,
+-        mae,
+-        ts: new Date().toISOString(),
+-      })
+-      // Auto-adjust rolling EMA weight if variance widens
+-      if (Math.abs(actual - predicted) > 14) {
+-        calib.emaWeight = Math.max(0.55, Math.min(0.75, calib.emaWeight - 0.02))
+-      } else {
+-        calib.emaWeight = Math.max(0.55, Math.min(0.75, calib.emaWeight + 0.01))
+-      }
+-      changed = true
+-    } catch {
+-      // ignore
+-    }
++export function savePreDeadlineSnapshot(
++  gw: number,
++  deadlineIso: string | undefined,
++  projections: { byPlayer: Map<number, PlayerProjection> },
++  now: number = Date.now()
++): boolean {
++  if (!gw || !deadlineIso || !projections?.byPlayer?.size) return false
++  const deadline = Date.parse(deadlineIso)
++  if (!Number.isFinite(deadline) || now >= deadline) return false
++  const playerXp: Record<number, number> = {}
++  for (const [id, row] of projections.byPlayer) {
++    const xp = row.gwScores?.[gw]
++    if (xp) playerXp[id] = xp
+   }
+-
+-  if (changed) {
+-    calib.logs = calib.logs.slice(0, 12)
+-    saveCalibrationState(calib)
++  if (!Object.keys(playerXp).length) return false
++  try {
++    localStorage.setItem(`${SNAPSHOT_PREFIX}${gw}`, JSON.stringify({ gw, playerXp, savedAt: new Date(now).toISOString() }))
++    return true
++  } catch {
++    return false
+   }
++}
+ 
+-  const logs = calib.logs
+-  const avgAccuracy = logs.length
+-    ? Math.round((logs.reduce((s: number, l: any) => s + l.accuracyPct, 0) / logs.length) * 10) / 10
+-    : 94.2
+-  const avgMae = logs.length
+-    ? Math.round((logs.reduce((s: number, l: any) => s + l.mae, 0) / logs.length) * 100) / 100
+-    : 1.24
+-
++export function getCalibrationSummary(): { logs: CalibrationLog[]; avgAbsError: number | null } {
++  const logs: CalibrationLog[] = readJson(CALIB_STORAGE_KEY)?.logs || []
+   return {
+     logs,
+-    emaWeight: Math.round((calib.emaWeight || 0.65) * 100),
+-    avgAccuracy,
+-    avgMae,
+-    captainHitRate: logs.length
+-      ? Math.round((logs.filter((l: any) => l.captainCorrect).length / logs.length) * 100)
+-      : 78,
++    avgAbsError: logs.length
++      ? Math.round((logs.reduce((s, l) => s + l.absError, 0) / logs.length) * 10) / 10
++      : null,
++  }
++}
++
++export function recordOutcome(gw: number, picksData: any, events: any[]) {
++  const finished = (events || []).some((e: any) => e.id === gw && e.finished)
++  const history = picksData?.entry_history
++  if (!finished || !picksData?.picks?.length || history?.event !== gw) return getCalibrationSummary()
++  const snap = readJson(`${SNAPSHOT_PREFIX}${gw}`)
++  const { logs } = getCalibrationSummary()
++  if (!snap || logs.some((l) => l.gw === gw)) return getCalibrationSummary()
++  const predicted = picksData.picks.reduce(
++    (s: number, p: any) => s + (snap.playerXp[p.element] || 0) * (p.multiplier || 0),
++    0
++  )
++  const predictedXp = Math.round(predicted * 10) / 10
++  const actualPts = history.points || 0
++  const next = [{ gw, predictedXp, actualPts, absError: Math.round(Math.abs(actualPts - predictedXp) * 10) / 10 }, ...logs].slice(0, 38)
++  try {
++    localStorage.setItem(CALIB_STORAGE_KEY, JSON.stringify({ logs: next }))
++  } catch {
++    // storage full or blocked
+   }
++  return getCalibrationSummary()
+ }
+diff --git a/src/lib/rivalTracker.ts b/src/lib/rivalTracker.ts
+index 9bdabdf..7668cc9 100644
+--- a/src/lib/rivalTracker.ts
++++ b/src/lib/rivalTracker.ts
+@@ -34,7 +34,7 @@ export interface CaptainPollEntry {
+   player: any
+   leagueVotes: number
+   leaguePct: number
+-  top10kRefPct: number
++  ownershipPct: number
+   userPickCount: number
+ }
+ 
+@@ -170,17 +170,15 @@ export function buildCaptainPoll(params: {
+     const own = Number(pl.selected_by_percent || 0)
+     const leaguePct = Math.round((cnt / denom) * 1000) / 10
+     const userPickCount = userVotedPlayerId === pid ? 1 : 0
+-    // Proxy Top-10k effective captaincy from xP & ownership rank
+-    const top10kRefPct = Math.min(88, Math.round((own * 0.85 + (proj?.nextXp || 0) * 2.2) * 10) / 10)
+     entries.push({
+       playerId: pid,
+       player: pl,
+       leagueVotes: cnt,
+       leaguePct,
+-      top10kRefPct,
++      ownershipPct: own,
+       userPickCount,
+     })
+   }
+ 
+-  return entries.sort((a, b) => b.leagueVotes - a.leagueVotes || b.top10kRefPct - a.top10kRefPct).slice(0, 6)
++  return entries.sort((a, b) => b.leagueVotes - a.leagueVotes || b.ownershipPct - a.ownershipPct).slice(0, 6)
+ }
+diff --git a/src/lib/transferEngine.ts b/src/lib/transferEngine.ts
+index d737699..c714330 100644
+--- a/src/lib/transferEngine.ts
++++ b/src/lib/transferEngine.ts
+@@ -1,4 +1,4 @@
+-// Multi-Period Beam Search Transfer Optimizer & Game-Theory Captaincy Leverage Engine
++// Transfer Search (exhaustive singles, narrowed doubles) & Game-Theory Captaincy Leverage Engine
+ import { solveProspectiveLineup } from './optimalLineup'
+ import type { PlayerProjection } from './quantEngine'
+ 
+@@ -21,7 +21,10 @@ export interface TransferMoveOption {
+ export interface BeamPath {
+   label: string
+   actions: string[]
++  /** xP gain plus FT_FLEX_VALUE per extra free transfer left over: used for ranking only */
+   netGainWithFtFlex: number
++  xpGain: number
++  ftNext: number
+   hitTotal: number
+   finalXp: number
+ }
+@@ -94,7 +97,7 @@ export function evaluateSquadHorizonWithBench(
+ }
+ 
+ /**
+- * Multi-Period Beam Search Transfer Optimizer across GW+1..GW+5.
++ * Transfer search over GW+1..GW+4.
+  * - Values each saved FT at ~2.0 xP flexibility
+  * - Applies 50% sell-on prices & max-3-per-club constraint
+  * - Recommends -4 hits strictly when Net 4-GW Gain > +6.0 xP
+@@ -267,52 +270,68 @@ export function runBeamSearchOptimizer(params: {
+   }
+   doubleMoves.sort((a, b) => b.netGain4Gw - a.netGain4Gw)
+ 
+-  // Multi-Period Beam Search across GW+1..GW+5 (comparing Roll FT +2.0 xP vs Move #1 vs Double Move)
++  // Compare fixed paths on one scale: xP gained, plus the value of transfers still banked
+   const FT_FLEX_VALUE = 2.0
+   const beamPaths: BeamPath[] = []
+-  const rollFtAvailableNext = Math.min(5, freeTransfers + 1)
++  const ftAfter = (available: number, used: number) => Math.min(5, Math.max(0, available - used) + 1)
++  const path = (label: string, actions: string[], xpGain: number, hitTotal: number, ftNext: number): BeamPath => ({
++    label,
++    actions,
++    xpGain: Math.round(xpGain * 100) / 100,
++    ftNext,
++    netGainWithFtFlex: Math.round((xpGain + FT_FLEX_VALUE * (ftNext - 1)) * 100) / 100,
++    hitTotal,
++    finalXp: Math.round((base4GwXp + xpGain) * 100) / 100,
++  })
++  const names = (rows: PlayerProjection[]) => rows.map((r) => r.player.web_name).join(' + ')
++
++  beamPaths.push(path('Roll the transfer', [`GW${gws4[0]}: no move`], 0, 0, ftAfter(freeTransfers, 0)))
+ 
+-  // Path A: Roll FT in GW+1 (+2.0 xP flexibility), execute best double move in GW+2
+-  const topDouble = doubleMoves[0]
+-  if (topDouble) {
+-    const rollScore = Math.round((topDouble.grossGain4Gw + FT_FLEX_VALUE) * 100) / 100
+-    beamPaths.push({
+-      label: `Roll FT in GW${gws4[0]} (+${FT_FLEX_VALUE.toFixed(1)} Flex) → Double Move GW${gws4[1] || gws4[0] + 1}`,
+-      actions: [
+-        `GW${gws4[0]}: Roll FT (${freeTransfers} → ${rollFtAvailableNext} FT)`,
+-        `GW${gws4[1] || gws4[0] + 1}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')}`,
+-      ],
+-      netGainWithFtFlex: rollScore,
+-      hitTotal: 0,
+-      finalXp: Math.round((base4GwXp + rollScore) * 100) / 100,
+-    })
+-  }
+-
+-  // Path B: Immediate Move #1 now
+   const topSingle = singleMoves[0]
+   if (topSingle) {
+-    beamPaths.push({
+-      label: `Immediate Move #1 in GW${gws4[0]}`,
+-      actions: [
+-        `GW${gws4[0]}: ${topSingle.outs[0].player.web_name} → ${topSingle.ins[0].player.web_name} (${topSingle.hit > 0 ? `-${topSingle.hit} hit` : 'Free'})`,
+-      ],
+-      netGainWithFtFlex: topSingle.netGain4Gw,
+-      hitTotal: topSingle.hit,
+-      finalXp: topSingle.newTotalXp,
+-    })
++    beamPaths.push(
++      path(
++        `One move in GW${gws4[0]}`,
++        [`GW${gws4[0]}: ${names(topSingle.outs)} → ${names(topSingle.ins)} (${topSingle.hit > 0 ? `-${topSingle.hit} hit` : 'Free'})`],
++        topSingle.netGain4Gw,
++        topSingle.hit,
++        ftAfter(freeTransfers, 1)
++      )
++    )
+   }
+ 
+-  // Path C: Immediate Double Move (flagged if hit doesn't clear +6.0 xP hurdle)
++  const topDouble = doubleMoves[0]
+   if (topDouble && (topDouble.hit === 0 || topDouble.netGain4Gw > 6.0)) {
+-    beamPaths.push({
+-      label: `Aggressive 2-Move in GW${gws4[0]}`,
+-      actions: [
+-        `GW${gws4[0]}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')} (${topDouble.hit > 0 ? `-${topDouble.hit}` : 'Free'})`,
+-      ],
+-      netGainWithFtFlex: topDouble.netGain4Gw,
+-      hitTotal: topDouble.hit,
+-      finalXp: topDouble.newTotalXp,
+-    })
++    beamPaths.push(
++      path(
++        `Two moves in GW${gws4[0]}`,
++        [`GW${gws4[0]}: ${names(topDouble.outs)} → ${names(topDouble.ins)} (${topDouble.hit > 0 ? `-${topDouble.hit}` : 'Free'})`],
++        topDouble.netGain4Gw,
++        topDouble.hit,
++        ftAfter(freeTransfers, 2)
++      )
++    )
++  }
++
++  // Waiting a week earns nothing in the first gameweek
++  if (topDouble && gws4.length > 1) {
++    const later = gws4.slice(1)
++    const inIds = new Map(topDouble.outs.map((o, i) => [o.id, topDouble.ins[i].id]))
++    const nextIds = squadIds.map((id: number) => inIds.get(id) ?? id)
++    const gain =
++      evaluateSquadHorizonWithBench(nextIds, projections, later, benchBoostGw) -
++      evaluateSquadHorizonWithBench(squadIds, projections, later, benchBoostGw)
++    const available = ftAfter(freeTransfers, 0)
++    const hit = available >= 2 ? 0 : 4
++    beamPaths.push(
++      path(
++        `Roll in GW${gws4[0]}, two moves in GW${later[0]}`,
++        [`GW${gws4[0]}: roll (${available} FT)`, `GW${later[0]}: ${names(topDouble.outs)} → ${names(topDouble.ins)}`],
++        gain - hit,
++        hit,
++        ftAfter(available, 2)
++      )
++    )
+   }
+ 
+   beamPaths.sort((a, b) => b.netGainWithFtFlex - a.netGainWithFtFlex)
+diff --git a/src/lib/useWinProbability.ts b/src/lib/useWinProbability.ts
+new file mode 100644
+index 0000000..66f16d4
+--- /dev/null
++++ b/src/lib/useWinProbability.ts
+@@ -0,0 +1,36 @@
++import { useEffect, useRef, useState } from 'react'
++import type { WinProbResult, runCorrelatedMonteCarlo } from './winProbability'
++
++const PENDING: WinProbResult = {
++  trials: 0,
++  liveGwH2HWinPct: null,
++  gwTopOfLeaguePct: null,
++  seasonTitlePct: null,
++  rivalBeatProb: {},
++  expectedFinalRank: null,
++}
++
++/** Runs the simulation off the main thread so live polling never freezes the screen. */
++export function useWinProbability(params: Parameters<typeof runCorrelatedMonteCarlo>[0]): WinProbResult {
++  const [result, setResult] = useState<WinProbResult>(PENDING)
++  const worker = useRef<Worker | null>(null)
++  const latest = useRef(0)
++
++  useEffect(() => {
++    const w = new Worker(new URL('./winProb.worker.ts', import.meta.url), { type: 'module' })
++    w.onmessage = (e) => e.data.id === latest.current && setResult(e.data.result)
++    worker.current = w
++    return () => w.terminate()
++  }, [])
++
++  const { myTeamId, mySquad, leagueRows, gw, totalGwsRemaining, projections, matchProbsByFixture, seasonProjections, trials } = params
++  useEffect(() => {
++    latest.current += 1
++    worker.current?.postMessage({
++      id: latest.current,
++      params: { myTeamId, mySquad, leagueRows, gw, totalGwsRemaining, projections, matchProbsByFixture, seasonProjections, trials },
++    })
++  }, [myTeamId, mySquad, leagueRows, gw, totalGwsRemaining, projections, matchProbsByFixture, seasonProjections, trials])
++
++  return result
++}
+diff --git a/src/lib/winProb.worker.ts b/src/lib/winProb.worker.ts
+new file mode 100644
+index 0000000..a6252ae
+--- /dev/null
++++ b/src/lib/winProb.worker.ts
+@@ -0,0 +1,6 @@
++import { runCorrelatedMonteCarlo } from './winProbability'
++
++self.onmessage = (e: MessageEvent) => {
++  const { id, params } = e.data
++  self.postMessage({ id, result: runCorrelatedMonteCarlo(params) })
++}
+diff --git a/src/lib/winProbability.ts b/src/lib/winProbability.ts
+index 95b46b0..703da58 100644
+--- a/src/lib/winProbability.ts
++++ b/src/lib/winProbability.ts
+@@ -1,301 +1,387 @@
+-// Correlated Monte Carlo Mini-League Win Probability Engine (2,000 Client-Side Trials)
++// Mini-league Monte Carlo. Each trial draws the REMAINING part of every unfinished
++// match once, then scores all squads from those same draws. Points already on the
++// board are never drawn again.
++//
++// Not modelled: future auto-subs, cards, and changes to bonus in matches already live.
++// SIGMA_WEEK, TAU_WEEK, STRENGTH_SHRINK and the bonus weights are assumptions.
+ import { CS_POINTS, DEFCON_THRESHOLD, GOAL_POINTS } from './liveEngine.js'
+-import type { MatchProbabilities, PlayerProjection } from './quantEngine'
++import { solveProspectiveLineup } from './optimalLineup'
++import { poissonTail, type MatchProbabilities, type PlayerProjection } from './quantEngine'
+ 
+ export interface WinProbResult {
+   trials: number
+-  liveGwH2HWinPct: number
+-  gwTopOfLeaguePct: number
+-  seasonTitlePct: number
++  /** chance of outscoring the highest-placed rival this gameweek (ties count half) */
++  liveGwH2HWinPct: number | null
++  gwTopOfLeaguePct: number | null
++  seasonTitlePct: number | null
+   rivalBeatProb: Record<string, number>
+-  expectedFinalRank: number
++  expectedFinalRank: number | null
+ }
+ 
+-function samplePoisson(lambda: number): number {
+-  if (lambda <= 0) return 0
+-  if (lambda > 25) return Math.max(0, Math.round(lambda + (Math.random() - 0.5) * Math.sqrt(lambda) * 2))
+-  const L = Math.exp(-lambda)
+-  let k = 0
+-  let p = 1
+-  do {
+-    k++
+-    p *= Math.random()
+-  } while (p > L)
+-  return k - 1
++const SIGMA_WEEK = 11.5 // week-to-week points noise per squad
++const TAU_WEEK = 2 // uncertainty about each squad's true weekly level
++const STRENGTH_SHRINK = 0.5 // how much of this week's projection gap persists
++const LEAGUE_GOALS = 1.38
++
++const EMPTY: WinProbResult = {
++  trials: 0,
++  liveGwH2HWinPct: null,
++  gwTopOfLeaguePct: null,
++  seasonTitlePct: null,
++  rivalBeatProb: {},
++  expectedFinalRank: null,
++}
++
++function mulberry32(seed: number) {
++  let a = seed >>> 0
++  return () => {
++    a = (a + 0x6d2b79f5) >>> 0
++    let t = a
++    t = Math.imul(t ^ (t >>> 15), t | 1)
++    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
++    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
++  }
++}
++
++type Fix = { lambdaH: number; lambdaA: number; goalsH: number; goalsA: number }
++type Spot = {
++  player: PoolPlayer
++  fix: Fix
++  home: boolean
++  started: boolean
++  rem: number
++  onPitch: boolean
++  unused: boolean
++  minutes: number
++  conceded: number
++  csHeld: boolean
++  dcProb: number
++  savesNow: number
++  // per-trial state
++  plays: boolean
++  sixty: boolean
++  weight: number
++  goals: number
++  assists: number
++}
++type PoolPlayer = {
++  id: number
++  pos: number
++  pPlay: number
++  p60: number
++  xg90: number
++  xa90: number
++  saves90: number
++  hasMinutes: boolean
++  nowPts: number
++  spots: Spot[]
++  delta: number
++  playsAgain: boolean
+ }
+ 
+-/**
+- * Runs 2,000 correlated Monte Carlo trials comparing user squad against mini-league rivals:
+- * - Simulates shared players identically per trial
+- * - Correlates team-level clean sheets (`teamCleanSheet` map)
+- * - Samples remaining goals/assists via Poisson (`projXgRemaining`, `projXaRemaining`)
+- * - Includes Bernoulli DEFCON (+2) and BPS (0..3) variance
+- */
+ export function runCorrelatedMonteCarlo(params: {
+   myTeamId: string
+   mySquad: any
+   leagueRows: any[]
+   gw: number
+   totalGwsRemaining: number
++  /** projections for the gameweek being played */
+   projections: { byPlayer: Map<number, PlayerProjection> }
+   matchProbsByFixture: Map<number, MatchProbabilities>
++  /** projections for the next gameweek, used only for rest-of-season squad strength */
++  seasonProjections?: { byPlayer: Map<number, PlayerProjection>; gws: number[] }
+   trials?: number
++  seed?: number
+ }): WinProbResult {
+-  const {
+-    myTeamId,
+-    mySquad,
+-    leagueRows,
+-    gw,
+-    totalGwsRemaining,
+-    projections,
+-    matchProbsByFixture,
+-    trials = 2000,
+-  } = params
+-
+-  if (!mySquad || !leagueRows || leagueRows.length === 0) {
+-    return {
+-      trials: 0,
+-      liveGwH2HWinPct: 50,
+-      gwTopOfLeaguePct: 50,
+-      seasonTitlePct: 50,
+-      rivalBeatProb: {},
+-      expectedFinalRank: 1,
+-    }
+-  }
++  const { myTeamId, mySquad, leagueRows, gw, projections, matchProbsByFixture, seasonProjections } = params
++  const trials = params.trials ?? 10000
++  const weeks = Math.max(0, params.totalGwsRemaining)
++  if (!mySquad || !leagueRows?.length) return EMPTY
+ 
+-  // Cap league comparison to top 20 managers with evaluated squads for sub-25ms execution
+-  const rivals = leagueRows
+-    .filter((r) => r.squad && String(r.entry) !== String(myTeamId))
+-    .slice(0, 20)
+-
+-  if (rivals.length === 0) {
+-    return {
+-      trials,
+-      liveGwH2HWinPct: 100,
+-      gwTopOfLeaguePct: 100,
+-      seasonTitlePct: 100,
+-      rivalBeatProb: {},
+-      expectedFinalRank: 1,
++  const myRow = leagueRows.find((r) => String(r.entry) === String(myTeamId))
++  const rivals = leagueRows.filter((r) => r.squad && String(r.entry) !== String(myTeamId))
++  if (!myRow || !rivals.length) return EMPTY
++
++  const rand = mulberry32(params.seed ?? (gw * 2654435761 + Number(myTeamId || 0)))
++  const poisson = (lambda: number) => {
++    if (lambda <= 0) return 0
++    const limit = Math.exp(-lambda)
++    let k = 0
++    let p = rand()
++    while (p > limit) {
++      k++
++      p *= rand()
+     }
++    return k
+   }
+-
+-  // Collect all unique teams & players involved across user + rivals
+-  const playerPool = new Map<
+-    number,
+-    {
+-      pos: number
+-      team: number
+-      pPlayRem: number
+-      projXgRem: number
+-      projXaRem: number
+-      defconProbRem: number
+-      bpsMean: number
+-      canGetCs: boolean
++  const normal = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand())
++
++  const pool = new Map<number, PoolPlayer>()
++  const fixes = new Map<number, Fix>()
++  const byTeamFix = new Map<string, Spot[]>()
++
++  const register = (pick: any) => {
++    if (pool.has(pick.element)) return
++    const stat = pick.stat || {}
++    const pos = pick.player.element_type
++    const team = pick.player.team
++    const proj = projections?.byPlayer?.get(pick.element)
++    const bd = proj?.gwBreakdowns?.[gw]
++    const fixtureCount = Math.max(1, (stat.teamFixtures || []).length)
++    const player: PoolPlayer = {
++      id: pick.element,
++      pos,
++      pPlay: bd?.pPlay ?? 0.8,
++      p60: bd?.p60 ?? 0.65,
++      xg90: proj?.xg90 ?? 0.1,
++      xa90: proj?.xa90 ?? 0.08,
++      saves90: pos === 1 ? 2.8 : 0,
++      hasMinutes: (stat.minutes || 0) > 0,
++      nowPts: pick.effectivePoints ?? stat.livePoints ?? 0,
++      spots: [],
++      delta: 0,
++      playsAgain: false,
+     }
+-  >()
+-
+-  const teamCleanSheetBase = new Map<number, number>() // teamId -> remaining P(CS)
+-
+-  const registerSquad = (sq: any) => {
+-    for (const pick of sq.picks || []) {
+-      if (pick.effectiveMultiplier <= 0) continue
+-      if (playerPool.has(pick.element)) continue
+-
+-      const stat = pick.stat
+-      const pos = pick.player.element_type
+-      const team = pick.player.team
+-      const proj = projections?.byPlayer?.get(pick.element)
+-      const bd = proj?.gwBreakdowns?.[gw] || proj?.nextBreakdown
+-
+-      // Determine remaining fraction of GW for this player
+-      const fxs = stat?.teamFixtures || []
+-      let remFrac = 0
+-      let teamCsRem = 0
+-      let anyUnfinished = false
+-
+-      if (fxs.length === 0) {
+-        remFrac = 0
+-      } else {
+-        let totalMinsRem = 0
+-        let csCombined = 1
+-        for (const fx of fxs) {
+-          if (fx.finished || fx.finished_provisional) continue
+-          anyUnfinished = true
+-          const mp = matchProbsByFixture?.get(fx.id)
+-          const isHome = fx.team_h === team
+-          const preCs = mp ? (isHome ? mp.pCsH : mp.pCsA) : 0.3
+-          if (!fx.started) {
+-            totalMinsRem += 90
+-            csCombined *= preCs
+-          } else {
+-            const elapsed = Math.min(90, fx.minutes || 45)
+-            const frac = Math.max(0.05, (90 - elapsed) / 90)
+-            totalMinsRem += 90 * frac
+-            const oppGoals = isHome ? (fx.team_a_score ?? 0) : (fx.team_h_score ?? 0)
+-            if (oppGoals === 0) {
+-              const oppLambda = mp ? (isHome ? mp.lambdaA : mp.lambdaH) : 1.25
+-              csCombined *= Math.exp(-oppLambda * frac)
+-            } else {
+-              csCombined = 0
+-            }
+-          }
++    for (const fx of stat.teamFixtures || []) {
++      if (fx.finished || fx.finished_provisional) continue
++      const home = fx.team_h === team
++      const started = Boolean(fx.started)
++      const elapsed = started ? fx.minutes || 0 : 0
++      const rem = started ? Math.max(3, 90 - elapsed) / 90 : 1
++      let fix = fixes.get(fx.id)
++      if (!fix) {
++        const mp = matchProbsByFixture?.get(fx.id)
++        fix = {
++          lambdaH: (mp?.lambdaH ?? 1.5) * rem,
++          lambdaA: (mp?.lambdaA ?? 1.2) * rem,
++          goalsH: 0,
++          goalsA: 0,
+         }
+-        remFrac = anyUnfinished ? Math.min(2, totalMinsRem / 90) : 0
+-        if (anyUnfinished && !teamCleanSheetBase.has(team)) {
+-          teamCleanSheetBase.set(team, Math.max(0, Math.min(0.85, csCombined)))
+-        }
+-        teamCsRem = teamCleanSheetBase.get(team) ?? 0
++        fixes.set(fx.id, fix)
+       }
+-
+-      const xgBase = bd ? bd.xG : 0.12
+-      const xaBase = bd ? bd.xA : 0.08
+-      const pPlay = stat?.anyStarted ? (stat.minutes > 0 ? 1 : 0.15) : bd?.pPlay ?? 0.85
+-
+-      const thresh = DEFCON_THRESHOLD[pos]
+-      const alreadyDefcon = Boolean(stat?.defconAwarded)
+-      const defconProbRem =
+-        thresh && !alreadyDefcon && remFrac > 0 ? Math.min(0.85, (bd?.pDefcon ?? 0.18) * remFrac) : 0
+-
+-      playerPool.set(pick.element, {
+-        pos,
+-        team,
+-        pPlayRem: stat?.allFinished || remFrac === 0 ? 0 : pPlay,
+-        projXgRem: xgBase * remFrac,
+-        projXaRem: xaBase * remFrac,
+-        defconProbRem,
+-        bpsMean: bd ? bd.xBonus * remFrac : 0.25 * remFrac,
+-        canGetCs: remFrac > 0 && (CS_POINTS[pos] || 0) > 0 && teamCsRem > 0,
+-      })
++      // explain[] gives this player's figures for this particular fixture
++      const lines = stat.breakdown?.find((b: any) => b.fixtureId === fx.id)?.stats || []
++      const line = (id: string) => lines.find((s: any) => s.identifier === id)
++      const minutes = line('minutes')?.value ?? (fixtureCount === 1 ? stat.minutes || 0 : 0)
++      const dcNow = fixtureCount === 1 ? stat.defcon || 0 : line('defensive_contribution')?.value ?? 0
++      const threshold = DEFCON_THRESHOLD[pos as keyof typeof DEFCON_THRESHOLD]
++      const dcDone = (line('defensive_contribution')?.points ?? 0) > 0 || (threshold ? dcNow >= threshold : true)
++      const dcRate = (proj?.defcon90 ?? 0) * rem
++      const spot: Spot = {
++        player,
++        fix,
++        home,
++        started,
++        rem,
++        onPitch: started && minutes > 0 && minutes >= elapsed - 2,
++        unused: started && minutes === 0,
++        minutes,
++        conceded: (home ? fx.team_a_score : fx.team_h_score) ?? 0,
++        csHeld: (line('clean_sheets')?.points ?? 0) > 0,
++        dcProb: !dcDone && threshold ? poissonTail(dcRate, threshold - (started ? dcNow : 0)) : 0,
++        savesNow: fixtureCount === 1 ? stat.saves || 0 : line('saves')?.value ?? 0,
++        plays: false,
++        sixty: false,
++        weight: 0,
++        goals: 0,
++        assists: 0,
++      }
++      player.spots.push(spot)
++      const key = `${fx.id}:${home ? 'h' : 'a'}`
++      if (!byTeamFix.has(key)) byTeamFix.set(key, [])
++      byTeamFix.get(key)!.push(spot)
+     }
++    pool.set(pick.element, player)
+   }
+ 
+-  registerSquad(mySquad)
+-  rivals.forEach((r) => registerSquad(r.squad))
+-
+-  const myRow = leagueRows.find((r) => String(r.entry) === String(myTeamId))
+-  const myPrevSeason = (myRow?.liveTotal ?? 0) - mySquad.netPoints
+-  const rivalPrevSeason = rivals.map((r) => r.liveTotal - (r.squad?.netPoints ?? 0))
+-
+-  // Compact arrays for fast trial simulation
+-  const myPicksList = (mySquad.picks || [])
+-    .filter((p: any) => p.effectiveMultiplier > 0)
+-    .map((p: any) => ({ id: p.element, mult: p.effectiveMultiplier }))
+-  const myBaseNet = mySquad.netPoints
+-
+-  const rivalSimData = rivals.map((r, idx) => ({
+-    id: String(r.entry),
+-    baseNet: r.squad.netPoints,
+-    prevSeason: rivalPrevSeason[idx],
+-    picks: (r.squad.picks || [])
+-      .filter((p: any) => p.effectiveMultiplier > 0)
+-      .map((p: any) => ({ id: p.element, mult: p.effectiveMultiplier })),
+-  }))
+-
+-  let gwTopWins = 0
+-  let h2hWins = 0
+-  let seasonTitleWins = 0
++  const squads = [{ row: myRow, squad: mySquad }, ...rivals.map((r) => ({ row: r, squad: r.squad }))]
++  const prepared = squads.map(({ row, squad }) => {
++    const picks = (squad.picks || []).filter((p: any) => p.effectiveMultiplier > 0)
++    picks.forEach(register)
++    const captain = picks.find((p: any) => p.is_captain && p.effectiveMultiplier > 1)
++    const vice = picks.find((p: any) => p.is_vice_captain)
++    const ids = (squad.picks || []).map((p: any) => p.element)
++    const nextGw = seasonProjections?.gws?.[0]
++    const strength =
++      seasonProjections && nextGw ? solveProspectiveLineup(ids, seasonProjections, nextGw).totalXp : 0
++    return {
++      entry: String(row.entry),
++      total: row.liveTotal ?? row.total ?? 0,
++      net: squad.netPoints,
++      picks: picks.map((p: any) => ({ player: pool.get(p.element)!, mult: p.effectiveMultiplier })),
++      captain: captain && vice ? { player: pool.get(captain.element)!, mult: captain.effectiveMultiplier } : null,
++      vice: captain && vice ? pool.get(vice.element)! : null,
++      strength,
++    }
++  })
++  const meanStrength = prepared.reduce((s, p) => s + p.strength, 0) / prepared.length
++  const seasonSd = Math.sqrt(weeks * SIGMA_WEEK ** 2 + weeks ** 2 * TAU_WEEK ** 2)
++
++  const players = [...pool.values()].filter((p) => p.spots.length)
++  const fixList = [...fixes.values()]
++  const teams = [...byTeamFix.entries()].map(([key, spots]) => ({ spots, home: key.endsWith(':h') }))
++
++  const gwScore = new Array(prepared.length).fill(0)
++  const season = new Array(prepared.length).fill(0)
++  const beat = new Array(prepared.length).fill(0)
++  let leaderWins = 0
++  let gwTop = 0
++  let title = 0
+   let rankSum = 0
+-  const beatCounts = new Array(rivals.length).fill(0)
+-  const closestRivalIdx = 0 // #1 or highest-ranked rival in table
+-
+-  const teamsList = [...teamCleanSheetBase.keys()]
+-  const playerIds = [...playerPool.keys()]
+-
+-  // Pre-allocate scratch maps
+-  const teamCsTrial = new Map<number, boolean>()
+-  const playerDeltaTrial = new Map<number, number>()
+-  const seasonSd = Math.sqrt(Math.max(1, totalGwsRemaining)) * 11.5
++  // highest-placed rival (leagueRows arrives ranked)
++  const leader = 1
+ 
+   for (let t = 0; t < trials; t++) {
+-    // 1. Sample team-level clean sheets identically for all players on that club
+-    for (let ti = 0; ti < teamsList.length; ti++) {
+-      const tid = teamsList[ti]
+-      teamCsTrial.set(tid, Math.random() < (teamCleanSheetBase.get(tid) || 0))
++    for (const f of fixList) {
++      f.goalsH = poisson(f.lambdaH)
++      f.goalsA = poisson(f.lambdaA)
+     }
+-
+-    // 2. Sample each unique player once per trial (shared ownership correlation!)
+-    for (let pi = 0; pi < playerIds.length; pi++) {
+-      const pid = playerIds[pi]
+-      const meta = playerPool.get(pid)!
+-      if (meta.pPlayRem <= 0 || Math.random() > meta.pPlayRem) {
+-        playerDeltaTrial.set(pid, 0)
+-        continue
++    // who plays, and each one's share of his team's goals
++    for (const p of players) {
++      p.delta = 0
++      p.playsAgain = false
++      for (const s of p.spots) {
++        s.goals = 0
++        s.assists = 0
++        let share = 0
++        if (!s.started) {
++          const u = rand()
++          s.plays = u < p.pPlay
++          s.sixty = u < p.p60
++          share = s.plays ? (s.sixty ? 0.93 : 0.25) : 0
++        } else if (s.onPitch) {
++          s.plays = true
++          s.sixty = s.minutes >= 60 || rand() < 0.9
++          share = 1
++        } else if (s.unused) {
++          s.plays = rand() < Math.min(0.35, s.rem)
++          s.sixty = false
++          share = s.plays ? 0.5 : 0
++        } else {
++          s.plays = false // already substituted
++          s.sixty = s.minutes >= 60
++        }
++        s.weight = share
++        if (s.plays) p.playsAgain = true
+       }
+-
+-      const goals = samplePoisson(meta.projXgRem)
+-      const assists = samplePoisson(meta.projXaRem)
+-      const csPts = meta.canGetCs && teamCsTrial.get(meta.team) ? CS_POINTS[meta.pos] || 0 : 0
+-      const defconPts = Math.random() < meta.defconProbRem ? 2 : 0
+-      const bpsRoll = Math.random()
+-      const bonusPts =
+-        goals > 0 || csPts >= 4
+-          ? bpsRoll < 0.45
+-            ? 3
+-            : bpsRoll < 0.72
+-            ? 2
+-            : 1
+-          : bpsRoll < meta.bpsMean * 0.35
+-          ? 1
+-          : 0
+-      const appPts = meta.projXgRem + meta.projXaRem > 0 ? 2 : 1
+-
+-      const delta =
+-        appPts +
+-        goals * (GOAL_POINTS[meta.pos] || 4) +
+-        assists * 3 +
+-        csPts +
+-        defconPts +
+-        bonusPts
+-
+-      playerDeltaTrial.set(pid, delta)
+     }
+-
+-    // 3. Score user squad
+-    let myGwScore = myBaseNet
+-    for (let i = 0; i < myPicksList.length; i++) {
+-      const pk = myPicksList[i]
+-      myGwScore += (playerDeltaTrial.get(pk.id) || 0) * pk.mult
++    // share each team's remaining goals among its players, so team-mates compete for them
++    for (const team of teams) {
++      const first = team.spots[0]
++      const goals = team.home ? first.fix.goalsH : first.fix.goalsA
++      if (!goals) continue
++      let gTotal = 0
++      let aTotal = 0
++      for (const s of team.spots) {
++        gTotal += (s.weight * s.player.xg90) / LEAGUE_GOALS
++        aTotal += (s.weight * s.player.xa90) / LEAGUE_GOALS
++      }
++      const gScale = gTotal > 0.95 ? 0.95 / gTotal : 1
++      const aScale = aTotal > 0.95 ? 0.95 / aTotal : 1
++      for (let g = 0; g < goals; g++) {
++        let u = rand()
++        let scorer: Spot | null = null
++        for (const s of team.spots) {
++          u -= ((s.weight * s.player.xg90) / LEAGUE_GOALS) * gScale
++          if (u < 0) {
++            s.goals++
++            scorer = s
++            break
++          }
++        }
++        let v = rand()
++        for (const s of team.spots) {
++          v -= ((s.weight * s.player.xa90) / LEAGUE_GOALS) * aScale
++          if (v < 0) {
++            if (s !== scorer) s.assists++
++            break
++          }
++        }
++      }
+     }
+-
+-    // 4. Score rivals
+-    let maxRivalGw = -Infinity
+-    let mySeasonScore = myPrevSeason + myGwScore + (Math.random() + Math.random() - 1) * seasonSd
+-    let maxRivalSeason = -Infinity
+-    let myGwRank = 1
+-
+-    for (let ri = 0; ri < rivalSimData.length; ri++) {
+-      const rv = rivalSimData[ri]
+-      let rGwScore = rv.baseNet
+-      for (let j = 0; j < rv.picks.length; j++) {
+-        const pk = rv.picks[j]
+-        rGwScore += (playerDeltaTrial.get(pk.id) || 0) * pk.mult
++    for (const p of players) {
++      const csPts = CS_POINTS[p.pos as keyof typeof CS_POINTS] || 0
++      const goalPts = GOAL_POINTS[p.pos as keyof typeof GOAL_POINTS] || 4
++      for (const s of p.spots) {
++        const against = s.home ? s.fix.goalsA : s.fix.goalsH
++        let d = s.goals * goalPts + s.assists * 3
++        if (!s.started) {
++          if (!s.plays) continue
++          d += s.sixty ? 2 : 1
++          if (s.sixty && against === 0) d += csPts
++          if (p.pos <= 2) d -= Math.floor(against / 2)
++          if (rand() < s.dcProb) d += 2
++          if (p.pos === 1) d += Math.floor(poisson(p.saves90) / 3)
++          const e = Math.min(2.5, 0.15 + 0.9 * s.goals + 0.45 * s.assists + (p.pos <= 2 && s.sixty && !against ? 0.3 : 0))
++          d += Math.floor(e + rand())
++        } else {
++          if (s.unused && s.plays) d += 1
++          if (s.onPitch) {
++            if (s.minutes < 60 && s.sixty) d += 1
++            if (s.csHeld) {
++              if (against > 0) d -= csPts // a held clean sheet can only be lost
++            } else if (s.sixty && s.conceded === 0 && against === 0) {
++              d += csPts
++            }
++            if (p.pos <= 2) d -= Math.floor((s.conceded + against) / 2) - Math.floor(s.conceded / 2)
++            if (rand() < s.dcProb) d += 2
++            if (p.pos === 1) d += Math.floor((s.savesNow + poisson(p.saves90 * s.rem)) / 3) - Math.floor(s.savesNow / 3)
++          }
++        }
++        p.delta += d
+       }
+-      if (myGwScore > rGwScore) beatCounts[ri]++
+-      else if (myGwScore === rGwScore) beatCounts[ri] += 0.5
+-      if (rGwScore > maxRivalGw) maxRivalGw = rGwScore
+-      if (rGwScore > myGwScore) myGwRank++
+-
+-      if (ri === closestRivalIdx && myGwScore >= rGwScore) h2hWins++
++    }
+ 
+-      const rSeason = rv.prevSeason + rGwScore + (Math.random() + Math.random() - 1) * seasonSd
+-      if (rSeason > maxRivalSeason) maxRivalSeason = rSeason
++    for (let i = 0; i < prepared.length; i++) {
++      const sq = prepared[i]
++      let score = sq.net
++      for (let j = 0; j < sq.picks.length; j++) score += sq.picks[j].player.delta * sq.picks[j].mult
++      // vice-captain takes over if the captain ends the week without playing
++      const cap = sq.captain?.player
++      if (cap && sq.vice && !cap.hasMinutes && cap.spots.length && !cap.playsAgain) {
++        score += (sq.vice.nowPts + sq.vice.delta) * (sq.captain!.mult - 1)
++      }
++      gwScore[i] = score
++      const future = weeks
++        ? STRENGTH_SHRINK * weeks * (sq.strength - meanStrength) + seasonSd * normal()
++        : 0
++      season[i] = sq.total + (score - sq.net) + future
+     }
+ 
+-    if (myGwScore >= maxRivalGw) gwTopWins++
+-    if (mySeasonScore >= maxRivalSeason) seasonTitleWins++
+-    rankSum += myGwRank
++    const mine = gwScore[0]
++    let tied = 1
++    let above = 0
++    let bestGw = true
++    let titleTied = 1
++    let bestSeason = true
++    for (let i = 1; i < prepared.length; i++) {
++      if (mine > gwScore[i]) beat[i] += 1
++      else if (mine === gwScore[i]) {
++        beat[i] += 0.5
++        tied++
++      } else {
++        above++
++        bestGw = false
++      }
++      if (season[i] > season[0]) bestSeason = false
++      else if (season[i] === season[0]) titleTied++
++    }
++    if (mine > gwScore[leader]) leaderWins += 1
++    else if (mine === gwScore[leader]) leaderWins += 0.5
++    if (bestGw) gwTop += 1 / tied
++    if (bestSeason) title += 1 / titleTied
++    rankSum += above + 1
+   }
+ 
++  const pct = (n: number) => Math.round((n / trials) * 1000) / 10
+   const rivalBeatProb: Record<string, number> = {}
+-  rivals.forEach((r, idx) => {
+-    rivalBeatProb[String(r.entry)] = Math.round((beatCounts[idx] / trials) * 1000) / 10
+-  })
++  for (let i = 1; i < prepared.length; i++) rivalBeatProb[prepared[i].entry] = pct(beat[i])
+ 
+   return {
+     trials,
+-    liveGwH2HWinPct: Math.round((h2hWins / trials) * 1000) / 10,
+-    gwTopOfLeaguePct: Math.round((gwTopWins / trials) * 1000) / 10,
+-    seasonTitlePct: Math.round((seasonTitleWins / trials) * 1000) / 10,
++    liveGwH2HWinPct: pct(leaderWins),
++    gwTopOfLeaguePct: pct(gwTop),
++    seasonTitlePct: pct(title),
+     rivalBeatProb,
+     expectedFinalRank: Math.round((rankSum / trials) * 10) / 10,
+   }
+diff --git a/src/lib/xpEngine.js b/src/lib/xpEngine.js
+index 363c17f..824b96c 100644
+--- a/src/lib/xpEngine.js
++++ b/src/lib/xpEngine.js
+@@ -1,262 +1,5 @@
+-// Expected Points (xP) Projection Engine, Price Pressure Estimator & 2026/27 FT/Chip Tracker
+-import { CS_POINTS, DEFCON_THRESHOLD, GOAL_POINTS, POS_LABELS } from './liveEngine.js'
+-
+-const HOME_ATT_MULT = 1.09
+-const AWAY_ATT_MULT = 0.92
+-const HOME_DEF_MULT = 0.91 // lower goals conceded at home
+-const AWAY_DEF_MULT = 1.10
+-
+-// Regularized incomplete / Poisson tail probability P(X >= k) for DEFCON threshold
+-function poissonTail(lambda, k) {
+-  if (lambda <= 0) return 0
+-  if (lambda > k + 12) return 0.99
+-  let term = Math.exp(-lambda)
+-  let sum = term
+-  for (let i = 1; i < k; i++) {
+-    term = (term * lambda) / i
+-    sum += term
+-  }
+-  return Math.max(0, Math.min(1, 1 - sum))
+-}
+-
+-function fdrToDefFactor(fdr) {
+-  // Higher opponent FDR means harder match for the player's team (stronger opponent defense)
+-  return { 1: 1.28, 2: 1.14, 3: 1.0, 4: 0.87, 5: 0.74 }[fdr] || 1.0
+-}
+-
+-function fdrToAttFactor(fdr) {
+-  // Higher opponent FDR means tougher attack facing the player's team (more goals conceded)
+-  return { 1: 0.72, 2: 0.86, 3: 1.0, 4: 1.18, 5: 1.38 }[fdr] || 1.0
+-}
+-
+-/**
+- * Estimates per-club attack/defense strength from actual season xG/xGC totals
+- * (since 2026/27 bootstrap zeroes out strength_attack_* / strength_defence_*).
+- */
+-export function computeTeamStrengths(bootstrap) {
+-  const teamXg = new Map()
+-  const teamXgc = new Map()
+-  const teamMins = new Map()
+-
+-  for (const el of bootstrap?.elements || []) {
+-    const t = el.team
+-    const mins = el.minutes || 0
+-    if (mins < 90) continue
+-    teamXg.set(t, (teamXg.get(t) || 0) + parseFloat(el.expected_goals || 0))
+-    if (el.element_type === 1) {
+-      // GK xGC is the cleanest proxy for team xGC
+-      const prev = teamXgc.get(t) || { xgc: 0, mins: 0 }
+-      teamXgc.set(t, { xgc: prev.xgc + parseFloat(el.expected_goals_conceded || 0), mins: prev.mins + mins })
+-    }
+-    teamMins.set(t, (teamMins.get(t) || 0) + mins)
+-  }
+-
+-  const xgcPer90List = []
+-  for (const [, v] of teamXgc.entries()) {
+-    if (v.mins >= 180) xgcPer90List.push((v.xgc / v.mins) * 90)
+-  }
+-  const leagueAvgXgc = xgcPer90List.length
+-    ? xgcPer90List.reduce((a, b) => a + b, 0) / xgcPer90List.length
+-    : 1.35
+-
+-  const strengths = new Map()
+-  for (const team of bootstrap?.teams || []) {
+-    const gk = teamXgc.get(team.id)
+-    const xgc90 = gk && gk.mins >= 180 ? (gk.xgc / gk.mins) * 90 : leagueAvgXgc
+-    const defStrength = Math.max(0.65, Math.min(1.45, xgc90 / leagueAvgXgc)) // <1 = strong defense
+-    const overallHome = team.strength_overall_home || 3
+-    const attBoost = { 1: 0.78, 2: 0.89, 3: 1.0, 4: 1.12, 5: 1.24 }[overallHome] || 1.0
+-    strengths.set(team.id, {
+-      xgc90,
+-      defStrength,
+-      attStrength: attBoost,
+-      overallHome: team.strength_overall_home || 3,
+-      overallAway: team.strength_overall_away || 3,
+-    })
+-  }
+-  return { strengths, leagueAvgXgc }
+-}
+-
+-/**
+- * Estimates a player's expected minutes for upcoming GW using season minutes share
+- * and chance_of_playing_next_round.
+- */
+-function estimateExpectedMinutes(player, completedGws) {
+-  const gws = Math.max(1, completedGws)
+-  const mins = player.minutes || 0
+-  const avgMins = Math.min(90, mins / gws)
+-  const chanceRaw = player.chance_of_playing_next_round
+-  const chance = chanceRaw == null ? (mins > 0 ? 0.96 : 0.25) : chanceRaw / 100
+-
+-  // Smooth starts probability from recent avg minutes
+-  let pPlay = 0
+-  if (avgMins >= 72) pPlay = 0.94
+-  else if (avgMins >= 55) pPlay = 0.82
+-  else if (avgMins >= 35) pPlay = 0.60
+-  else if (avgMins >= 15) pPlay = 0.35
+-  else if (mins > 0) pPlay = 0.16
+-  else pPlay = 0.04
+-
+-  const effectiveProb = pPlay * chance
+-  const expMinsIfPlay = avgMins >= 60 ? Math.min(89, Math.max(66, avgMins * 1.03)) : Math.max(25, Math.min(72, avgMins * 1.35))
+-  const p60 = effectiveProb * (expMinsIfPlay >= 60 ? Math.min(0.96, (expMinsIfPlay - 20) / 60) : 0.18)
+-
+-  return {
+-    expMins: effectiveProb * expMinsIfPlay,
+-    pPlay: effectiveProb,
+-    p60,
+-  }
+-}
+-
+-/**
+- * Computes Expected Points (xP) per player for the next `horizon` Gameweeks starting at `startGw`.
+- */
+-export function computeProjections(bootstrap, allFixtures, startGw, horizon = 6) {
+-  if (!bootstrap?.elements?.length || !allFixtures?.length) {
+-    return { byPlayer: new Map(), list: [], gws: [], teamFixturesByGw: new Map() }
+-  }
+-
+-  const events = bootstrap.events || []
+-  const completedGws = Math.max(1, events.filter((e) => e.finished).length || (startGw - 1))
+-  const gws = []
+-  for (let g = startGw; g < startGw + horizon && g <= 38; g++) {
+-    gws.push(g)
+-  }
+-
+-  const teamsMap = new Map((bootstrap.teams || []).map((t) => [t.id, t]))
+-  const { strengths, leagueAvgXgc } = computeTeamStrengths(bootstrap)
+-
+-  // Map team -> gw -> array of fixture info
+-  const teamFixturesByGw = new Map()
+-  for (const fx of allFixtures) {
+-    if (!fx.event || !gws.includes(fx.event)) continue
+-    const addFx = (teamId, oppId, isHome, difficulty) => {
+-      if (!teamFixturesByGw.has(teamId)) teamFixturesByGw.set(teamId, new Map())
+-      const tMap = teamFixturesByGw.get(teamId)
+-      if (!tMap.has(fx.event)) tMap.set(fx.event, [])
+-      tMap.get(fx.event).push({
+-        id: fx.id,
+-        gw: fx.event,
+-        oppId,
+-        oppShort: teamsMap.get(oppId)?.short_name || '?',
+-        isHome,
+-        difficulty: difficulty || 3,
+-      })
+-    }
+-    addFx(fx.team_h, fx.team_a, true, fx.team_h_difficulty)
+-    addFx(fx.team_a, fx.team_h, false, fx.team_a_difficulty)
+-  }
+-
+-  const byPlayer = new Map()
+-  const list = []
+-
+-  for (const p of bootstrap.elements) {
+-    const pos = p.element_type
+-    const goalPts = GOAL_POINTS[pos] || 4
+-    const csPts = CS_POINTS[pos] || 0
+-    const defconThresh = DEFCON_THRESHOLD[pos]
+-    const minsInfo = estimateExpectedMinutes(p, completedGws)
+-    const teamStr = strengths.get(p.team) || { xgc90: leagueAvgXgc, defStrength: 1, attStrength: 1 }
+-
+-    // Per-90 rates blended gently with position priors to damp tiny-sample outliers
+-    const mins90 = Math.max(0.5, (p.minutes || 0) / 90)
+-    const sampleWeight = Math.min(1, mins90 / 6) // full weight after ~6 full matches
+-    const xg90Raw = parseFloat(p.expected_goals_per_90 || 0)
+-    const xa90Raw = parseFloat(p.expected_assists_per_90 || 0)
+-    const priorXg = pos === 4 ? 0.30 : pos === 3 ? 0.16 : pos === 2 ? 0.04 : 0
+-    const priorXa = pos === 3 ? 0.15 : pos === 2 ? 0.07 : pos === 4 ? 0.10 : 0
+-    const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight)
+-    const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight)
+-
+-    const defcon90 = parseFloat(p.defensive_contribution_per_90 || 0)
+-    const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.6 * (1 - sampleWeight) : 0
+-    const bonus90 = ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.12 : 0.08) * (1 - sampleWeight)
+-    const yc90 = Math.min(0.45, ((p.yellow_cards || 0) / mins90))
+-
+-    const gwScores = {}
+-    const gwFixtures = {}
+-    let totalXp = 0
+-
+-    for (const gw of gws) {
+-      const fxs = teamFixturesByGw.get(p.team)?.get(gw) || []
+-      gwFixtures[gw] = fxs
+-
+-      if (fxs.length === 0) {
+-        gwScores[gw] = 0
+-        continue
+-      }
+-
+-      // Reduce availability probability slightly on injury flags only for nearest GW
+-      const gwAvailScale = gw === startGw ? 1.0 : Math.min(1.0, (p.chance_of_playing_next_round ?? 100) < 100 ? 1.05 : 1.0)
+-      let gwXp = 0
+-
+-      for (const fx of fxs) {
+-        const oppStr = strengths.get(fx.oppId) || { attStrength: 1, defStrength: 1 }
+-        const homeAtt = fx.isHome ? HOME_ATT_MULT : AWAY_ATT_MULT
+-        const homeDef = fx.isHome ? HOME_DEF_MULT : AWAY_DEF_MULT
+-
+-        const matchMins = Math.min(90, minsInfo.expMins * gwAvailScale)
+-        const playFactor = matchMins / 90
+-
+-        // Appearance points
+-        const appPts = minsInfo.pPlay * 1 + minsInfo.p60 * 1
+-
+-        // Attacking xP (scaled by opponent FDR + opponent defensive weakness)
+-        const attMatchMult = homeAtt * fdrToDefFactor(fx.difficulty) * (0.65 + 0.35 * oppStr.defStrength)
+-        const attPts = playFactor * (xg90 * goalPts + xa90 * 3) * attMatchMult
+-
+-        // Clean sheet & Goals conceded xP via Poisson(lambda)
+-        const expectedGc = leagueAvgXgc * teamStr.defStrength * oppStr.attStrength * homeDef * fdrToAttFactor(fx.difficulty)
+-        const pCs = Math.exp(-Math.max(0.25, expectedGc))
+-        const csExpected = csPts > 0 ? minsInfo.p60 * pCs * csPts : 0
+-        const gcPenalty = pos <= 2 ? minsInfo.p60 * Math.max(0, (expectedGc - 0.85) * 0.5) * -1 : 0
+-
+-        // Saves (GK)
+-        const savePts = pos === 1 ? playFactor * (saves90 / 3) * (0.75 + 0.25 * fdrToAttFactor(fx.difficulty)) : 0
+-
+-        // DEFCON (2026/27 rule: +2 pts at 10 DEF / 12 MID+FWD)
+-        const defconPts = defconThresh && defcon90 > 0
+-          ? minsInfo.pPlay * poissonTail(defcon90 * playFactor * (0.88 + 0.12 * fdrToAttFactor(fx.difficulty)), defconThresh) * 2
+-          : 0
+-
+-        // Bonus + Cards
+-        const bonusPts = playFactor * Math.min(1.4, bonus90 * (0.8 + 0.2 * attMatchMult))
+-        const cardPts = playFactor * yc90 * -1
+-
+-        gwXp += Math.max(0, appPts + attPts + csExpected + gcPenalty + savePts + defconPts + bonusPts + cardPts)
+-      }
+-
+-      const rounded = Math.round(gwXp * 100) / 100
+-      gwScores[gw] = rounded
+-      totalXp += rounded
+-    }
+-
+-    const row = {
+-      id: p.id,
+-      player: {
+-        ...p,
+-        posLabel: POS_LABELS[pos] || 'MID',
+-        teamObj: teamsMap.get(p.team) || null,
+-      },
+-      gwScores,
+-      gwFixtures,
+-      nextXp: gwScores[gws[0]] ?? 0,
+-      totalXp: Math.round(totalXp * 100) / 100,
+-      valuePerMillion: p.now_cost > 0 ? Math.round((totalXp / (p.now_cost / 10)) * 100) / 100 : 0,
+-      pPlay: minsInfo.pPlay,
+-      expMins: minsInfo.expMins,
+-      xg90: Math.round(xg90 * 100) / 100,
+-      xa90: Math.round(xa90 * 100) / 100,
+-      defcon90: Math.round(defcon90 * 10) / 10,
+-      xgc90: Math.round(teamStr.xgc90 * 100) / 100,
+-    }
+-    byPlayer.set(p.id, row)
+-    list.push(row)
+-  }
+-
+-  list.sort((a, b) => b.totalXp - a.totalXp)
+-  return { byPlayer, list, gws, teamFixturesByGw }
+-}
++// Price Pressure Estimator & 2026/27 FT/Chip Tracker
++import { POS_LABELS } from './liveEngine.js'
+ 
+ /**
+  * Estimates Free Transfers banked (2026/27 rule: up to 5 FTs, preserved across WC/FH).
+@@ -269,6 +12,8 @@ export function estimateFreeTransfers(history, targetGw) {
+   let fts = 1
+   for (const row of current) {
+     if (row.event >= targetGw) break
++    // a manager's first gameweek has unlimited moves and banks nothing
++    if (row.event === current[0].event) continue
+     const chip = chipByGw.get(row.event)
+     if (chip === 'wildcard' || chip === 'freehit') {
+       // FT count is preserved across WC/FH under modern FPL rules
+diff --git a/tests/fixes.test.ts b/tests/fixes.test.ts
+new file mode 100644
+index 0000000..d71377b
+--- /dev/null
++++ b/tests/fixes.test.ts
+@@ -0,0 +1,166 @@
++import { beforeEach, describe, expect, it } from 'vitest'
++import * as Q from '../src/lib/quantEngine'
++import { runCorrelatedMonteCarlo } from '../src/lib/winProbability'
++import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../src/lib/liveEngine.js'
++import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
++import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
++
++const store = new Map<string, string>()
++globalThis.localStorage = {
++  getItem: (k: string) => store.get(k) ?? null,
++  setItem: (k: string, v: string) => void store.set(k, v),
++  removeItem: (k: string) => void store.delete(k),
++} as any
++beforeEach(() => store.clear())
++
++describe('prediction record', () => {
++  const projections = { byPlayer: new Map([[1, { gwScores: { 5: 6 } }]]) } as any
++  const events = [{ id: 5, finished: true }]
++  const picks = { picks: [{ element: 1, multiplier: 2 }], entry_history: { event: 5, points: 2 } }
++
++  it('shows nothing without data', () => {
++    expect(Q.getCalibrationSummary()).toEqual({ logs: [], avgAbsError: null })
++  })
++  it('refuses to record after the deadline', () => {
++    expect(Q.savePreDeadlineSnapshot(5, '2026-01-01T00:00:00Z', projections, Date.parse('2026-01-02'))).toBe(false)
++  })
++  it('scores a real prediction against the fielded picks', () => {
++    Q.savePreDeadlineSnapshot(5, '2026-01-02T00:00:00Z', projections, Date.parse('2026-01-01'))
++    expect(Q.recordOutcome(5, picks, events).logs[0]).toMatchObject({ predictedXp: 12, actualPts: 2, absError: 10 })
++  })
++})
++
++describe('live simulation', () => {
++  const live = { id: 1, team_h: 1, team_a: 2, started: true, minutes: 89, team_h_score: 0, team_a_score: 0 }
++  const done = { id: 2, team_h: 3, team_a: 4, started: true, finished: true, minutes: 90 }
++  const pick = (element: number, team: number, points: number, fx: any) => ({
++    element,
++    effectiveMultiplier: 1,
++    effectivePoints: points,
++    player: { element_type: 3, team },
++    stat: { teamFixtures: [fx], minutes: 89, livePoints: points },
++  })
++  const run = (myPts: number, rivalPts: number) => {
++    const mine: any = pick(1, 1, myPts, live)
++    // the live total already holds his clean-sheet point
++    mine.stat.breakdown = [{ fixtureId: 1, stats: [{ identifier: 'clean_sheets', points: 1, value: 1 }] }]
++    const me = { netPoints: myPts, picks: [mine] }
++    const rival = { netPoints: rivalPts, picks: [pick(2, 3, rivalPts, done)] }
++    return runCorrelatedMonteCarlo({
++      myTeamId: '1',
++      mySquad: me,
++      leagueRows: [
++        { entry: 2, squad: rival, liveTotal: rivalPts },
++        { entry: 1, squad: me, liveTotal: myPts },
++      ],
++      gw: 17,
++      totalGwsRemaining: 21,
++      projections: { byPlayer: new Map() },
++      matchProbsByFixture: new Map(),
++    })
++  }
++  it('does not award points twice: 1 behind at minute 89 is a long shot', () => {
++    expect(run(6, 7).liveGwH2HWinPct!).toBeLessThan(10)
++  })
++  it('gives the same answer for the same input', () => {
++    expect(run(6, 7)).toEqual(run(6, 7))
++  })
++  it('returns no figure rather than a made-up 50% without a league', () => {
++    const r = runCorrelatedMonteCarlo({ myTeamId: '1', mySquad: null, leagueRows: [], gw: 1, totalGwsRemaining: 37, projections: { byPlayer: new Map() }, matchProbsByFixture: new Map() })
++    expect(r.liveGwH2HWinPct).toBeNull()
++  })
++})
++
++describe('projections', () => {
++  const events = Array.from({ length: 38 }, (_, i) => ({
++    id: i + 1,
++    finished: i < 17,
++    is_next: i === 17,
++    deadline_time: new Date(Date.UTC(2027, 0, 2 + (i - 17) * 7)).toISOString(),
++  }))
++  const player = (id: number, extra: any = {}) => ({
++    id, team: 1, element_type: 2, minutes: 1400, now_cost: 50,
++    expected_goals_per_90: '0.08', expected_assists_per_90: '0.1', defensive_contribution_per_90: '11', ...extra,
++  })
++  const bootstrap = {
++    teams: [{ id: 1, short_name: 'A' }, { id: 2, short_name: 'B' }],
++    events,
++    elements: [
++      player(1),
++      player(2, { chance_of_playing_next_round: 0, status: 'i', news: 'Knock - Expected back 09 Jan' }),
++      player(3, { minutes: 750 }),
++      player(4, { element_type: 4, expected_goals_per_90: '0.6', penalties_order: 1 }),
++    ],
++  }
++  const fixtures = [18, 19, 20].map((g) => ({ id: g, event: g, team_h: 1, team_a: 2 }))
++  const out = Q.computeQuantProjections(bootstrap, fixtures, 18, 3)
++
++  it('lets an injured player come back on his return date', () => {
++    const s = out.byPlayer.get(2)!.gwScores
++    expect(s[18]).toBeLessThan(0.3)
++    expect(s[19]).toBeGreaterThan(1)
++    expect(s[20]).toBeGreaterThanOrEqual(s[19])
++  })
++  it('keeps defensive-contribution odds sensible for a rotation player', () => {
++    expect(out.byPlayer.get(3)!.nextBreakdown!.pDefcon).toBeGreaterThan(0.05) // was 0.004
++  })
++  it('does not add penalties on top of total xG', () => {
++    expect(out.byPlayer.get(4)!.xg90).toBeCloseTo(0.6, 1)
++  })
++  it('gives equal teams a home advantage equal to one fitted factor', () => {
++    const played = [{ id: 99, event: 1, team_h: 1, team_a: 2, finished: true, team_h_score: 1, team_a_score: 1 }]
++    const { strengths, leagueAvgGoals } = Q.computeDixonColesStrengths(bootstrap, played)
++    const mp = Q.computeMatchProbabilities({ id: 1, event: 18, team_h: 1, team_a: 2 }, strengths, leagueAvgGoals)
++    expect(mp.lambdaH / mp.lambdaA).toBeCloseTo(61 / 49, 1)
++  })
++})
++
++describe('squad rules', () => {
++  const squad = () => {
++    const types = [1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 1, 3, 3, 2]
++    const players = new Map(types.map((t, i) => [i + 1, { id: i + 1, element_type: t }]))
++    const picks = types.map((_, i) => ({ element: i + 1, position: i + 1, multiplier: i < 11 ? 1 : 0 }))
++    const stats = new Map(types.map((_, i) => [i + 1, { minutes: 90, allFinished: true, livePoints: 2, provBonus: 0 }]))
++    stats.set(5, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
++    return { players, picks, stats }
++  }
++  it('waits for a first substitute who has not played yet', () => {
++    const { players, picks, stats } = squad()
++    stats.set(13, { minutes: 0, allFinished: false, livePoints: 0, provBonus: 0 })
++    expect(evaluateSquad({ picks }, stats, { players }, {})!.subLog).toHaveLength(0)
++  })
++  it('uses the next substitute once the first is ruled out', () => {
++    const { players, picks, stats } = squad()
++    stats.set(13, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
++    expect(evaluateSquad({ picks }, stats, { players }, {})!.subLog[0].in.element).toBe(14)
++  })
++  it('gives no provisional bonus before minute 20', () => {
++    const at = (minutes: number) =>
++      computeLivePlayerStats(
++        [{ id: 1, stats: { minutes, bps: 30 }, explain: [] }],
++        [{ id: 7, team_h: 1, team_a: 2, started: true, minutes, stats: [{ identifier: 'bps', h: [{ element: 1, value: 30 }], a: [] }] }],
++        { players: new Map([[1, { id: 1, team: 1, element_type: 3 }]]) }
++      )
++    const bonus = (m: number) => [...(at(m).provBonusByFixture.values())].length
++    expect(bonus(19)).toBe(0)
++    expect(bonus(20)).toBe(1)
++  })
++  it('does not let What-If add an award twice', () => {
++    const stat = { totalFixtures: 1, cleanSheets: 1, defconAwarded: true, minutes: 90 }
++    expect(getSimDeltaForPlayer({ element_type: 2 }, { cleanSheet: 1, defcon: true, played: true }, stat)).toBe(0)
++  })
++})
++
++describe('planning', () => {
++  it('banks nothing in the first gameweek', () => {
++    expect(estimateFreeTransfers({ current: [{ event: 1, event_transfers: 0 }], chips: [] }, 2)).toBe(1)
++    expect(estimateFreeTransfers({ current: [{ event: 1, event_transfers: 0 }, { event: 2, event_transfers: 0 }], chips: [] }, 3)).toBe(2)
++  })
++  it('plans from the squad before a Free Hit', async () => {
++    const res = await fetchPermanentPicks(async (gw) => ({ gw, active_chip: gw === 17 ? 'freehit' : null }), 17)
++    expect(res.gw).toBe(16)
++  })
++  it('ignores Free Hit transfers for purchase prices', () => {
++    expect(permanentTransfers([{ event: 17 }, { event: 16 }], { chips: [{ name: 'freehit', event: 17 }] })).toEqual([{ event: 16 }])
++  })
++})
+-- 
+2.43.0
+
+
+From c391eb82de59716750338cba69ab87757e702bb0 Mon Sep 17 00:00:00 2001
+From: AcesFL fixes <fixes@localhost>
+Date: Mon, 28 Dec 2026 05:52:27 +0000
+Subject: [PATCH 2/2] fix: draw own kit art instead of loading Premier League
+ player photos
+
+---
+ src/components/PitchView.tsx    |  1 -
+ src/components/PlayerAvatar.tsx | 22 +++-------------------
+ src/components/PlayerModal.tsx  |  5 ++---
+ src/lib/fplApi.js               |  9 +--------
+ 4 files changed, 6 insertions(+), 31 deletions(-)
+
+diff --git a/src/components/PitchView.tsx b/src/components/PitchView.tsx
+index 0b18b4b..b1aa809 100644
+--- a/src/components/PitchView.tsx
++++ b/src/components/PitchView.tsx
+@@ -98,7 +98,6 @@ function PitchNode({
+         <PlayerAvatar
+           player={player}
+           size={46}
+-          cutoutSize="110x140"
+           ringState={ringState}
+           pulse={hasLiveReturn}
+         />
+diff --git a/src/components/PlayerAvatar.tsx b/src/components/PlayerAvatar.tsx
+index 86fe005..b22feec 100644
+--- a/src/components/PlayerAvatar.tsx
++++ b/src/components/PlayerAvatar.tsx
+@@ -1,5 +1,3 @@
+-import { useState } from 'react'
+-import { getPlayerCutoutUrl } from '../lib/fplApi'
+ import { JerseyIcon } from './JerseyIcon'
+ 
+ interface PlayerAvatarProps {
+@@ -10,7 +8,6 @@ interface PlayerAvatarProps {
+     teamObj?: { short_name?: string } | null
+   }
+   size?: number
+-  cutoutSize?: '110x140' | '250x250'
+   ringState?: 'mint' | 'cyan' | 'magenta' | 'gold' | 'default'
+   pulse?: boolean
+   className?: string
+@@ -19,13 +16,10 @@ interface PlayerAvatarProps {
+ export function PlayerAvatar({
+   player,
+   size = 46,
+-  cutoutSize = '110x140',
+   ringState = 'default',
+   pulse = false,
+   className = '',
+ }: PlayerAvatarProps) {
+-  const [imgFailed, setImgFailed] = useState(false)
+-  const url = getPlayerCutoutUrl(player?.photo, cutoutSize)
+   const teamShort = player?.teamObj?.short_name || '—'
+   const isGk = player?.element_type === 1
+ 
+@@ -47,19 +41,9 @@ export function PlayerAvatar({
+         pulse ? 'goal-pulse-ring' : ''
+       } ${className}`}
+     >
+-      {!imgFailed && url ? (
+-        <img
+-          src={url}
+-          alt={player?.web_name || 'Player'}
+-          loading="lazy"
+-          onError={() => setImgFailed(true)}
+-          className="w-full h-full object-cover object-top scale-105"
+-        />
+-      ) : (
+-        <div className="w-full h-full flex items-center justify-center bg-[#320042]/90 p-1.5">
+-          <JerseyIcon shortName={teamShort} isGk={isGk} />
+-        </div>
+-      )}
++      <div className="w-full h-full flex items-center justify-center bg-[#320042]/90 p-1.5">
++        <JerseyIcon shortName={teamShort} isGk={isGk} />
++      </div>
+     </div>
+   )
+ }
+diff --git a/src/components/PlayerModal.tsx b/src/components/PlayerModal.tsx
+index d5d109b..c2e64a0 100644
+--- a/src/components/PlayerModal.tsx
++++ b/src/components/PlayerModal.tsx
+@@ -95,7 +95,6 @@ export function PlayerModal({
+               <PlayerAvatar
+                 player={player}
+                 size={84}
+-                cutoutSize="250x250"
+                 ringState={stat.defconAwarded ? 'cyan' : stat.livePoints >= 6 ? 'mint' : 'default'}
+                 pulse={stat.inPlay && stat.livePoints >= 6}
+               />
+@@ -177,7 +176,7 @@ export function PlayerModal({
+                 <div className="text-[10.5px] text-white/65 font-bold">1. xMins</div>
+                 <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
+                   {bd.xMins.toFixed(2)}{' '}
+-                  <span className="text-[#00FF87]">({Math.round(bd.pPlay * 100)}% start)</span>
++                  <span className="text-[#00FF87]">({Math.round(bd.pPlay * 100)}% to play)</span>
+                 </div>
+               </div>
+               <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+@@ -207,7 +206,7 @@ export function PlayerModal({
+ 
+             <div className="grid grid-cols-3 gap-1.5">
+               <div className="rounded-xl bg-[#0D0A12]/80 border border-white/10 p-2.5">
+-                <div className="text-[10.5px] text-white/65 font-bold">5. xBonus</div>
++                <div className="text-[10.5px] text-white/65 font-bold">5. Bonus − cards</div>
+                 <div className="font-mono text-[12px] font-bold text-[#00FF87] tabular-nums mt-0.5">
+                   {bd.xBonus.toFixed(2)}
+                 </div>
+diff --git a/src/lib/fplApi.js b/src/lib/fplApi.js
+index 6475bda..f80e95f 100644
+--- a/src/lib/fplApi.js
++++ b/src/lib/fplApi.js
+@@ -28,13 +28,6 @@ async function getJson(path) {
+   return getJsonUrl(`${PROXY_BASE}/${path.replace(/^\/+/, '')}`)
+ }
+ 
+-export function getPlayerCutoutUrl(photo, size = '110x140') {
+-  if (!photo || typeof photo !== 'string') return null
+-  const code = photo.replace('.jpg', '').replace('.png', '').trim()
+-  if (!code) return null
+-  return `https://resources.premierleague.com/premierleague/photos/players/${size}/p${code}.png`
+-}
+-
+ export function checkAndClearStaleSeasonCache(bootstrap) {
+   try {
+     const events = bootstrap?.events || []
+@@ -48,7 +41,7 @@ export function checkAndClearStaleSeasonCache(bootstrap) {
+       const keysToRemove = []
+       for (let i = 0; i < localStorage.length; i++) {
+         const k = localStorage.key(i)
+-        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_poll_'))) {
++        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_'))) {
+           keysToRemove.push(k)
+         }
+       }
+-- 
+2.43.0
+
