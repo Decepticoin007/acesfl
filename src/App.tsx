@@ -883,6 +883,8 @@ export default function App() {
           setSeasonTarget(cfg.seasonTarget)
           setStrategyMode(cfg.strategyMode)
           setTeamId(cfg.teamId)
+          // Also reset the data pipeline so picks load after onboarding
+          setSelectedGw(prev => prev || resolveDisplayGw(bootstrap?.events)?.id || 1)
           setActiveLeagueId('')
           setInspectRivalId(null)
           setPicksGw(null)
