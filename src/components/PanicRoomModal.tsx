@@ -89,7 +89,7 @@ export function computePanicRoomAlerts(params: {
       id: 'idle-bank',
       category: 'IDLE BANK',
       title: `${formatPrice(bankTenths)} sitting unspent in bank`,
-      detail: 'High uninvested budget reduces your starting XI ceiling. Check Beam Search upgrades.',
+      detail: 'High uninvested budget reduces your starting XI ceiling. Check the transfer search.',
       severity: 'warning',
       actionLabel: 'Find Best Upgrade',
       actionTarget: 'planner',

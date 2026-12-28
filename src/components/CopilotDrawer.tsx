@@ -34,7 +34,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     if (!top) return 'Load your squad ID to compute Shield/Sword captaincy leverage.'
     return mode === 'sword'
       ? `Sword Mode (Chase #1): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}). Runner-up: ${alt?.row.player.web_name || '—'}.`
-      : `Shield Mode (Defend Lead): Lock ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% EO) to protect your ${ctx.winProb?.gwTopOfLeaguePct?.toFixed(1) ?? 50}% GW Win Prob.`
+      : `Shield Mode (Defend Lead): Lock ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% EO) to protect your ${ctx.winProb?.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% GW Win Prob.`
   }
 
   if (q.includes('transfer') || q.includes('move') || q.includes('buy') || q.includes('sell')) {
@@ -43,7 +43,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     if (!top) {
       return `No 1-FT move beats +0.4 xP right now. Roll your FT (+2.0 xP flexibility) to reach ${Math.min(5, (ctx.freeTransfers || 1) + 1)} FTs.`
     }
-    return `Beam Search Top Move: ${top.outs[0].player.web_name} → ${top.ins[0].player.web_name} (${formatPrice(top.ins[0].player.now_cost)}) projects +${top.netGain4Gw.toFixed(1)} net 4-GW xP (${top.hit > 0 ? `-${top.hit} hit` : 'Free'}, ${formatPrice(top.remainingBank)} ITB). ${bp ? `Alt path: ${bp.label}.` : ''}`
+    return `Top Move: ${top.outs[0].player.web_name} → ${top.ins[0].player.web_name} (${formatPrice(top.ins[0].player.now_cost)}) projects +${top.netGain4Gw.toFixed(1)} net 4-GW xP (${top.hit > 0 ? `-${top.hit} hit` : 'Free'}, ${formatPrice(top.remainingBank)} ITB). ${bp ? `Alt path: ${bp.label}.` : ''}`
   }
 
   if (q.includes('hit') || q.includes('-4')) {
@@ -61,7 +61,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
       .filter((r: any) => r.diffMult < -0.1)
       .slice(0, 3)
       .map((t: any) => `${t.player.web_name} (${t.eo.toFixed(0)}% EO, ${t.netSwing.toFixed(1)} swing)`)
-    return `Monte Carlo Win Prob: ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}% H2H • ${ctx.winProb?.seasonTitlePct?.toFixed(1) ?? 50}% Title. Top threats: ${threats.join(' • ') || 'None detected yet'}.`
+    return `Monte Carlo Win Prob: ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader • ${ctx.winProb?.seasonTitlePct?.toFixed(1) ?? '—'}% Title. Top threats: ${threats.join(' • ') || 'None detected yet'}.`
   }
 
   if (q.includes('chip') || q.includes('dgw') || q.includes('bgw')) {
@@ -69,7 +69,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     return `Chip Roadmap: ${lines.join(' | ')}.`
   }
 
-  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: Win Prob ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}%, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
+  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: Win Prob ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}%, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
 }
 
 async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provider: string, apiKey: string) {
@@ -91,13 +91,14 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
   const sys = `You are AcesFL Copilot (${mode.toUpperCase()} mode). Answer strictly using this live quantitative JSON:\n${JSON.stringify(payload)}`
   if (provider === 'gemini') {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${sys}\n\nUser: ${question}` }] }] }),
       }
     )
+    if (!res.ok) throw new Error(`Gemini ${res.status}`) // caller falls back to the local engine
     const j = await res.json()
     return j?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response from Gemini.'
   }
@@ -105,13 +106,14 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'system', content: sys },
         { role: 'user', content: question },
       ],
     }),
   })
+  if (!res.ok) throw new Error(`Groq ${res.status}`)
   const j = await res.json()
   return j?.choices?.[0]?.message?.content || 'No response from Groq.'
 }
@@ -200,7 +202,7 @@ export function CopilotDrawer({
               <div>
                 <h2 className="text-[15px] font-extrabold leading-tight">AcesFL Copilot</h2>
                 <p className="text-[11px] font-bold text-[#00FF87]">
-                  Quant Engine Active • {ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? 50}% Win Prob
+                  Quant Engine Active • {ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader
                 </p>
               </div>
             </div>

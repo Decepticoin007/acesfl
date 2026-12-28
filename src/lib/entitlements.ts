@@ -20,21 +20,8 @@ export interface EntitlementState {
 }
 
 export function loadEntitlement(): EntitlementState {
-  try {
-    const raw = localStorage.getItem(ENTITLEMENT_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed.isPro === 'boolean') return parsed
-    }
-  } catch {
-    // ignore
-  }
-  return {
-    isPro: true, // Default preview-unlocked during beta testing; toggleable in Settings
-    tier: 'acesfl_plus',
-    provider: 'preview_unlock',
-    expiresAt: null,
-  }
+  // Everything is free during beta. Paid access must be enforced on a server, never here.
+  return { isPro: true, tier: 'acesfl_plus', provider: 'preview_unlock', expiresAt: null }
 }
 
 export function saveEntitlement(next: EntitlementState) {
@@ -50,17 +37,3 @@ export function isFeatureUnlocked(entitlement: EntitlementState, feature: ProFea
   return false
 }
 
-export function getBillingProvidersConfig() {
-  return {
-    webPwa: {
-      provider: 'Paystack',
-      currency: 'NGN',
-      monthlyPriceDisplay: '₦2,500 / mo',
-      annualPriceDisplay: '₦18,000 / season',
-    },
-    android: {
-      provider: 'Google Play Billing (RevenueCat)',
-      productId: 'com.acesfl.app.plus_monthly',
-    },
-  }
-}

@@ -1,4 +1,4 @@
-// Multi-Period Beam Search Transfer Optimizer & Game-Theory Captaincy Leverage Engine
+// Transfer Search (exhaustive singles, narrowed doubles) & Game-Theory Captaincy Leverage Engine
 import { solveProspectiveLineup } from './optimalLineup'
 import type { PlayerProjection } from './quantEngine'
 
@@ -21,7 +21,10 @@ export interface TransferMoveOption {
 export interface BeamPath {
   label: string
   actions: string[]
+  /** xP gain plus FT_FLEX_VALUE per extra free transfer left over: used for ranking only */
   netGainWithFtFlex: number
+  xpGain: number
+  ftNext: number
   hitTotal: number
   finalXp: number
 }
@@ -94,7 +97,7 @@ export function evaluateSquadHorizonWithBench(
 }
 
 /**
- * Multi-Period Beam Search Transfer Optimizer across GW+1..GW+5.
+ * Transfer search over GW+1..GW+4.
  * - Values each saved FT at ~2.0 xP flexibility
  * - Applies 50% sell-on prices & max-3-per-club constraint
  * - Recommends -4 hits strictly when Net 4-GW Gain > +6.0 xP
@@ -267,52 +270,68 @@ export function runBeamSearchOptimizer(params: {
   }
   doubleMoves.sort((a, b) => b.netGain4Gw - a.netGain4Gw)
 
-  // Multi-Period Beam Search across GW+1..GW+5 (comparing Roll FT +2.0 xP vs Move #1 vs Double Move)
+  // Compare fixed paths on one scale: xP gained, plus the value of transfers still banked
   const FT_FLEX_VALUE = 2.0
   const beamPaths: BeamPath[] = []
-  const rollFtAvailableNext = Math.min(5, freeTransfers + 1)
+  const ftAfter = (available: number, used: number) => Math.min(5, Math.max(0, available - used) + 1)
+  const path = (label: string, actions: string[], xpGain: number, hitTotal: number, ftNext: number): BeamPath => ({
+    label,
+    actions,
+    xpGain: Math.round(xpGain * 100) / 100,
+    ftNext,
+    netGainWithFtFlex: Math.round((xpGain + FT_FLEX_VALUE * (ftNext - 1)) * 100) / 100,
+    hitTotal,
+    finalXp: Math.round((base4GwXp + xpGain) * 100) / 100,
+  })
+  const names = (rows: PlayerProjection[]) => rows.map((r) => r.player.web_name).join(' + ')
 
-  // Path A: Roll FT in GW+1 (+2.0 xP flexibility), execute best double move in GW+2
-  const topDouble = doubleMoves[0]
-  if (topDouble) {
-    const rollScore = Math.round((topDouble.grossGain4Gw + FT_FLEX_VALUE) * 100) / 100
-    beamPaths.push({
-      label: `Roll FT in GW${gws4[0]} (+${FT_FLEX_VALUE.toFixed(1)} Flex) → Double Move GW${gws4[1] || gws4[0] + 1}`,
-      actions: [
-        `GW${gws4[0]}: Roll FT (${freeTransfers} → ${rollFtAvailableNext} FT)`,
-        `GW${gws4[1] || gws4[0] + 1}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')}`,
-      ],
-      netGainWithFtFlex: rollScore,
-      hitTotal: 0,
-      finalXp: Math.round((base4GwXp + rollScore) * 100) / 100,
-    })
-  }
+  beamPaths.push(path('Roll the transfer', [`GW${gws4[0]}: no move`], 0, 0, ftAfter(freeTransfers, 0)))
 
-  // Path B: Immediate Move #1 now
   const topSingle = singleMoves[0]
   if (topSingle) {
-    beamPaths.push({
-      label: `Immediate Move #1 in GW${gws4[0]}`,
-      actions: [
-        `GW${gws4[0]}: ${topSingle.outs[0].player.web_name} → ${topSingle.ins[0].player.web_name} (${topSingle.hit > 0 ? `-${topSingle.hit} hit` : 'Free'})`,
-      ],
-      netGainWithFtFlex: topSingle.netGain4Gw,
-      hitTotal: topSingle.hit,
-      finalXp: topSingle.newTotalXp,
-    })
+    beamPaths.push(
+      path(
+        `One move in GW${gws4[0]}`,
+        [`GW${gws4[0]}: ${names(topSingle.outs)} → ${names(topSingle.ins)} (${topSingle.hit > 0 ? `-${topSingle.hit} hit` : 'Free'})`],
+        topSingle.netGain4Gw,
+        topSingle.hit,
+        ftAfter(freeTransfers, 1)
+      )
+    )
   }
 
-  // Path C: Immediate Double Move (flagged if hit doesn't clear +6.0 xP hurdle)
+  const topDouble = doubleMoves[0]
   if (topDouble && (topDouble.hit === 0 || topDouble.netGain4Gw > 6.0)) {
-    beamPaths.push({
-      label: `Aggressive 2-Move in GW${gws4[0]}`,
-      actions: [
-        `GW${gws4[0]}: ${topDouble.outs.map((o) => o.player.web_name).join(' + ')} → ${topDouble.ins.map((i) => i.player.web_name).join(' + ')} (${topDouble.hit > 0 ? `-${topDouble.hit}` : 'Free'})`,
-      ],
-      netGainWithFtFlex: topDouble.netGain4Gw,
-      hitTotal: topDouble.hit,
-      finalXp: topDouble.newTotalXp,
-    })
+    beamPaths.push(
+      path(
+        `Two moves in GW${gws4[0]}`,
+        [`GW${gws4[0]}: ${names(topDouble.outs)} → ${names(topDouble.ins)} (${topDouble.hit > 0 ? `-${topDouble.hit}` : 'Free'})`],
+        topDouble.netGain4Gw,
+        topDouble.hit,
+        ftAfter(freeTransfers, 2)
+      )
+    )
+  }
+
+  // Waiting a week earns nothing in the first gameweek
+  if (topDouble && gws4.length > 1) {
+    const later = gws4.slice(1)
+    const inIds = new Map(topDouble.outs.map((o, i) => [o.id, topDouble.ins[i].id]))
+    const nextIds = squadIds.map((id: number) => inIds.get(id) ?? id)
+    const gain =
+      evaluateSquadHorizonWithBench(nextIds, projections, later, benchBoostGw) -
+      evaluateSquadHorizonWithBench(squadIds, projections, later, benchBoostGw)
+    const available = ftAfter(freeTransfers, 0)
+    const hit = available >= 2 ? 0 : 4
+    beamPaths.push(
+      path(
+        `Roll in GW${gws4[0]}, two moves in GW${later[0]}`,
+        [`GW${gws4[0]}: roll (${available} FT)`, `GW${later[0]}: ${names(topDouble.outs)} → ${names(topDouble.ins)}`],
+        gain - hit,
+        hit,
+        ftAfter(available, 2)
+      )
+    )
   }
 
   beamPaths.sort((a, b) => b.netGainWithFtFlex - a.netGainWithFtFlex)

@@ -29,6 +29,7 @@ interface PlannerViewProps {
   lineupsData: any
   loadingLineups: boolean
   isPro: boolean
+  revertedFromFreeHit?: number | null
 }
 
 export function PlannerView({
@@ -53,6 +54,7 @@ export function PlannerView({
   lineupsData,
   loadingLineups,
   isPro,
+  revertedFromFreeHit,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
@@ -168,11 +170,17 @@ export function PlannerView({
             </div>
           </article>
 
-          {/* Multi-Period Beam Search Transfer Optimizer */}
+          {revertedFromFreeHit ? (
+            <p className="text-[11.5px] font-bold opacity-75">
+              Planning from your GW{revertedFromFreeHit} squad: your Free Hit team reverts.
+            </p>
+          ) : null}
+
+          {/* Multi-Period Transfer Search */}
           <section className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h2 className="text-[13.5px] font-extrabold">
-                Multi-Period Beam Search (GW{planGw}–GW{planGw + 3})
+                Transfer Search (GW{planGw}–GW{planGw + 3})
               </h2>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full aces-surface-card font-mono text-[11px] font-bold">
                 <select
@@ -196,7 +204,7 @@ export function PlannerView({
 
             {!isPro && (
               <div className="rounded-2xl bg-[#320042] text-white p-3 text-[12px] flex items-center justify-between">
-                <span>Multi-Period Beam Search paths require AcesFL+ (unlock in Settings).</span>
+                <span>Transfer paths require AcesFL+ (unlock in Settings).</span>
               </div>
             )}
 
@@ -214,7 +222,7 @@ export function PlannerView({
                       Path #{idx + 1}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87] font-mono text-[11px] font-extrabold tabular-nums">
-                      +{bp.netGainWithFtFlex.toFixed(1)} Net 4-GW xP
+                      {bp.xpGain >= 0 ? '+' : ''}{bp.xpGain.toFixed(1)} xP · {bp.ftNext} FT next
                     </span>
                   </div>
                   <div className="text-[12.5px] font-extrabold">{bp.label}</div>
@@ -229,7 +237,7 @@ export function PlannerView({
             {/* Toggle Single vs Double Moves */}
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-extrabold opacity-75">
-                {showDoubleMoves ? 'Top 2-Transfer Moves (-4 Gate: > +6.0 xP)' : 'Top 1-Transfer Moves'}
+                {showDoubleMoves ? 'Top 2-Transfer Moves (a hit needs +10 xP, +6 after the -4)' : 'Top 1-Transfer Moves'}
               </span>
               <button
                 type="button"

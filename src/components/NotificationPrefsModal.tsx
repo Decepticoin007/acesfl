@@ -1,7 +1,6 @@
-import { useState } from 'react'
-import { Bell, Check, Crown, LogOut, Smartphone, X } from 'lucide-react'
-import { hapticSuccess, hapticTap, requestPushPermissions } from '../lib/capacitorBridge'
-import { getBillingProvidersConfig, type EntitlementState } from '../lib/entitlements'
+import { Bell, LogOut, Smartphone, X } from 'lucide-react'
+import { hapticTap } from '../lib/capacitorBridge'
+import { type EntitlementState } from '../lib/entitlements'
 import type { SeasonTargetType } from './OnboardingView'
 
 export interface NotificationPrefs {
@@ -21,8 +20,6 @@ export function NotificationPrefsModal({
   onChangePrefs,
   seasonTarget,
   onChangeSeasonTarget,
-  entitlement,
-  onToggleProPreview,
   onSwitchTeam,
 }: {
   open: boolean
@@ -37,27 +34,11 @@ export function NotificationPrefsModal({
   onToggleProPreview: () => void
   onSwitchTeam: () => void
 }) {
-  const [statusMsg, setStatusMsg] = useState<string | null>(null)
   if (!open) return null
-
-  const billing = getBillingProvidersConfig()
 
   const toggle = (key: keyof NotificationPrefs) => {
     hapticTap()
     onChangePrefs({ ...prefs, [key]: !prefs[key] })
-  }
-
-  const handleEnablePush = async () => {
-    hapticTap('medium')
-    const perm = await requestPushPermissions()
-    hapticSuccess()
-    setStatusMsg(
-      perm === 'granted'
-        ? 'Push channels synced & notification permission granted.'
-        : perm === 'web'
-        ? 'Alert thresholds saved locally (native push active on Android APK).'
-        : 'Saved locally — enable notifications in system settings for live pings.'
-    )
   }
 
   return (
@@ -82,7 +63,7 @@ export function NotificationPrefsModal({
               <Bell size={17} />
             </div>
             <div>
-              <h2 className="text-[16px] font-extrabold tracking-tight">Settings &amp; Alerts</h2>
+              <h2 className="text-[16px] font-extrabold tracking-tight">Settings</h2>
               <p className="text-[11px] font-semibold opacity-70">AcesFL • com.acesfl.app</p>
             </div>
           </div>
@@ -138,77 +119,26 @@ export function NotificationPrefsModal({
             </div>
           </section>
 
-          {/* Push Alert Channels */}
-          <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2.5">
-            <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
-              Push Notification Channels
+          {/* Feedback */}
+          <section className="rounded-2xl aces-surface-card p-3.5 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-bold">Tactile Haptic Feedback</div>
+              <div className="text-[11px] opacity-65">Subtle native vibration on Android</div>
             </div>
-            {[
-              { key: 'liveGoalsBonus' as const, label: 'Live Goals, Assists & BPS', desc: 'Instant matchday return alerts' },
-              { key: 'midnightPrices' as const, label: 'Midnight Price Changes', desc: 'Squad +/- £0.1m threshold warnings' },
-              { key: 'deadlinePanic90m' as const, label: '90-Min Deadline Panic Alerts', desc: 'Flagged starters, <72h fatigue & idle bank' },
-              { key: 'autoSubAlerts' as const, label: 'Real-Time Auto-Sub Alerts', desc: 'Bench replacements & VC promotions' },
-              { key: 'hapticsEnabled' as const, label: 'Tactile Haptic Feedback', desc: 'Subtle native vibration on Android' },
-            ].map((row) => {
-              const on = prefs[row.key]
-              return (
-                <div key={row.key} className="flex items-center justify-between gap-2 py-1">
-                  <div>
-                    <div className="text-[13px] font-bold">{row.label}</div>
-                    <div className="text-[11px] opacity-65">{row.desc}</div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    onClick={() => toggle(row.key)}
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
-                      on ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
-                  </button>
-                </div>
-              )
-            })}
-
             <button
               type="button"
-              onClick={handleEnablePush}
-              className="mt-1 w-full py-2.5 rounded-full bg-[#320042] text-[#00FF87] font-bold text-[12.5px] flex items-center justify-center gap-1.5 cursor-pointer"
+              role="switch"
+              aria-checked={prefs.hapticsEnabled}
+              onClick={() => toggle('hapticsEnabled')}
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                prefs.hapticsEnabled ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
+              }`}
             >
-              <Check size={14} /> Save &amp; Sync Push Channels
+              <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
             </button>
-            {statusMsg && <div className="text-[11.5px] font-semibold text-[#006D36] dark:text-[#00FF87]">{statusMsg}</div>}
           </section>
 
-          {/* AcesFL+ Entitlement Hook */}
-          <section className="rounded-2xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-3.5 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Crown size={15} className="text-[#F59E0B]" />
-                <span className="text-[13px] font-extrabold">AcesFL+ Pro Tier</span>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[10.5px] font-bold">
-                {entitlement.isPro ? 'ACTIVE' : 'FREE'}
-              </span>
-            </div>
-            <p className="text-[11.5px] text-white/80">
-              Includes Multi-Period Beam Search, Season Monte Carlo, Rival AI Predictions &amp; Model Calibration.
-              Billing hooks configured for {billing.webPwa.provider} ({billing.webPwa.monthlyPriceDisplay}) &amp;{' '}
-              {billing.android.provider}.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap()
-                onToggleProPreview()
-              }}
-              className="py-1.5 px-3 rounded-full bg-white/15 border border-white/25 text-[11.5px] font-bold text-white cursor-pointer self-start"
-            >
-              {entitlement.isPro ? 'Preview Free Tier Gate' : 'Unlock AcesFL+ Preview'}
-            </button>
-          </section>
+          <p className="text-[11.5px] text-center opacity-70">All features are free during beta.</p>
 
           {/* Switch Team + Compliance Disclaimer */}
           <div className="flex items-center justify-between gap-2">
