@@ -1,4 +1,4 @@
-import { Bell, Download, LogOut, Smartphone, X } from 'lucide-react'
+import { Download, LogOut, Settings, Smartphone, X } from 'lucide-react'
 import { hapticTap, isNativePlatform, type NotificationPermissionState } from '../lib/capacitorBridge'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import type { NotificationPrefs } from '../lib/notifications'
@@ -67,7 +67,7 @@ export function NotificationPrefsModal({
         <header className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--aces-card-border)]">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] flex items-center justify-center">
-              <Bell size={17} />
+              <Settings size={17} />
             </div>
             <div>
               <h2 className="text-[16px] font-extrabold tracking-tight">Settings</h2>

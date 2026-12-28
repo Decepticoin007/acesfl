@@ -15,7 +15,6 @@ interface ShareCardModalProps {
   gw: number
   mySquad: any
   safetyDelta: number
-  winProbPct: number
   hindsight: any
   seasonHindsight: any
   careerStats: {
@@ -36,7 +35,6 @@ export function ShareCardModal({
   gw,
   mySquad,
   safetyDelta,
-  winProbPct,
   hindsight,
   seasonHindsight,
   careerStats,
@@ -167,10 +165,10 @@ export function ShareCardModal({
                     {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
                   </div>
                 </div>
-                <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 p-2.5 text-center">
-                  <div className="text-[10px] uppercase text-white/70 font-bold">Win Prob</div>
-                  <div className="font-mono text-[22px] font-extrabold text-[#04F5FF] tabular-nums">
-                    {winProbPct.toFixed(1)}%
+                <div className="rounded-xl bg-white/10 border border-white/15 p-2.5 text-center">
+                  <div className="text-[10px] uppercase text-white/70 font-bold">Still To Play</div>
+                  <div className="font-mono text-[24px] font-extrabold text-white tabular-nums">
+                    {mySquad?.toPlayCount ?? 0}
                   </div>
                 </div>
               </div>

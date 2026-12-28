@@ -1,6 +1,8 @@
 // Zero-cost Vercel Serverless Function for 20-Team Predicted Lineups
-// Combines official FPL minutes, injury flags, and <72h turnaround fatigue detection.
+// Combines official FPL appearances/starts, injury flags, <72h turnaround fatigue
+// and public team-news headlines (FFScout/BBC/Sky/r FantasyPL/X mirrors).
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+import { fetchLineupNewsItems } from './_lib/lineupNews.js'
 
 export const LEGAL_FORMATIONS = [
   [3, 4, 3],
@@ -15,6 +17,110 @@ export const LEGAL_FORMATIONS = [
 
 const UNAVAILABLE_STATUSES = new Set(['i', 's', 'u', 'n'])
 const POSITION_CAPS = { 1: 1, 2: 5, 3: 5, 4: 3 }
+
+// News headline classification. Positive phrases are checked before injury words so
+// "Saka fit after injury scare" does not get treated as a setback.
+const POSITIVE_NEWS_RE =
+  /\b(fit|passed fit|fitness boost|returns?|returned|back in (training|contention)|available|cleared|ready to (start|play)|in contention|no injury|fresh)\b/i
+const RULED_OUT_RE =
+  /\b(ruled out|suspended|sidelined|set to miss|will miss|out for|withdrawn|out of|misses|missing)\b/i
+const INJURY_NEWS_RE =
+  /\b(injur(y|ed|ies)|hamstring|knee|ankle|groin|thigh|calf|fracture|surgery|illness|muscle|knock|blow)\b/i
+const SPECIFIC_INJURY_RE =
+  /\b(hamstring|knee|ankle|groin|thigh|calf|fracture|surgery|illness|muscle|knock|blow)\b/i
+const DOUBT_NEWS_RE =
+  /\b(doubt(ful)?|late call|assess(ed|ment)?|scan|fitness test|50\/50|minor)\b/i
+// "Injury update: Saka" style headlines are routine and not a setback by themselves.
+const ROUTINE_UPDATE_RE = /\b(injury|fitness|team news|early team news)\s+(update|latest|news|round-?up)\b/i
+
+function normalizeText(input) {
+  return String(input ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function playerNameTokens(player) {
+  const tokens = new Set()
+  const web = normalizeText(player?.web_name).trim()
+  if (web.length >= 4) tokens.add(web)
+  if (web.includes('.') || web.includes(' ')) {
+    for (const part of web.split(/[.\s]+/)) {
+      if (part.length >= 4) tokens.add(part)
+    }
+  }
+  const full = normalizeText(`${player?.first_name || ''} ${player?.second_name || ''}`).trim()
+  if (full.length >= 6) tokens.add(full)
+  return [...tokens]
+}
+
+function titleMentionsPlayer(title, player) {
+  for (const token of playerNameTokens(player)) {
+    const re = new RegExp(`(^|[^a-z])${escapeRegex(token)}([^a-z]|$)`)
+    if (re.test(title)) return true
+  }
+  return false
+}
+
+/**
+ * Pure matcher: maps public news headlines to FPL players and classifies the impact.
+ * Returns Map<playerId, { impact: 'out' | 'doubt' | 'positive' | 'neutral', cap: number | null, source, note }>.
+ */
+export function analyzeNewsSignals(bootstrap, newsItems) {
+  const signals = new Map()
+  if (!Array.isArray(newsItems) || newsItems.length === 0) return signals
+  const elements = bootstrap?.elements || []
+  if (elements.length === 0) return signals
+
+  for (const item of newsItems) {
+    const rawTitle = String(item?.title || '').trim()
+    if (!rawTitle) continue
+    const title = normalizeText(rawTitle)
+
+    const positive = POSITIVE_NEWS_RE.test(title)
+    const ruledOut = RULED_OUT_RE.test(title)
+    const doubt = DOUBT_NEWS_RE.test(title)
+    const routineUpdate = ROUTINE_UPDATE_RE.test(title)
+    const specificInjury = SPECIFIC_INJURY_RE.test(title)
+    const injury = INJURY_NEWS_RE.test(title) && (!routineUpdate || specificInjury)
+    if (!ruledOut && !injury && !doubt && !positive) continue
+
+    for (const player of elements) {
+      if (!titleMentionsPlayer(title, player)) continue
+
+      let impact = 'neutral'
+      let cap = null
+      if (ruledOut) {
+        impact = 'out'
+        cap = 0
+      } else if (positive) {
+        impact = 'positive'
+      } else if (injury || doubt) {
+        impact = 'doubt'
+        cap = 45
+      } else {
+        continue
+      }
+
+      const source = String(item?.source || 'Team news')
+      const existing = signals.get(player.id)
+      // Never overwrite a stronger (lower cap / out) signal with a softer one.
+      if (existing && existing.impact === 'out') continue
+      if (existing && existing.impact === 'doubt' && impact === 'positive') continue
+      signals.set(player.id, {
+        impact,
+        cap,
+        source,
+        note: `${source}: ${rawTitle.slice(0, 140)}`,
+      })
+    }
+  }
+  return signals
+}
 
 /** Picks 11 starters using the highest-probability legal FPL formation. */
 export function pickStartingEleven(squad) {
@@ -78,12 +184,27 @@ export function pickStartingEleven(squad) {
   }
 }
 
-export function computePredictedLineupsPayload(bootstrap, allFixtures) {
+/** Appearances-based start probability fallback when the FPL starts field is missing. */
+function minutesBucketStartProb(avgMins) {
+  if (avgMins >= 74) return 95
+  if (avgMins >= 58) return 84
+  if (avgMins >= 40) return 68
+  if (avgMins >= 20) return 44
+  if (avgMins > 0) return 24
+  return 15
+}
+
+export function computePredictedLineupsPayload(bootstrap, allFixtures, options = {}) {
   const events = bootstrap?.events || []
   const nextEv = events.find((e) => e.is_next) || events.find((e) => e.is_current) || events[0]
   const targetGw = nextEv?.id || 1
-  const playedCount = events.filter((e) => e.finished || e.finished_provisional || e.is_current).length
-  const completedGws = Math.max(1, playedCount || targetGw - 1)
+  const finishedCount = events.filter((e) => e.finished || e.finished_provisional).length
+  const completedGws = Math.max(1, finishedCount || targetGw - 1)
+
+  const newsSignals =
+    options.newsSignals instanceof Map
+      ? options.newsSignals
+      : analyzeNewsSignals(bootstrap, options.newsItems || options.newsSignals || [])
 
   const teamsMap = new Map((bootstrap?.teams || []).map((t) => [t.id, t]))
 
@@ -137,12 +258,20 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures) {
       .map((p) => {
         const avgMins = (p.minutes || 0) / completedGws
         const chance = p.chance_of_playing_next_round
-        let baseStartProb = 15
-        if (avgMins >= 74) baseStartProb = 95
-        else if (avgMins >= 58) baseStartProb = 84
-        else if (avgMins >= 40) baseStartProb = 68
-        else if (avgMins >= 20) baseStartProb = 44
-        else if ((p.minutes || 0) > 0) baseStartProb = 24
+        const hasStartsData = p.starts != null && Number.isFinite(Number(p.starts))
+        const starts = hasStartsData ? Math.max(0, Number(p.starts)) : null
+
+        let baseStartProb
+        if (starts != null) {
+          // Empirical-Bayes style smoothing keeps a 1-game sample from reading 100%.
+          // 4 "prior" matches at 65% start rate, so 17/17 starts ≈ 93%, 10/17 ≈ 60%.
+          const smoothed = ((starts + 2.6) / (completedGws + 4)) * 100
+          baseStartProb = Math.round(smoothed)
+          // Regular substitute appearances (0 starts) should not be projected to start.
+          if (starts === 0 && avgMins > 0) baseStartProb = Math.min(baseStartProb, 35)
+        } else {
+          baseStartProb = minutesBucketStartProb(avgMins)
+        }
 
         if (UNAVAILABLE_STATUSES.has(p.status)) {
           baseStartProb = 0
@@ -151,22 +280,32 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures) {
         } else if (p.status === 'd') {
           baseStartProb = Math.min(baseStartProb, 50)
         }
-        if (baseStartProb > 0 && turnaround.fatigueRisk && avgMins >= 60 && p.element_type !== 1) {
+
+        // Public team-news headlines (press conferences, injuries, suspensions)
+        const signal = newsSignals.get(p.id) || null
+        if (signal?.impact === 'out') {
+          baseStartProb = 0
+        } else if (signal?.impact === 'doubt') {
+          baseStartProb = Math.min(baseStartProb, signal.cap ?? 45)
+        }
+
+        if (
+          baseStartProb > 0 &&
+          turnaround.fatigueRisk &&
+          avgMins >= 60 &&
+          p.element_type !== 1
+        ) {
           baseStartProb = Math.max(25, Math.round(baseStartProb * 0.82))
         }
 
         const startProb = Math.max(0, Math.min(99, Math.round(baseStartProb)))
         const badgeTone = startProb >= 85 ? 'mint' : startProb >= 60 ? 'amber' : 'magenta'
         const statusLabel =
-          chance === 0 || startProb === 0
+          startProb === 0
             ? 'Out'
             : turnaround.fatigueRisk && startProb < 85
-            ? `${startProb}% <72h Risk`
-            : startProb >= 85
-            ? `${startProb}% Start`
-            : startProb >= 60
-            ? `${startProb}% Rotation`
-            : `${startProb}% Risk`
+            ? `${startProb}% start · ${turnaround.hoursRest}h rest`
+            : `${startProb}% start`
 
         return {
           id: p.id,
@@ -175,9 +314,12 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures) {
           element_type: p.element_type,
           now_cost: p.now_cost,
           minutes: p.minutes || 0,
+          starts: starts ?? 0,
           avgMins: Math.round(avgMins),
           chance_of_playing_next_round: chance,
           news: p.news || '',
+          newsNote: signal?.note || null,
+          newsImpact: signal?.impact || null,
           startProb,
           badgeTone,
           statusLabel,
@@ -189,7 +331,12 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures) {
     const starterIds = new Set(starters.map((s) => s.id))
     const rankFn = (a, b) => b.startProb - a.startProb || b.avgMins - a.avgMins || b.ep_next - a.ep_next
     const watchlist = squad
-      .filter((p) => !starterIds.has(p.id) && p.startProb > 0 && (p.startProb >= 35 || Boolean(p.news)))
+      .filter(
+        (p) =>
+          !starterIds.has(p.id) &&
+          p.startProb > 0 &&
+          (p.startProb >= 35 || Boolean(p.news) || Boolean(p.newsNote))
+      )
       .sort(rankFn)
       .slice(0, 5)
 
@@ -211,6 +358,7 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures) {
   return {
     gw: targetGw,
     updatedAt: new Date().toISOString(),
+    newsMatched: newsSignals.size,
     clubs,
   }
 }
@@ -223,6 +371,8 @@ export default async function handler(req, res) {
   }
 
   try {
+    // Team news is best-effort and never delays/fails the lineups response.
+    const newsPromise = fetchLineupNewsItems({ deadlineMs: 3000 }).catch(() => [])
     const [bsRes, fxRes] = await Promise.all([
       fetchFplWithRetry('bootstrap-static/', { timeoutMs: 6000, retries: 1 }),
       fetchFplWithRetry('fixtures/', { timeoutMs: 6000, retries: 1 }),
@@ -231,8 +381,12 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store')
       return res.status(502).json({ error: 'Upstream FPL API unavailable' })
     }
-    const [bootstrap, fixtures] = await Promise.all([bsRes.json(), fxRes.json()])
-    const payload = computePredictedLineupsPayload(bootstrap, fixtures)
+    const [bootstrap, fixtures, newsItems] = await Promise.all([
+      bsRes.json(),
+      fxRes.json(),
+      newsPromise,
+    ])
+    const payload = computePredictedLineupsPayload(bootstrap, fixtures, { newsItems })
 
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')

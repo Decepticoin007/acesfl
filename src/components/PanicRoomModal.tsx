@@ -74,7 +74,7 @@ export function PanicRoomModal({
               <div>
                 <div className="text-[13.5px] font-bold text-white">Zero Critical Vulnerabilities</div>
                 <div className="text-[12px] text-white/75 mt-0.5">
-                  No flagged starters, no &lt;72h fatigue traps, separate C/VC fixtures, and healthy bank balance.
+                  No flagged starters, no quick-turnaround risks, separate C/VC fixtures, and healthy bank balance.
                 </div>
               </div>
             </div>

@@ -458,7 +458,11 @@ export function PitchView({
                           </div>
                           <div className="text-[11px] opacity-70 font-mono tabular-nums">
                             {pick.player.posLabel} • {formatOppShort(pick.stat, pick.player, index)} • BPS {pick.stat.bps}
-                            {pick.stat.defconThreshold ? ` • DC ${pick.stat.defcon}/${pick.stat.defconThreshold}` : ''}
+                            {pick.stat.defconThreshold
+                              ? ` • DC ${pick.stat.defcon}/${pick.stat.defconThreshold}`
+                              : pick.player.element_type === 1
+                              ? ` • ${pick.stat.saves || 0} saves`
+                              : ''}
                           </div>
                         </div>
                       </div>

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  Bell,
   Calendar,
   LineChart,
   RefreshCw,
+  Settings,
   ShieldAlert,
   Sparkles,
   Trophy,
@@ -27,7 +27,6 @@ import {
   recordOutcome,
   savePreDeadlineSnapshot,
 } from './lib/quantEngine'
-import { useWinProbability } from './lib/useWinProbability'
 import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
 import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
@@ -77,6 +76,8 @@ const STORAGE_LEAGUE_KEY = 'fpl_command_league_id'
 const STORAGE_THEME_KEY = 'acesfl_theme_mode'
 const STORAGE_TARGET_KEY = 'acesfl_season_target'
 const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
+const CHIP_CACHE_KEY = 'acesfl_chip_cache_v1'
+const CHIP_CACHE_TTL_MS = 15 * 60_000
 
 function pickDefaultLeagueId(entry: any): string {
   const classics = entry?.leagues?.classic || []
@@ -127,6 +128,7 @@ export default function App() {
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
   const [leaguePicksMap, setLeaguePicksMap] = useState<Record<string, any>>({})
+  const [leagueChipHistories, setLeagueChipHistories] = useState<Record<string, any[]>>({})
   const [loadingLeague, setLoadingLeague] = useState(false)
 
   const [intelFeed, setIntelFeed] = useState<any>(null)
@@ -393,11 +395,50 @@ export default function App() {
       setLeagueStandings(data)
       const ids = (data?.standings?.results || []).slice(0, 50).map((r: any) => String(r.entry))
       if (ids.length > 0) {
+        let cache: Record<string, { chips: any[]; ts: number }> = {}
+        try {
+          cache = JSON.parse(localStorage.getItem(CHIP_CACHE_KEY) || '{}') || {}
+        } catch {
+          cache = {}
+        }
+        const nowTs = Date.now()
+        const missing = ids.filter(
+          (id) =>
+            !cache[id] ||
+            !Array.isArray(cache[id].chips) ||
+            nowTs - Number(cache[id].ts || 0) > CHIP_CACHE_TTL_MS
+        )
+        // Chip histories load alongside picks; failures leave the cached value in place.
+        const chipsPromise =
+          missing.length > 0
+            ? fplApi.getBatchHistories(missing).catch(() => ({} as Record<string, any>))
+            : Promise.resolve({} as Record<string, any>)
         const picksMap = await fplApi.getBatchPicks(ids, gw)
         if (leagueAbortRef.current !== reqToken) return
         setLeaguePicksMap(picksMap)
+
+        const fetched = await chipsPromise
+        if (leagueAbortRef.current !== reqToken) return
+        const nextCache = { ...cache }
+        for (const id of missing) {
+          const hist = fetched?.[id]
+          if (hist && Array.isArray(hist.chips)) {
+            nextCache[id] = { chips: hist.chips, ts: nowTs }
+          }
+        }
+        const chipMap: Record<string, any[]> = {}
+        for (const id of ids) {
+          if (Array.isArray(nextCache[id]?.chips)) chipMap[id] = nextCache[id].chips
+        }
+        try {
+          localStorage.setItem(CHIP_CACHE_KEY, JSON.stringify(nextCache))
+        } catch {
+          // ignore storage quota errors
+        }
+        setLeagueChipHistories(chipMap)
       } else {
         setLeaguePicksMap({})
+        setLeagueChipHistories({})
       }
     } catch {
       // ignore transient league error
@@ -528,14 +569,20 @@ export default function App() {
         : squad
         ? prevTotal + squad.netPoints
         : row.total
-      return { ...row, squad, lastRank: row.last_rank || row.rank, liveTotal }
+      return {
+        ...row,
+        squad,
+        lastRank: row.last_rank || row.rank,
+        liveTotal,
+        chipHistory: leagueChipHistories[String(row.entry)] || [],
+      }
     })
     evaluated.sort(
       (a: any, b: any) => b.liveTotal - a.liveTotal || (b.squad?.netPoints ?? 0) - (a.squad?.netPoints ?? 0)
     )
     const ranked = evaluated.map((r: any, idx: number) => ({ ...r, liveRank: idx + 1 }))
     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
-  }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
+  }, [leagueStandings, leaguePicksMap, leagueChipHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
 
   const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
   const inspectRow = useMemo(
@@ -550,23 +597,6 @@ export default function App() {
     () => generateLiveInsights(mySquad, eoData, leagueName),
     [mySquad, eoData, leagueName]
   )
-
-  // odds only make sense for the current gameweek
-  const oddsRows = useMemo(
-    () => (selectedGw === currentGwId ? leagueRows : []),
-    [selectedGw, currentGwId, leagueRows]
-  )
-  const winProb = useWinProbability({
-    myTeamId: teamId,
-    mySquad,
-    leagueRows: oddsRows,
-    gw: selectedGw || 1,
-    totalGwsRemaining: 38 - (selectedGw || 1),
-    projections: liveProjections,
-    matchProbsByFixture: liveProjections.matchProbsByFixture,
-    seasonProjections: projections,
-    trials: 10000,
-  })
 
   const myBaseHistory = myPicks?.entry_history || {}
   const planPicks = plan && plan.teamId === teamId ? plan.picks : null
@@ -747,6 +777,7 @@ export default function App() {
       setAllFixtures(allFx || [])
       if (selectedGw) await loadGwData(selectedGw, true)
       if (teamId && selectedGw) await loadTeamData(teamId, selectedGw)
+      if (activeLeagueId && selectedGw) await loadLeagueData(activeLeagueId, selectedGw)
       setPlanRefreshKey((k) => k + 1)
       fplApi.getIntelFeed().then(setIntelFeed).catch(() => {})
       setLoadingLineups(true)
@@ -761,7 +792,7 @@ export default function App() {
     } finally {
       setRefreshing(false)
     }
-  }, [refreshing, selectedGw, teamId, loadGwData, loadTeamData])
+  }, [refreshing, selectedGw, teamId, activeLeagueId, loadGwData, loadTeamData, loadLeagueData])
 
   if (showOnboarding || !teamId) {
     return (
@@ -795,31 +826,9 @@ export default function App() {
       {activeTab === 'pitch' && (
         <header className="sticky top-0 z-30 px-2.5 pt-2 pb-2 bg-[var(--aces-page-bg)]">
           <div className="rounded-2xl aces-hero-card text-white p-3 shadow-xl border border-white/15 flex flex-col gap-2.5">
-            {/* Utility row: theme · centered GW pill · refresh / alerts */}
+            {/* Utility row: centered GW pill · refresh / settings */}
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div
-                role="group"
-                aria-label="Theme mode"
-                className="justify-self-start inline-flex items-center p-0.5 rounded-full bg-white/10 border border-white/15"
-              >
-                {(['light', 'dark', 'system'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-label={`${m[0].toUpperCase()}${m.slice(1)} theme`}
-                    aria-pressed={themeMode === m}
-                    onClick={() => {
-                      hapticTap()
-                      setThemeMode(m)
-                    }}
-                    className={`w-6 h-7 rounded-full text-[10.5px] font-extrabold uppercase cursor-pointer transition-colors flex items-center justify-center ${
-                      themeMode === m ? 'bg-white text-[#320042]' : 'text-white/75'
-                    }`}
-                  >
-                    {m[0]}
-                  </button>
-                ))}
-              </div>
+              <div aria-hidden="true" />
 
               <div className="justify-self-center inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-white/10 border border-white/15">
                 <span
@@ -872,10 +881,10 @@ export default function App() {
                     hapticTap()
                     setShowSettingsModal(true)
                   }}
-                  aria-label="Notifications and Settings"
+                  aria-label="Open Settings"
                   className="relative w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
                 >
-                  <Bell size={13} />
+                  <Settings size={14} />
                   {activePanicAlerts.length > 0 && (
                     <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00FF87]" />
                   )}
@@ -923,7 +932,7 @@ export default function App() {
             {/* Centered telemetry */}
             {mySquad && (
               <>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
                     <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Live Pts</div>
                     <div className="font-mono text-[18px] font-extrabold tabular-nums leading-tight">
@@ -938,12 +947,6 @@ export default function App() {
                       }`}
                     >
                       {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 px-1 py-1.5 text-center">
-                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Beat leader</div>
-                    <div className="font-mono text-[17px] font-extrabold text-[#04F5FF] cyan-glow tabular-nums leading-tight">
-                      {winProb.liveGwH2HWinPct == null ? '—' : `${winProb.liveGwH2HWinPct.toFixed(0)}%`}
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
@@ -1141,7 +1144,6 @@ export default function App() {
                 index={index}
                 projections={projections}
                 gwProjections={liveProjections}
-                winProb={winProb}
                 eoData={eoData}
                 onOpenPodiumShare={() => setShareModalState({ open: true, variant: 'podium' })}
                 onInspectTeam={(id) => {
@@ -1329,7 +1331,6 @@ export default function App() {
         gw={selectedGw || 1}
         mySquad={mySquad}
         safetyDelta={safetyDelta}
-        winProbPct={winProb.liveGwH2HWinPct}
         hindsight={hindsight}
         seasonHindsight={seasonHindsight}
         careerStats={careerStats}
@@ -1410,7 +1411,6 @@ export default function App() {
           freeTransfers,
           bankTenths,
           eoData,
-          winProb,
         }}
       />
     </div>

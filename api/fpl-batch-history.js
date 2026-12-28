@@ -1,0 +1,102 @@
+// Server-side batch entry histories endpoint: /api/fpl-batch/history?ids=1,2,3
+// Used by mini-league standings to show every rival's used chips without
+// making 50 separate browser calls to the FPL API.
+import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+
+export const MAX_BATCH_IDS = 50
+
+/** Keeps only the fields AcesFL uses (chip history + gameweek summary). */
+export function trimHistory(history) {
+  const chips = Array.isArray(history?.chips)
+    ? history.chips.map((c) => ({ name: c.name, event: c.event, time: c.time }))
+    : []
+  const current = Array.isArray(history?.current)
+    ? history.current.map((row) => ({
+        event: row.event,
+        points: row.points,
+        total_points: row.total_points,
+        event_transfers: row.event_transfers,
+        event_transfers_cost: row.event_transfers_cost,
+        bank: row.bank,
+        value: row.value,
+        rank: row.rank,
+        overall_rank: row.overall_rank,
+      }))
+    : []
+  return { chips, current }
+}
+
+export async function fetchHistoriesBatch(
+  ids,
+  { concurrency = 8, deadlineMs = 6000, timeoutMs = 2500 } = {}
+) {
+  const deadline = Date.now() + deadlineMs
+  const histories = {}
+  const unavailable = new Set()
+  let answered = 0
+  let cursor = 0
+
+  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++]
+      if (Date.now() >= deadline) {
+        unavailable.add(id)
+        return
+      }
+      try {
+        const upstream = await fetchFplWithRetry(`entry/${id}/history/`, {
+          timeoutMs,
+          retries: 0,
+          deadline,
+        })
+        if (upstream.ok) {
+          histories[id] = trimHistory(await upstream.json())
+          answered++
+        } else if (upstream.status === 404) {
+          // Unknown manager; nothing to show for this entry.
+          answered++
+        } else {
+          unavailable.add(id)
+        }
+      } catch {
+        unavailable.add(id)
+      }
+    }
+  })
+  await Promise.all(workers)
+  if (answered === 0) {
+    throw new Error('Batch history upstream unavailable')
+  }
+  return { histories, unavailable: [...unavailable] }
+}
+
+export default async function handler(req, res) {
+  applyCors(res)
+  if (handleOptions(req, res)) return
+  if (req.method && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  const idsRaw = req.query?.ids
+  const idTokens = (Array.isArray(idsRaw) ? idsRaw.join(',') : String(idsRaw ?? '')).split(',')
+  const ids = [...new Set(idTokens.map((s) => s.trim()).filter((s) => /^\d{1,9}$/.test(s)))].slice(
+    0,
+    MAX_BATCH_IDS
+  )
+  if (ids.length === 0) {
+    return res.status(400).json({ error: 'Provide numeric team ids' })
+  }
+
+  try {
+    const { histories, unavailable } = await fetchHistoriesBatch(ids)
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    return res.status(200).json({
+      count: Object.keys(histories).length,
+      histories,
+      unavailable,
+    })
+  } catch {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(502).json({ error: 'Batch history unavailable' })
+  }
+}

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Bot, Send, Settings, Shield, Sparkles, Swords, X } from 'lucide-react'
 import { computeCaptaincyLeverage, type StrategyMode } from '../lib/transferEngine'
-import type { WinProbResult } from '../lib/winProbability'
 import { formatPrice } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { hapticTap } from '../lib/capacitorBridge'
@@ -35,7 +34,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     if (!top) return 'Load your squad ID to compute Shield/Sword captaincy leverage.'
     return mode === 'sword'
       ? `Sword Mode (Chase #1): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}). Runner-up: ${alt?.row.player.web_name || '—'}.`
-      : `Shield Mode (Defend Lead): Lock ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% EO) to protect your ${ctx.winProb?.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% GW Win Prob.`
+      : `Shield Mode (Defend Lead): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO) to protect your lead. Runner-up: ${alt?.row.player.web_name || '—'}.`
   }
 
   if (q.includes('transfer') || q.includes('move') || q.includes('buy') || q.includes('sell')) {
@@ -62,7 +61,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
       .filter((r: any) => r.diffMult < -0.1)
       .slice(0, 3)
       .map((t: any) => `${t.player.web_name} (${t.eo.toFixed(0)}% EO, ${t.netSwing.toFixed(1)} swing)`)
-    return `Monte Carlo Win Prob: ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader • ${ctx.winProb?.seasonTitlePct?.toFixed(1) ?? '—'}% Title. Top threats: ${threats.join(' • ') || 'None detected yet'}.`
+    return `Top mini-league threats: ${threats.join(' • ') || 'None detected yet'}.`
   }
 
   if (q.includes('chip') || q.includes('dgw') || q.includes('bgw')) {
@@ -70,7 +69,7 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     return `Chip Roadmap: ${lines.join(' | ')}.`
   }
 
-  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: Win Prob ${ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}%, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
+  return `AcesFL Quant Copilot (${mode.toUpperCase()} Mode) active for GW${g0}: ${ctx.mySquad?.netPoints ?? 0} live pts, ${ctx.freeTransfers} FT, ${formatPrice(ctx.bankTenths)} ITB. Ask about transfers, captaincy, -4 hits, live threats, or chips.`
 }
 
 async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provider: string, apiKey: string) {
@@ -78,7 +77,6 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
     mode,
     gw: ctx.optResult?.gws?.[0] || ctx.gw,
     livePoints: ctx.mySquad?.netPoints,
-    winProb: ctx.winProb,
     freeTransfers: ctx.freeTransfers,
     bankMillions: ctx.bankTenths / 10,
     topTransfer: ctx.optResult?.singleMoves?.[0]
@@ -142,7 +140,6 @@ export function CopilotDrawer({
     freeTransfers: number
     bankTenths: number
     eoData: any
-    winProb: WinProbResult
   }
 }) {
   const [input, setInput] = useState('')
@@ -205,7 +202,7 @@ export function CopilotDrawer({
               <div>
                 <h2 className="text-[15px] font-extrabold leading-tight">AcesFL Copilot</h2>
                 <p className="text-[11px] font-bold text-[#00FF87]">
-                  Quant Engine Active • {ctx.winProb?.liveGwH2HWinPct?.toFixed(1) ?? '—'}% to beat leader
+                  Quant Engine Active • {ctx.mySquad?.netPoints ?? 0} live pts • {ctx.freeTransfers} FT
                 </p>
               </div>
             </div>

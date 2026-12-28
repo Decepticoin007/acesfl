@@ -56,7 +56,8 @@ export function PlayerModal({
   if (!pick) return null
 
   const { player, stat, effectivePoints, effectiveMultiplier, csWipeoutRiskPct } = pick
-  const threshold = DEFCON_THRESHOLD[player.element_type] || 10
+  const threshold = DEFCON_THRESHOLD[player.element_type] ?? null
+  const isGk = player.element_type === 1
   // Prefer the projection computed for the gameweek on screen (live/latest),
   // then the planning projection for that GW, then the next planned GW.
   const bd =
@@ -67,15 +68,16 @@ export function PlayerModal({
   // Last 6 matches DEFCON logs from element-summary history
   const historyRows = (summary?.history || []).slice(-6)
   const allPlayedHistory = (summary?.history || []).filter((h: any) => (h.minutes || 0) > 0)
-  const seasonDefconHits = allPlayedHistory.filter(
-    (h: any) => (h.defensive_contribution || 0) >= threshold
-  ).length
+  const seasonDefconHits =
+    threshold != null
+      ? allPlayedHistory.filter((h: any) => (h.defensive_contribution || 0) >= threshold).length
+      : 0
   const seasonHitRate = allPlayedHistory.length
     ? Math.round((seasonDefconHits / allPlayedHistory.length) * 100)
     : 0
 
   const maxBar = Math.max(
-    threshold + 4,
+    (threshold ?? 12) + 4,
     ...historyRows.map((h: any) => h.defensive_contribution || 0),
     14
   )
@@ -203,13 +205,25 @@ export function PlayerModal({
                   <span className="text-[#00FF87]">({Math.round(bd.pCs * 100)}% CS)</span>
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-[#04F5FF]/35 p-2.5">
-                <div className="text-[10.5px] text-[#04F5FF] font-bold">4. xDEFCON</div>
-                <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
-                  {bd.xDEFCON.toFixed(2)}{' '}
-                  <span className="text-[#04F5FF]">(xDC {bd.xDC.toFixed(1)})</span>
+              {threshold != null ? (
+                <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-[#04F5FF]/35 p-2.5">
+                  <div className="text-[10.5px] text-[#04F5FF] font-bold">4. xDEFCON</div>
+                  <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
+                    {bd.xDEFCON.toFixed(2)}{' '}
+                    <span className="text-[#04F5FF]">
+                      ({threshold}+ actions, xDC {bd.xDC.toFixed(1)})
+                    </span>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-white/10 p-2.5">
+                  <div className="text-[10.5px] text-white/65 font-bold">4. Goalkeeper scoring</div>
+                  <div className="font-mono text-[11px] font-bold tabular-nums mt-0.5">
+                    <span className="text-white/75">No DEFCON for GK</span>{' '}
+                    <span className="text-white/60">(1 pt per 3 saves)</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-1.5">
@@ -222,8 +236,8 @@ export function PlayerModal({
               <div className="col-span-2 rounded-xl bg-[#1E0022] border border-white/15 p-2.5 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-white/80">4-GW Horizon</span>
                 <span className="font-mono text-[11.5px] font-bold text-[#04F5FF] tabular-nums">
-                  {projection?.fourGwXp.toFixed(1)} xP • {projection?.fourGwXgi.toFixed(2)} xGI •{' '}
-                  {projection?.fourGwXdc.toFixed(1)} xDC
+                  {projection?.fourGwXp.toFixed(1)} xP • {projection?.fourGwXgi.toFixed(2)} xGI
+                  {threshold != null ? ` • ${projection?.fourGwXdc.toFixed(1)} xDC` : ''}
                 </span>
               </div>
             </div>
@@ -293,7 +307,8 @@ export function PlayerModal({
               <Activity size={13} className="text-[#00FF87]" /> Live Match Breakdown
             </span>
             <span className="font-mono text-[11px] text-white/75 tabular-nums">
-              BPS {stat.bps} • Mins {stat.minutes}&apos; • DC {stat.defcon}/{threshold}
+              BPS {stat.bps} • Mins {stat.minutes}&apos; •{' '}
+              {isGk ? `${stat.saves || 0} saves` : `DC ${stat.defcon}/${threshold}`}
             </span>
           </div>
           {(stat.breakdown || []).length === 0 ? (

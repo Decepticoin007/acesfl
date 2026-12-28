@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Trophy, Users } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
 import { analyzeRivalIntel, buildCaptainPoll, type RivalSpyIntel } from '../lib/rivalTracker'
-import type { WinProbResult } from '../lib/winProbability'
 import type { PlayerProjection } from '../lib/quantEngine'
-import { formatChip } from '../utils/clubColors'
+import { CHIP_ORDER, formatChip, formatChipName } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
 import { hapticTap } from '../lib/capacitorBridge'
 
@@ -22,7 +21,6 @@ interface LeagueViewProps {
   index: { players: Map<number, any>; teams: Map<number, any> }
   projections: { byPlayer: Map<number, PlayerProjection> }
   gwProjections: { byPlayer: Map<number, PlayerProjection> }
-  winProb: WinProbResult
   eoData: any
   onOpenPodiumShare: () => void
   onInspectTeam: (id: string) => void
@@ -42,7 +40,6 @@ export function LeagueView({
   index,
   projections,
   gwProjections,
-  winProb,
   eoData,
   onOpenPodiumShare,
   onInspectTeam,
@@ -68,11 +65,30 @@ export function LeagueView({
     }
   })
 
-  // Fetch deep rival transfers + history when Rival Spy active
+  // Rival histories/transfers are cached for the life of this league view
+  const rivalCacheRef = useRef(new Map<string, { history: any; transfers: any[] }>())
+
   useEffect(() => {
     if (subTab !== 'rival_spy' || !effectiveRivalId) return
     const targetRow = leagueRows.find((r) => String(r.entry) === String(effectiveRivalId))
     if (!targetRow) return
+
+    const buildIntel = (hist: any, transfers: any[]) =>
+      analyzeRivalIntel({
+        rivalRow: targetRow,
+        rivalHistory: hist,
+        rivalTransfers: transfers,
+        mySquadIds,
+        currentGw: gw,
+        index,
+        projections,
+      })
+
+    const cached = rivalCacheRef.current.get(String(effectiveRivalId))
+    if (cached) {
+      setRivalIntel(buildIntel(cached.history, cached.transfers))
+      return
+    }
 
     let active = true
     Promise.all([
@@ -80,16 +96,12 @@ export function LeagueView({
       fplApi.getEntryTransfers(effectiveRivalId).catch(() => []),
     ]).then(([hist, transfers]) => {
       if (!active) return
-      const intel = analyzeRivalIntel({
-        rivalRow: targetRow,
-        rivalHistory: hist,
-        rivalTransfers: Array.isArray(transfers) ? transfers : [],
-        mySquadIds,
-        currentGw: gw,
-        index,
-        projections,
+      const cleanTransfers = Array.isArray(transfers) ? transfers : []
+      rivalCacheRef.current.set(String(effectiveRivalId), {
+        history: hist,
+        transfers: cleanTransfers,
       })
-      setRivalIntel(intel)
+      setRivalIntel(buildIntel(hist, cleanTransfers))
     })
     return () => {
       active = false
@@ -187,7 +199,7 @@ export function LeagueView({
       {/* STANDINGS SUB-VIEW */}
       {subTab === 'standings' && (
         <>
-          {/* Monte Carlo + League Telemetry Strip */}
+          {/* League Telemetry Strip */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl aces-surface-card p-2.5">
               <div className="text-[10.5px] font-bold opacity-70">Gap to #1</div>
@@ -205,22 +217,12 @@ export function LeagueView({
                 {leagueGwAvg.toFixed(1)}
               </div>
             </div>
-            <div className="rounded-xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-2.5 border border-[#04F5FF]/40">
-              <div className="text-[10.5px] font-bold text-[#04F5FF]">Title Odds</div>
-              <div className="font-mono text-[16px] font-extrabold text-[#04F5FF] tabular-nums mt-0.5">
-                {winProb.seasonTitlePct == null ? '—' : `${winProb.seasonTitlePct.toFixed(1)}%`}
+            <div className="rounded-xl aces-surface-card p-2.5">
+              <div className="text-[10.5px] font-bold opacity-70">My Rank</div>
+              <div className="font-mono text-[16px] font-extrabold tabular-nums mt-0.5">
+                {myRow ? `#${myRow.liveRank}` : '—'}
               </div>
             </div>
-          </div>
-
-          {/* Monte Carlo Bar */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white px-3.5 py-2.5 flex items-center justify-between text-[11.5px] shadow">
-            <span className="font-bold text-white/85">
-              Correlated Monte Carlo ({winProb.trials} trials)
-            </span>
-            <span className="font-mono font-extrabold text-[#04F5FF] tabular-nums">
-              GW Top {winProb.gwTopOfLeaguePct?.toFixed(1) ?? '—'}% • Beat leader {winProb.liveGwH2HWinPct?.toFixed(1) ?? '—'}%
-            </span>
           </div>
 
           {/* Custom League ID Loader */}
@@ -272,9 +274,27 @@ export function LeagueView({
                 const isMe = String(row.entry) === String(myTeamId)
                 const rankDelta = (row.lastRank || row.liveRank) - row.liveRank
                 const capName = row.squad?.captain?.player?.web_name || '—'
-                const chip = row.squad?.activeChip ? formatChip(row.squad.activeChip) : null
+                const activeChipName = row.squad?.activeChip || null
+                const chip = activeChipName ? formatChip(activeChipName) : null
                 const hit = row.squad?.transferCost || 0
-                const beatPct = winProb.rivalBeatProb[String(row.entry)]
+                // Every chip used this season except the one active in this gameweek
+                const usedChipRows: Array<{ name: string; events: number[] }> = []
+                for (const c of (row.chipHistory || []) as Array<{ name?: string; event?: number }>) {
+                  if (!c?.name) continue
+                  const event = Number(c.event)
+                  if (c.name === activeChipName && event === gw) continue
+                  let entry = usedChipRows.find((u) => u.name === c.name)
+                  if (!entry) {
+                    entry = { name: c.name, events: [] }
+                    usedChipRows.push(entry)
+                  }
+                  if (Number.isFinite(event)) entry.events.push(event)
+                }
+                usedChipRows.sort((a, b) => {
+                  const ia = CHIP_ORDER.indexOf(a.name)
+                  const ib = CHIP_ORDER.indexOf(b.name)
+                  return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name)
+                })
 
                 return (
                   <div
@@ -319,11 +339,6 @@ export function LeagueView({
                         <span className="text-[12.5px] font-extrabold truncate">
                           {row.entry_name} {isMe ? '(You)' : ''}
                         </span>
-                        {chip && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#22002E] font-mono text-[9.5px] font-bold shrink-0">
-                            {chip.slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
                         {hit > 0 && (
                           <span className="px-1.5 py-0.5 rounded bg-[#FF2882]/15 text-[#FF2882] font-mono text-[9.5px] font-bold shrink-0">
                             -{hit}
@@ -332,8 +347,30 @@ export function LeagueView({
                       </div>
                       <div className="text-[10.5px] opacity-70 truncate">
                         {row.player_name} • {capName} (C)
-                        {!isMe && beatPct != null ? ` • ${beatPct}% Beat` : ''}
                       </div>
+                      {(chip || usedChipRows.length > 0) && (
+                        <div className="flex items-center gap-1 flex-wrap mt-1">
+                          {chip && (
+                            <span
+                              title={`Active now: ${formatChipName(activeChipName)}`}
+                              className="px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#22002E] font-mono text-[9px] font-bold shrink-0"
+                            >
+                              {chip}
+                            </span>
+                          )}
+                          {usedChipRows.map((c) => (
+                            <span
+                              key={c.name}
+                              title={`${formatChipName(c.name)}${
+                                c.events.length ? ` — used GW${c.events.join(', GW')}` : ' — used'
+                              }`}
+                              className="px-1.5 py-0.5 rounded border border-[var(--aces-card-border)] bg-[var(--aces-pill-bg)] text-[var(--aces-text-muted)] font-mono text-[9px] font-bold line-through shrink-0"
+                            >
+                              {formatChip(c.name)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
@@ -355,7 +392,7 @@ export function LeagueView({
         <div className="flex flex-col gap-3">
           {/* Rival Horizontal Selector */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-            {leagueRows.slice(0, 15).map((r) => {
+            {leagueRows.map((r) => {
               const active = String(r.entry) === effectiveRivalId
               return (
                 <button
@@ -379,7 +416,7 @@ export function LeagueView({
 
           {!rivalIntel || rivalIntel.entryId !== effectiveRivalId ? (
             <div className="rounded-2xl aces-surface-card p-6 flex items-center justify-center gap-2 text-[12.5px] font-bold">
-              <Loader2 size={16} className="animate-spin text-[#00FF87]" /> Decoding rival transfers &amp; chips…
+              <Loader2 size={16} className="animate-spin text-[#00FF87]" /> Loading rival transfers &amp; chips…
             </div>
           ) : (
             <>
@@ -425,28 +462,78 @@ export function LeagueView({
                   </div>
                 </div>
 
-                {/* 1st-Half vs 2nd-Half Chips Matrix */}
-                <div className="rounded-xl bg-white/10 p-2.5 flex flex-col gap-1.5 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white/75">Active Half Chips Available:</span>
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/70 font-mono tabular-nums px-0.5">
+                  <span>Last 5: {rivalIntel.avgLast5 == null ? '—' : `${rivalIntel.avgLast5} pts`}</span>
+                  <span>{rivalIntel.seasonTransfers} transfers</span>
+                  <span>{rivalIntel.hitsTaken} hits</span>
+                </div>
+
+                {/* Chip inventory: Set 1 (GW1–19) & Set 2 (GW20–38) */}
+                <div className="rounded-xl bg-white/10 p-2.5 flex flex-col gap-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-white/75">Chips left this half:</span>
                     <span className="font-mono font-bold text-[#F59E0B]">
                       {rivalIntel.chipsAvailable.length
-                        ? rivalIntel.chipsAvailable.map((c) => c.toUpperCase()).join(' • ')
-                        : 'None Left'}
+                        ? rivalIntel.chipsAvailable.map((c) => formatChipName(c)).join(' • ')
+                        : 'None left'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-white/70">
-                    <span>Set 1 Used (GW1-19): {rivalIntel.chipsSet1Used.join(', ') || 'None'}</span>
-                    <span>Set 2 Used (GW20-38): {rivalIntel.chipsSet2Used.join(', ') || 'None'}</span>
-                  </div>
+                  {(
+                    [
+                      { key: 'set1', title: 'Set 1 (GW1–19)', cells: rivalIntel.chipBoard.set1 },
+                      { key: 'set2', title: 'Set 2 (GW20–38)', cells: rivalIntel.chipBoard.set2 },
+                    ] as const
+                  ).map((group) => (
+                    <div key={group.key} className="flex items-center justify-between gap-2">
+                      <span className="text-white/65 shrink-0">{group.title}</span>
+                      <div className="flex items-center gap-1">
+                        {group.cells.map((cell) => {
+                          const chipTone =
+                            cell.status === 'used'
+                              ? 'bg-white/15 border-white/25 text-white'
+                              : cell.status === 'available'
+                              ? 'bg-[#00FF87]/20 border-[#00FF87]/60 text-[#00FF87]'
+                              : cell.status === 'expired'
+                              ? 'bg-transparent border-white/10 text-white/30 line-through'
+                              : 'bg-transparent border-white/15 text-white/45'
+                          const chipTitle = `${cell.fullName} — ${
+                            cell.status === 'used'
+                              ? `played GW${cell.event}`
+                              : cell.status === 'available'
+                              ? 'available now'
+                              : cell.status === 'locked'
+                              ? 'unlocks in GW20'
+                              : 'not used in Set 1'
+                          }`
+                          return (
+                            <span
+                              key={cell.name}
+                              title={chipTitle}
+                              className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold border ${chipTone}`}
+                            >
+                              {cell.label}
+                              {cell.event != null ? ` G${cell.event}` : ''}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {rivalIntel.chipTimeline.length > 0 && (
+                    <div className="text-[10.5px] text-white/65 font-mono pt-1.5 border-t border-white/10">
+                      Played: {rivalIntel.chipTimeline.map((c) => `GW${c.event} ${c.label}`).join(' • ')}
+                    </div>
+                  )}
                 </div>
               </section>
 
               {/* Post-Deadline Transfers Feed */}
               <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
                 <div className="text-[12.5px] font-extrabold flex items-center justify-between">
-                  <span>Actual Rival Transfers Feed</span>
-                  <span className="font-mono text-[11px] opacity-65">Latest Moves</span>
+                  <span>Rival Transfers</span>
+                  <span className="font-mono text-[11px] opacity-65">
+                    Latest {rivalIntel.gwTransfers.length || ''} of {rivalIntel.seasonTransfers}
+                  </span>
                 </div>
                 {rivalIntel.gwTransfers.length === 0 ? (
                   <div className="text-[12px] opacity-65">No transfers made yet this season.</div>
@@ -465,11 +552,18 @@ export function LeagueView({
                             {tr.inPlayer.web_name}
                           </span>
                         </div>
-                        {tr.isPanicHit && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#FF2882] text-white font-mono text-[10px] font-extrabold shrink-0">
-                            PANIC HIT
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {tr.isFreeHit && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#04F5FF]/20 text-[#00696E] dark:text-[#04F5FF] font-mono text-[10px] font-extrabold">
+                              FH
+                            </span>
+                          )}
+                          {tr.isPanicHit && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FF2882] text-white font-mono text-[10px] font-extrabold">
+                              -{tr.hitCost} HIT
+                            </span>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -480,11 +574,11 @@ export function LeagueView({
               <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[12.5px] font-extrabold flex items-center gap-1.5">
-                    <Flame size={14} className="text-[#F59E0B]" /> AI Rival Move Predictions
+                    <Flame size={14} className="text-[#F59E0B]" /> Predicted Rival Moves
                   </span>
                 </div>
                 {rivalIntel.predictedMoves.length === 0 ? (
-                  <p className="text-[12px] opacity-70">Rival squad is currently healthy with no forced fires.</p>
+                  <p className="text-[12px] opacity-70">No forced or likely transfers flagged — rival squad is fit.</p>
                 ) : (
                   rivalIntel.predictedMoves.map((pm, idx) => (
                     <div

@@ -273,7 +273,7 @@ export function OnboardingView({
           <label className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F5F7] px-3 py-2 border border-[#E4DDF0] cursor-pointer">
             <div>
               <div className="text-[12px] font-bold text-[#260033]">Deadline &amp; Panic Room Alerts</div>
-              <div className="text-[10.5px] text-[#5A4766]">90 &amp; 30-min reminders, injuries, fatigue &amp; idle bank</div>
+              <div className="text-[10.5px] text-[#5A4766]">90 &amp; 30-min reminders, injuries, quick turnarounds &amp; idle bank</div>
             </div>
             <input
               type="checkbox"

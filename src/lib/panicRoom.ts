@@ -54,11 +54,13 @@ export function computePanicRoomAlerts(params: {
         id: `lineup-${pk.element}`,
         category: 'LINEUP RISK',
         title: `${pk.player.web_name} (${pk.player.teamObj?.short_name || ''}) — ${lp.statusLabel}`,
-        detail: lp.clubFatigueRisk
-          ? `Club has <72h turnaround (${lp.hoursRest}h rest). Start probability ${lp.startProb}%.`
-          : `Projected start probability dropped to ${lp.startProb}% in 20-Team Lineups.`,
+        detail: lp.newsNote
+          ? lp.newsNote
+          : lp.clubFatigueRisk
+          ? `Club has a quick turnaround (${lp.hoursRest}h rest). Estimated ${lp.startProb}% to start.`
+          : `Estimated ${lp.startProb}% to start in Predicted Lineups.`,
         severity: lp.startProb < 55 ? 'critical' : 'warning',
-        actionLabel: 'Check 20-Team Lineups',
+        actionLabel: 'Check Predicted Lineups',
         actionTarget: 'lineups',
       })
     }

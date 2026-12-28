@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import intelHandler from './api/intel-feed.js'
 import lineupsHandler from './api/predicted-lineups.js'
 import fplBatchHandler from './api/fpl-batch.js'
+import fplBatchHistoryHandler from './api/fpl-batch-history.js'
 
 const FPL_BASE = 'https://fantasy.premierleague.com/api'
 const cache = new Map()
@@ -104,6 +105,10 @@ function fplProxyPlugin() {
     if (urlObj.pathname === '/api/fpl-batch/picks') {
       const query = Object.fromEntries(urlObj.searchParams.entries())
       return fplBatchHandler({ method: req.method, query }, adaptNodeRes(res))
+    }
+    if (urlObj.pathname === '/api/fpl-batch/history') {
+      const query = Object.fromEntries(urlObj.searchParams.entries())
+      return fplBatchHistoryHandler({ method: req.method, query }, adaptNodeRes(res))
     }
 
     const subPath = urlObj.pathname.replace(/^\/api\/fpl\/?/, '') + urlObj.search

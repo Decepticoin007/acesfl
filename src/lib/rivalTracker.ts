@@ -1,27 +1,60 @@
-// Rival Spy Engine: Actual Transfers Feed, Chronological 1-5 FT & Chip Matrix,
-// Squad Overlap %, AI Rival Move Predictions & Pre-Deadline Captaincy Poll
+// Rival Spy Engine: Actual Transfers Feed, Chip Timeline & Active-Half Inventory,
+// Symmetric Squad Overlap, Recent Form, Predicted Rival Moves & Captaincy Poll
 import { computeChipStatus, estimateFreeTransfers } from './xpEngine.js'
 import type { PlayerProjection } from './quantEngine'
+import { CHIP_ORDER, formatChip, formatChipName } from '../utils/clubColors'
+
+export type ChipBoardStatus = 'used' | 'available' | 'locked' | 'expired'
+
+export interface RivalChipCell {
+  name: string
+  label: string
+  fullName: string
+  event: number | null
+  status: ChipBoardStatus
+}
+
+export interface RivalChipEvent {
+  name: string
+  label: string
+  fullName: string
+  event: number
+  set: 1 | 2
+}
 
 export interface RivalSpyIntel {
   entryId: string
   entryName: string
   playerName: string
+  overallRank: number | null
+  totalPoints: number | null
+  gwPoints: number
+  avgLast5: number | null
+  seasonTransfers: number
+  hitsTaken: number
   remainingFts: number
   chipsSet1Used: string[]
   chipsSet2Used: string[]
   chipsAvailable: string[]
+  chipTimeline: RivalChipEvent[]
+  chipBoard: { set1: RivalChipCell[]; set2: RivalChipCell[] }
   overlapPct: number
   sharedCount: number
+  sharedNames: string[]
+  rivalOnlyNames: string[]
+  myOnlyNames: string[]
   gwTransfers: Array<{
     gw: number
     inPlayer: any
     outPlayer: any
     time: string
+    hitCost: number
     isPanicHit: boolean
+    isFreeHit: boolean
   }>
   predictedMoves: Array<{
     outName: string
+    outId: number | null
     reason: string
     urgency: 'high' | 'medium'
   }>
@@ -38,6 +71,24 @@ export interface CaptainPollEntry {
   userPickCount: number
 }
 
+const SET_1_END = 19
+
+function buildChipBoard(chips: any[], currentGw: number) {
+  const makeSet = (set: 1 | 2): RivalChipCell[] =>
+    CHIP_ORDER.map((name) => {
+      const inSet = chips.find((c) =>
+        c?.name === name && (set === 1 ? Number(c.event) <= SET_1_END : Number(c.event) > SET_1_END)
+      )
+      const event = inSet ? Number(inSet.event) : null
+      let status: ChipBoardStatus
+      if (event != null) status = 'used'
+      else if (set === 1) status = currentGw <= SET_1_END ? 'available' : 'expired'
+      else status = currentGw > SET_1_END ? 'available' : 'locked'
+      return { name, label: formatChip(name), fullName: formatChipName(name), event, status }
+    })
+  return { set1: makeSet(1), set2: makeSet(2) }
+}
+
 export function analyzeRivalIntel(params: {
   rivalRow: any
   rivalHistory: any
@@ -50,81 +101,180 @@ export function analyzeRivalIntel(params: {
   const { rivalRow, rivalHistory, rivalTransfers, mySquadIds, currentGw, index, projections } = params
   const rivalPicks = rivalRow?.squad?.picks || []
   const rivalIds = new Set<number>(rivalPicks.map((p: any) => p.element))
-  const mySet = new Set<number>(mySquadIds)
+  const mySet = new Set<number>(mySquadIds || [])
 
-  let sharedCount = 0
+  const sharedIds: number[] = []
   for (const id of mySet) {
-    if (rivalIds.has(id)) sharedCount++
+    if (rivalIds.has(id)) sharedIds.push(id)
   }
-  const overlapPct = mySet.size > 0 ? Math.round((sharedCount / mySet.size) * 100) : 0
+  const sharedCount = sharedIds.length
+  const unionSize = new Set([...mySet, ...rivalIds]).size
+  const overlapPct = unionSize > 0 ? Math.round((sharedCount / unionSize) * 100) : 0
+
+  const sharedNames = sharedIds
+    .map((id) => index.players.get(id)?.web_name || `#${id}`)
+    .sort((a, b) => a.localeCompare(b))
+  const nameList = (ids: Set<number>, exclude: Set<number>) =>
+    [...ids]
+      .filter((id) => !exclude.has(id))
+      .map((id) => index.players.get(id)?.web_name || `#${id}`)
+      .sort((a, b) => a.localeCompare(b))
+  const rivalOnlyNames = nameList(rivalIds, mySet)
+  const myOnlyNames = nameList(mySet, rivalIds)
 
   const nextPlanGw = currentGw + 1
   const remainingFts = rivalHistory ? estimateFreeTransfers(rivalHistory, nextPlanGw) : 1
   const chipStatus = computeChipStatus(rivalHistory, currentGw)
 
-  // Map GW transfer costs from history so we can tag PANIC HIT on post-deadline moves
+  const historyCurrent = [...(rivalHistory?.current || [])].sort(
+    (a: any, b: any) => Number(a.event || 0) - Number(b.event || 0)
+  )
+  const latest = historyCurrent[historyCurrent.length - 1]
+  const last5 = historyCurrent.slice(-5)
+  const avgLast5 = last5.length
+    ? Math.round((last5.reduce((s: number, h: any) => s + Number(h.points || 0), 0) / last5.length) * 10) / 10
+    : null
+  const seasonTransfers = historyCurrent.reduce((s: number, h: any) => s + Number(h.event_transfers || 0), 0)
+  const hitsTaken = historyCurrent.reduce(
+    (s: number, h: any) => s + Math.round(Number(h.event_transfers_cost || 0) / 4),
+    0
+  )
+
+  const chips = [...(rivalHistory?.chips || [])]
+    .filter((c: any) => c?.name && c?.event != null)
+    .sort((a: any, b: any) => Number(a.event) - Number(b.event))
+  const chipTimeline: RivalChipEvent[] = chips.map((c: any) => ({
+    name: c.name,
+    label: formatChip(c.name),
+    fullName: formatChipName(c.name),
+    event: Number(c.event),
+    set: Number(c.event) <= SET_1_END ? 1 : 2,
+  }))
+  const chipBoard = buildChipBoard(chips, currentGw)
+
+  // Map GW transfer costs from history so we can tag hits on moves
   const gwHitMap = new Map<number, number>()
-  for (const h of rivalHistory?.current || []) {
-    if ((h.event_transfers_cost || 0) > 0) gwHitMap.set(h.event, h.event_transfers_cost)
+  const gwChipMap = new Map<number, string>()
+  for (const h of historyCurrent) {
+    if ((h.event_transfers_cost || 0) > 0) gwHitMap.set(Number(h.event), Number(h.event_transfers_cost))
   }
+  for (const c of chips) gwChipMap.set(Number(c.event), c.name)
 
   const recentTransfers = [...(rivalTransfers || [])]
     .sort((a, b) => (b.event || 0) - (a.event || 0) || Date.parse(b.time || '') - Date.parse(a.time || ''))
-    .slice(0, 8)
-    .map((t) => ({
-      gw: t.event,
-      inPlayer: index.players.get(t.element_in) || { web_name: `#${t.element_in}`, posLabel: '' },
-      outPlayer: index.players.get(t.element_out) || { web_name: `#${t.element_out}`, posLabel: '' },
-      time: t.time,
-      isPanicHit: (gwHitMap.get(t.event) || 0) > 0,
-    }))
+    .slice(0, 12)
+    .map((t) => {
+      const hitCost = gwHitMap.get(Number(t.event)) || 0
+      return {
+        gw: t.event,
+        inPlayer: index.players.get(t.element_in) || { web_name: `#${t.element_in}`, posLabel: '' },
+        outPlayer: index.players.get(t.element_out) || { web_name: `#${t.element_out}`, posLabel: '' },
+        time: t.time,
+        hitCost,
+        isPanicHit: hitCost > 0,
+        isFreeHit: gwChipMap.get(Number(t.event)) === 'freehit',
+      }
+    })
 
-  // AI Rival Move Predictions from flagged/low-xP assets in rival's squad
-  const predictedMoves: Array<{ outName: string; reason: string; urgency: 'high' | 'medium' }> = []
-  for (const pk of rivalPicks) {
-    const pl = pk.player
-    const proj = projections?.byPlayer?.get(pk.element)
-    const status = String(pl.status || '').toLowerCase()
-    if (['i', 's', 'u', 'n'].includes(status) && (pl.chance_of_playing_next_round == null || pl.chance_of_playing_next_round === 0)) {
-      predictedMoves.push({
-        outName: pl.web_name,
-        reason: pl.news || `${status.toUpperCase()} flag — forced sell target`,
-        urgency: 'high',
-      })
-    } else if (pl.chance_of_playing_next_round === 0) {
-      predictedMoves.push({
-        outName: pl.web_name,
-        reason: pl.news || '0% chance of playing — forced sell target',
-        urgency: 'high',
-      })
-    } else if (pl.chance_of_playing_next_round != null && pl.chance_of_playing_next_round <= 50) {
-      predictedMoves.push({
-        outName: pl.web_name,
-        reason: `${pl.chance_of_playing_next_round}% flag — high transfer-out probability`,
-        urgency: 'high',
-      })
-    } else if (proj && pk.isStarter && proj.fourGwXp < 11) {
-      predictedMoves.push({
-        outName: pl.web_name,
-        reason: `Low 4-GW projection (${proj.fourGwXp.toFixed(1)} xP)`,
-        urgency: 'medium',
-      })
+  // Rival move predictions: combine official FPL flags with projections & fixtures
+  const candidates = new Map<number, { outName: string; outId: number; reason: string; urgency: 'high' | 'medium'; xp: number }>()
+  const addCandidate = (
+    id: number,
+    outName: string,
+    reason: string,
+    urgency: 'high' | 'medium',
+    xp: number
+  ) => {
+    const existing = candidates.get(id)
+    if (!existing || (existing.urgency === 'medium' && urgency === 'high')) {
+      candidates.set(id, { outName, outId: id, reason, urgency, xp })
     }
   }
+
+  for (const pk of rivalPicks) {
+    const pl = pk.player
+    if (!pl) continue
+    const pos = Number(pl.element_type || 0)
+    const proj = projections?.byPlayer?.get(pk.element)
+    const status = String(pl.status || '').toLowerCase()
+    const chance = pl.chance_of_playing_next_round
+    const xp = Number(proj?.fourGwXp ?? 0)
+
+    if (status === 'u' || status === 'n' || chance === 0) {
+      addCandidate(
+        pk.element,
+        pl.web_name,
+        pl.news || 'Unavailable — forced replacement',
+        'high',
+        xp
+      )
+      continue
+    }
+    if (status === 'i' || status === 's') {
+      addCandidate(pk.element, pl.web_name, pl.news || 'Injured / suspended — forced sell', 'high', xp)
+      continue
+    }
+    if (status === 'd' || (chance != null && chance <= 50)) {
+      addCandidate(
+        pk.element,
+        pl.web_name,
+        pl.news || `${chance ?? 50}% chance of playing — rotation/doubt risk`,
+        'high',
+        xp
+      )
+      continue
+    }
+
+    if (proj && pk.isStarter) {
+      const fixtureGws = Object.keys(proj.gwFixtures || {})
+        .map(Number)
+        .sort((a, b) => a - b)
+      const nextGw = fixtureGws[0]
+      if (nextGw != null && (proj.gwFixtures[nextGw] || []).length === 0) {
+        addCandidate(pk.element, pl.web_name, `Blank in GW${nextGw} — no fixture`, 'medium', xp)
+        continue
+      }
+      // Position-aware floor: a cheap rotation defender/GK is a sell candidate on low xP
+      if (xp < 11) {
+        addCandidate(
+          pk.element,
+          pl.web_name,
+          `Low 4-GW projection (${xp.toFixed(1)} xP${pos === 1 ? ', GK' : ''})`,
+          'medium',
+          xp
+        )
+      }
+    }
+  }
+
+  const predictedMoves = [...candidates.values()]
+    .sort((a, b) => (a.urgency === b.urgency ? a.xp - b.xp : a.urgency === 'high' ? -1 : 1))
+    .slice(0, 4)
 
   const capPick = rivalRow?.squad?.captain
   return {
     entryId: String(rivalRow.entry),
     entryName: rivalRow.entry_name || `Team #${rivalRow.entry}`,
     playerName: rivalRow.player_name || '',
+    overallRank: latest?.overall_rank ?? rivalRow.rank ?? null,
+    totalPoints: latest?.total_points ?? rivalRow.total ?? null,
+    gwPoints: rivalRow?.squad?.netPoints ?? rivalRow.event_total ?? 0,
+    avgLast5,
+    seasonTransfers,
+    hitsTaken,
     remainingFts,
     chipsSet1Used: chipStatus.set1Used,
     chipsSet2Used: chipStatus.set2Used,
     chipsAvailable: chipStatus.available,
+    chipTimeline,
+    chipBoard,
     overlapPct,
     sharedCount,
+    sharedNames,
+    rivalOnlyNames,
+    myOnlyNames,
     gwTransfers: recentTransfers,
-    predictedMoves: predictedMoves.slice(0, 3),
+    predictedMoves,
     captainName: capPick?.player?.web_name || '—',
     captainId: capPick?.element || null,
   }

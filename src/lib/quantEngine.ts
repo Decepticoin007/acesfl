@@ -532,7 +532,8 @@ export function computeQuantProjections(
     const xg90 = xg90Raw * sampleWeight + priorXg * (1 - sampleWeight)
     const xa90 = xa90Raw * sampleWeight + priorXa * (1 - sampleWeight)
 
-    const defcon90 = parseFloat(p.defensive_contribution_per_90 || '0')
+    // GKPs never earn DEFCON points, so they carry no expected defensive-contribution value.
+    const defcon90 = pos === 1 ? 0 : parseFloat(p.defensive_contribution_per_90 || '0')
     const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.7 * (1 - sampleWeight) : 0
     const bonus90 =
       ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.14 : 0.09) * (1 - sampleWeight)

@@ -8,9 +8,19 @@ import intelHandler, {
 } from '../api/intel-feed.js'
 import lineupsHandler, {
   LEGAL_FORMATIONS,
+  analyzeNewsSignals,
   computePredictedLineupsPayload,
   pickStartingEleven,
 } from '../api/predicted-lineups.js'
+import fplBatchHistoryHandler, {
+  fetchHistoriesBatch,
+  trimHistory,
+} from '../api/fpl-batch-history.js'
+import {
+  parseRedditTitles,
+  parseRssTitles,
+  parseXTitles,
+} from '../api/_lib/lineupNews.js'
 import worker from '../cloudflare-worker/worker.js'
 
 function createRes() {
@@ -265,9 +275,10 @@ describe('predicted lineups', () => {
     expect(ars.formation).toMatch(/^\d-\d-\d$/)
     const gk = ars.starters.find((x: any) => x.element_type === 1)
     expect(gk.startProb).toBe(95)
+    expect(gk.statusLabel).toBe('95% start')
     const outfielder = ars.starters.find((x: any) => x.element_type !== 1)
-    expect(outfielder.startProb).toBeLessThan(95)
-    expect(outfielder.statusLabel).toContain('<72h Risk')
+    expect(outfielder.startProb).toBe(78)
+    expect(outfielder.statusLabel).toBe('78% start · 53h rest')
     for (const club of payload.clubs) {
       const counts = { 2: 0, 3: 0, 4: 0 }
       for (const s of club.starters) if (s.element_type !== 1) counts[s.element_type]++
@@ -280,6 +291,95 @@ describe('predicted lineups', () => {
     const tot = payload.clubs.find((c: any) => c.id === 3)
     expect(tot.starters).toEqual([])
     expect(tot.formation).toBe('—')
+  })
+
+  it('blends FPL start counts with the minutes fallback', () => {
+    const events = [
+      ...Array.from({ length: 17 }, (_, i) => ({ id: i + 1, finished: true })),
+      { id: 18, is_next: true },
+    ]
+    const teams = [{ id: 1, name: 'Arsenal', short_name: 'ARS' }]
+    const base = {
+      team: 1,
+      element_type: 3,
+      web_name: 'Player',
+      minutes: 1200,
+      now_cost: 55,
+      status: 'a',
+      chance_of_playing_next_round: null,
+      news: '',
+      ep_next: '4.0',
+    }
+    const elements = [
+      { ...base, id: 10, element_type: 1, web_name: 'Keeper', starts: 17, minutes: 1530 },
+      { ...base, id: 1, web_name: 'Always', starts: 17, minutes: 1530 },
+      { ...base, id: 2, web_name: 'Rotation', starts: 10, minutes: 950 },
+      { ...base, id: 3, web_name: 'SuperSub', starts: 0, minutes: 510 },
+      { ...base, id: 4, web_name: 'Legacy', minutes: 1530 },
+    ]
+    const payload = computePredictedLineupsPayload({ events, teams, elements }, [])
+    const byId = new Map(payload.clubs[0].starters.concat(payload.clubs[0].watchlist).map((p: any) => [p.id, p]))
+    expect((byId.get(1) as any).startProb).toBe(93)
+    expect((byId.get(2) as any).startProb).toBe(60)
+    expect((byId.get(3) as any).startProb).toBeLessThanOrEqual(35)
+    expect((byId.get(4) as any).startProb).toBe(95)
+  })
+
+  it('applies public team-news signals to start probabilities', () => {
+    const events = [
+      ...Array.from({ length: 17 }, (_, i) => ({ id: i + 1, finished: true })),
+      { id: 18, is_next: true },
+    ]
+    const teams = [{ id: 1, name: 'Arsenal', short_name: 'ARS' }]
+    const base = {
+      team: 1,
+      element_type: 3,
+      minutes: 1530,
+      starts: 17,
+      now_cost: 55,
+      status: 'a',
+      chance_of_playing_next_round: null,
+      news: '',
+      ep_next: '4.0',
+      first_name: 'Test',
+      second_name: 'Player',
+    }
+    const elements = [
+      { ...base, id: 10, element_type: 1, web_name: 'Keeper' },
+      { ...base, id: 1, web_name: 'Ruledout' },
+      { ...base, id: 2, web_name: 'Doubtful' },
+      { ...base, id: 3, web_name: 'Fitagain' },
+      { ...base, id: 4, web_name: 'Quiet' },
+    ]
+    const newsItems = [
+      { source: 'FFScout', title: 'Arsenal press conference: Ruledout ruled out with hamstring injury' },
+      { source: 'BBC Football', title: 'Doubtful a doubt for Arsenal after knock' },
+      { source: 'r/FantasyPL', title: 'Fitagain fit to start after injury scare' },
+      { source: 'Sky Sports', title: 'Unrelated transfer gossip' },
+    ]
+    const signals = analyzeNewsSignals({ elements }, newsItems)
+    expect(signals.get(1)?.impact).toBe('out')
+    expect(signals.get(2)?.impact).toBe('doubt')
+    expect(signals.get(3)?.impact).toBe('positive')
+    expect(signals.has(4)).toBe(false)
+
+    const payload = computePredictedLineupsPayload({ events, teams, elements }, [], { newsItems })
+    const all = new Map(payload.clubs[0].starters.concat(payload.clubs[0].watchlist).map((p: any) => [p.id, p]))
+    const ruled = all.get(1) as any
+    expect(ruled.startProb).toBe(0)
+    expect(ruled.statusLabel).toBe('Out')
+    expect(ruled.newsNote).toContain('FFScout')
+    const doubtful = all.get(2) as any
+    expect(doubtful.startProb).toBe(45)
+    expect(doubtful.newsNote).toContain('BBC Football')
+    const fit = all.get(3) as any
+    expect(fit.startProb).toBe(93)
+    expect(fit.newsImpact).toBe('positive')
+    expect(fit.newsNote).toContain('r/FantasyPL')
+    const quiet = all.get(4) as any
+    expect(quiet.startProb).toBe(93)
+    expect(quiet.newsNote).toBeNull()
+    expect(payload.newsMatched).toBeGreaterThanOrEqual(3)
   })
 
   it('handler returns 502 without leaking details on upstream failure', async () => {
@@ -363,6 +463,79 @@ describe('fpl batch picks handler', () => {
     expect(state.status).toBe(502)
     expect(state.headers['cache-control']).toBe('no-store')
     await expect(fetchPicksBatch([1], 17)).rejects.toThrow()
+  })
+})
+
+describe('lineup news helpers', () => {
+  it('parses RSS, Reddit JSON and X timeline titles safely', () => {
+    const rss = `<rss><channel><item><title><![CDATA[Presser: <b>Saka</b> fit]]></title></item></channel></rss>`
+    expect(parseRssTitles(rss)).toEqual(['Presser: Saka fit'])
+    const reddit = JSON.stringify({
+      data: {
+        children: [
+          { data: { title: 'Stickied', stickied: true } },
+          { data: { title: 'Salah injury doubt' } },
+        ],
+      },
+    })
+    expect(parseRedditTitles(reddit)).toEqual(['Salah injury doubt'])
+    const x = `<p class="timeline-Tweet-text">Haaland back in training</p>`
+    expect(parseXTitles(x)).toEqual(['Haaland back in training'])
+    expect(parseXTitles('not json')).toEqual([])
+    expect(parseRedditTitles('{bad json')).toEqual([])
+  })
+})
+
+describe('fpl batch history handler', () => {
+  it('trims histories to chips and gameweek summaries', () => {
+    const trimmed = trimHistory({
+      chips: [{ name: 'bboost', event: 5, time: 't' }],
+      current: [{ event: 4, points: 60, event_transfers: 2, event_transfers_cost: 4, extra: 'drop' }],
+      past: [{ season_name: 'x' }],
+    })
+    expect(trimmed.chips).toEqual([{ name: 'bboost', event: 5, time: 't' }])
+    expect(trimmed.current[0]).toMatchObject({ event: 4, points: 60, event_transfers: 2, event_transfers_cost: 4 })
+    expect((trimmed.current[0] as any).extra).toBeUndefined()
+  })
+
+  it('validates ids, dedupes, tolerates 404 and reports partial failures', async () => {
+    for (const query of [{}, { ids: '' }, { ids: 'abc,def' }]) {
+      const { res, state } = createRes()
+      await fplBatchHistoryHandler({ method: 'GET', query }, res)
+      expect(state.status).toBe(400)
+    }
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/entry/2/')) return jsonResponse({ detail: 'Not found' }, 404)
+      if (url.includes('/entry/3/')) return new Response('busy', { status: 503 })
+      return jsonResponse({ chips: [{ name: 'wildcard', event: 7, time: 't' }], current: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { res, state } = createRes()
+    await fplBatchHistoryHandler({ method: 'GET', query: { ids: '1, 1, 2, 3, nope' } }, res)
+    expect(state.status).toBe(200)
+    expect(state.body.count).toBe(1)
+    expect(state.body.histories['1'].chips[0].name).toBe('wildcard')
+    expect(state.body.histories['2']).toBeUndefined()
+    expect(state.body.unavailable).toEqual(['3'])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline')
+      })
+    )
+    await expect(fetchHistoriesBatch(['9'])).rejects.toThrow()
+  })
+
+  it('caps the batch at MAX_BATCH_IDS', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ chips: [], current: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const ids = Array.from({ length: 60 }, (_, i) => String(i + 1)).join(',')
+    const { res, state } = createRes()
+    await fplBatchHistoryHandler({ method: 'GET', query: { ids } }, res)
+    expect(state.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(50)
   })
 })
 

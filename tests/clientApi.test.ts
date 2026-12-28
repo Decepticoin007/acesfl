@@ -116,9 +116,40 @@ describe('fplApi picks helpers', () => {
     ])
   })
 
+  it('getBatchHistories uses the batch route, retries unavailable ids and trims fallbacks', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url)
+        if (url.startsWith('/api/fpl-batch/history')) {
+          return json({
+            count: 1,
+            histories: { '1': { chips: [{ name: 'bboost', event: 4 }], current: [] } },
+            unavailable: ['2'],
+          })
+        }
+        if (url.includes('/entry/2/')) {
+          return json({ chips: [{ name: 'wildcard', event: 7 }], current: [{ event: 7 }], past: [] })
+        }
+        return json({}, 500)
+      })
+    )
+    const res = await fplApi.getBatchHistories(['1', '2', 'bad'])
+    expect(res).toEqual({
+      '1': { chips: [{ name: 'bboost', event: 4 }], current: [] },
+      '2': { chips: [{ name: 'wildcard', event: 7 }], current: [{ event: 7 }] },
+    })
+    expect(calls).toEqual([
+      '/api/fpl-batch/history?ids=1,2',
+      '/api/fpl/entry/2/history/',
+    ])
+  })
+
   it('clears stale season caches when the season signature changes', () => {
     store.set('acesfl_gw_snapshot_17', 'x')
     store.set('acesfl_calib_17', 'y')
+    store.set('acesfl_chip_cache_v1', 'z')
     store.set('unrelated_key', 'keep')
     const bootstrap = {
       events: [{ deadline_time: '2026-08-21T17:30:00Z' }],
@@ -132,6 +163,7 @@ describe('fplApi picks helpers', () => {
     expect(checkAndClearStaleSeasonCache(newSeason)).toBe(true)
     expect(store.has('acesfl_gw_snapshot_17')).toBe(false)
     expect(store.has('acesfl_calib_17')).toBe(false)
+    expect(store.has('acesfl_chip_cache_v1')).toBe(false)
     expect(store.get('unrelated_key')).toBe('keep')
   })
 })

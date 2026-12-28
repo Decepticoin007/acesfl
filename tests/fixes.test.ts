@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as Q from '../src/lib/quantEngine'
-import { runCorrelatedMonteCarlo } from '../src/lib/winProbability'
 import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../src/lib/liveEngine.js'
 import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
@@ -27,47 +26,6 @@ describe('prediction record', () => {
   it('scores a real prediction against the fielded picks', () => {
     Q.savePreDeadlineSnapshot(5, '2026-01-02T00:00:00Z', projections, Date.parse('2026-01-01'))
     expect(Q.recordOutcome(5, picks, events).logs[0]).toMatchObject({ predictedXp: 12, actualPts: 2, absError: 10 })
-  })
-})
-
-describe('live simulation', () => {
-  const live = { id: 1, team_h: 1, team_a: 2, started: true, minutes: 89, team_h_score: 0, team_a_score: 0 }
-  const done = { id: 2, team_h: 3, team_a: 4, started: true, finished: true, minutes: 90 }
-  const pick = (element: number, team: number, points: number, fx: any) => ({
-    element,
-    effectiveMultiplier: 1,
-    effectivePoints: points,
-    player: { element_type: 3, team },
-    stat: { teamFixtures: [fx], minutes: 89, livePoints: points },
-  })
-  const run = (myPts: number, rivalPts: number) => {
-    const mine: any = pick(1, 1, myPts, live)
-    // the live total already holds his clean-sheet point
-    mine.stat.breakdown = [{ fixtureId: 1, stats: [{ identifier: 'clean_sheets', points: 1, value: 1 }] }]
-    const me = { netPoints: myPts, picks: [mine] }
-    const rival = { netPoints: rivalPts, picks: [pick(2, 3, rivalPts, done)] }
-    return runCorrelatedMonteCarlo({
-      myTeamId: '1',
-      mySquad: me,
-      leagueRows: [
-        { entry: 2, squad: rival, liveTotal: rivalPts },
-        { entry: 1, squad: me, liveTotal: myPts },
-      ],
-      gw: 17,
-      totalGwsRemaining: 21,
-      projections: { byPlayer: new Map() },
-      matchProbsByFixture: new Map(),
-    })
-  }
-  it('does not award points twice: 1 behind at minute 89 is a long shot', () => {
-    expect(run(6, 7).liveGwH2HWinPct!).toBeLessThan(10)
-  })
-  it('gives the same answer for the same input', () => {
-    expect(run(6, 7)).toEqual(run(6, 7))
-  })
-  it('returns no figure rather than a made-up 50% without a league', () => {
-    const r = runCorrelatedMonteCarlo({ myTeamId: '1', mySquad: null, leagueRows: [], gw: 1, totalGwsRemaining: 37, projections: { byPlayer: new Map() }, matchProbsByFixture: new Map() })
-    expect(r.liveGwH2HWinPct).toBeNull()
   })
 })
 
@@ -148,6 +106,40 @@ describe('squad rules', () => {
   it('does not let What-If add an award twice', () => {
     const stat = { totalFixtures: 1, cleanSheets: 1, defconAwarded: true, minutes: 90 }
     expect(getSimDeltaForPlayer({ element_type: 2 }, { cleanSheet: 1, defcon: true, played: true }, stat)).toBe(0)
+  })
+  it('never awards What-If DEFCON points to goalkeepers', () => {
+    const stat = { totalFixtures: 1, minutes: 90, cleanSheets: 0 }
+    expect(getSimDeltaForPlayer({ element_type: 1 }, { defcon: true }, stat)).toBe(0)
+    // GK still gets clean sheet (4) and goals (10)
+    expect(getSimDeltaForPlayer({ element_type: 1 }, { defcon: true, cleanSheet: 1, goals: 1 }, stat)).toBe(14)
+    // Defenders, midfielders and forwards can all earn DEFCON
+    for (const element_type of [2, 3, 4]) {
+      expect(getSimDeltaForPlayer({ element_type }, { defcon: true }, stat)).toBe(2)
+    }
+  })
+  it('projects no DEFCON for goalkeepers in the xP engine', () => {
+    const events = Array.from({ length: 38 }, (_, i) => ({
+      id: i + 1,
+      finished: i < 10,
+      is_next: i === 10,
+      deadline_time: new Date(Date.UTC(2027, 0, 2 + (i - 10) * 7)).toISOString(),
+    }))
+    const gk = {
+      id: 1, team: 1, element_type: 1, minutes: 900, starts: 10, now_cost: 50,
+      expected_goals_per_90: '0', expected_assists_per_90: '0', defensive_contribution_per_90: '14',
+      saves: 30, clean_sheets: 4, bonus: 3,
+    }
+    const bootstrap = {
+      teams: [{ id: 1, short_name: 'A' }, { id: 2, short_name: 'B' }],
+      events,
+      elements: [gk],
+    }
+    const fixtures = [11, 12].map((g) => ({ id: g, event: g, team_h: 1, team_a: 2 }))
+    const out = Q.computeQuantProjections(bootstrap, fixtures, 11, 2)
+    const proj = out.byPlayer.get(1)!
+    expect(proj.defcon90).toBe(0)
+    expect(proj.nextBreakdown!.xDEFCON).toBe(0)
+    expect(proj.fourGwXdc).toBe(0)
   })
 })
 

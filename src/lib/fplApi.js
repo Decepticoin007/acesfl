@@ -107,7 +107,7 @@ export function checkAndClearStaleSeasonCache(bootstrap) {
       const keysToRemove = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
-        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_'))) {
+        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_') || k.startsWith('acesfl_chip_'))) {
           keysToRemove.push(k)
         }
       }
@@ -205,6 +205,48 @@ export const fplApi = {
           out[id] = await getJson(`entry/${id}/event/${gw}/picks/`)
         } catch {
           // Skip unavailable team (e.g. 404 before the gameweek opens)
+        }
+      }
+    })
+    await Promise.all(workers)
+    return out
+  },
+
+  async getBatchHistories(teamIds) {
+    const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
+    if (cleanIds.length === 0) return {}
+
+    const out = {}
+    let retryIds = cleanIds
+
+    try {
+      const url = `${API_ROOT}/fpl-batch/history?ids=${cleanIds.join(',')}`
+      const data = await getJsonUrl(url, { timeoutMs: 9000, retries: 0 })
+      if (data && typeof data.histories === 'object' && data.histories !== null) {
+        Object.assign(out, data.histories)
+        const unavailable = new Set(
+          Array.isArray(data.unavailable) ? data.unavailable.map(String) : []
+        )
+        retryIds = cleanIds.filter((id) => unavailable.has(id))
+        if (retryIds.length === 0) return out
+      }
+    } catch {
+      // Fall through to the per-team fallback below
+    }
+
+    let idx = 0
+    const limit = 5
+    const workers = Array.from({ length: Math.min(limit, retryIds.length) }, async () => {
+      while (idx < retryIds.length) {
+        const id = retryIds[idx++]
+        try {
+          const hist = await getJson(`entry/${id}/history/`)
+          out[id] = {
+            chips: Array.isArray(hist?.chips) ? hist.chips : [],
+            current: Array.isArray(hist?.current) ? hist.current : [],
+          }
+        } catch {
+          // Skip unavailable team
         }
       }
     })

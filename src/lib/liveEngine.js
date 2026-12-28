@@ -191,17 +191,21 @@ export function computeLivePlayerStats(liveData, fixtures, index) {
 export function getSimDeltaForPlayer(player, simOverride, stat) {
   if (!simOverride || !player) return 0
   let delta = 0
-  delta += (simOverride.goals || 0) * (GOAL_POINTS[player.element_type] || 4)
+  const pos = Number(player.element_type)
+  // Official FPL scoring: DEFCON (+2) exists only for DEF (10 actions) and MID/FWD (12 actions).
+  // Goalkeepers score saves (1 pt per 3), not defensive contribution.
+  const defconEligible = pos === 2 || pos === 3 || pos === 4
+  delta += (simOverride.goals || 0) * (GOAL_POINTS[pos] || 4)
   delta += (simOverride.assists || 0) * 3
   // never add something the live score already contains (single-fixture weeks)
   const single = !stat || (stat.totalFixtures || 0) <= 1
   const csHeld = single && (stat?.cleanSheets || 0) > 0
-  delta += csHeld ? 0 : (simOverride.cleanSheet || 0) * (CS_POINTS[player.element_type] || 0)
+  delta += csHeld ? 0 : (simOverride.cleanSheet || 0) * (CS_POINTS[pos] || 0)
   delta += simOverride.bonus || 0
-  delta += simOverride.defcon && !(single && stat?.defconAwarded) ? 2 : 0
+  delta += simOverride.defcon && defconEligible && !(single && stat?.defconAwarded) ? 2 : 0
   delta += (simOverride.yellow || 0) * -1
   delta += (simOverride.red || 0) * -3
-  delta += simOverride.played && player.element_type && !(single && (stat?.minutes || 0) >= 60) ? 2 : 0
+  delta += simOverride.played && pos && !(single && (stat?.minutes || 0) >= 60) ? 2 : 0
   return delta
 }
 

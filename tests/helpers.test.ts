@@ -361,9 +361,9 @@ describe('rival intel and captain poll', () => {
       currentGw: 17,
       index: { players: new Map(), teams: new Map() },
     })
-    expect(intel.overlapPct).toBe(50)
+    expect(intel.overlapPct).toBe(33)
     expect(intel.predictedMoves[0]).toMatchObject({ outName: 'Out Star', urgency: 'high' })
-    expect(intel.predictedMoves[0].reason).toContain('I flag')
+    expect(intel.predictedMoves[0].reason).toContain('forced sell')
     expect(intel.captainName).toBe('Cap')
   })
 

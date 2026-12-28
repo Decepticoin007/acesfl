@@ -313,7 +313,7 @@ export function PlannerView({
                 <SlidersHorizontal size={14} className="text-[#04F5FF]" /> Live What-If Matchday Sandbox
               </div>
               <div className="text-[11px] text-white/75">
-                Simulating goals, CS &amp; DEFCON updates Standings &amp; Monte Carlo Win % instantly
+                Simulate goals, assists, clean sheets &amp; DEFCON to update live standings (GK: no DEFCON)
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -360,9 +360,9 @@ export function PlannerView({
                     {[
                       { key: 'goals', label: 'G' },
                       { key: 'assists', label: 'A' },
-                      { key: 'cleanSheet', label: 'CS' },
+                      ...(pick.player.element_type !== 4 ? [{ key: 'cleanSheet', label: 'CS' }] : []),
                       { key: 'bonus', label: 'B' },
-                      { key: 'defcon', label: 'DC' },
+                      ...(pick.player.element_type >= 2 ? [{ key: 'defcon', label: 'DC' }] : []),
                     ].map((btn) => {
                       const val = sim[btn.key] || 0
                       return (
@@ -397,7 +397,7 @@ export function PlannerView({
       {subTab === 'lineups' && (
         <div className="flex flex-col gap-3">
           <div className="rounded-2xl bg-[var(--aces-header-start)] text-white px-3.5 py-2.5 flex items-center justify-between text-[11.5px]">
-            <span className="font-extrabold">GW{lineupsData?.gw || planGw} • 20-Team Predicted Lineups</span>
+            <span className="font-extrabold">GW{lineupsData?.gw || planGw} • Predicted Lineups</span>
             <span className="font-mono text-[#00FF87]">
               {loadingLineups ? 'Syncing…' : `${clubs.length} Clubs Synced`}
             </span>
@@ -443,11 +443,11 @@ export function PlannerView({
                 </div>
                 {activeClub.fatigueRisk ? (
                   <span className="px-2.5 py-0.5 rounded-full bg-[#FF2882] text-white font-mono text-[10.5px] font-bold">
-                    &lt;72h FATIGUE RISK
+                    Quick turnaround
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded-full bg-[#00FF87]/25 text-[#006D36] dark:text-[#00FF87] font-mono text-[10.5px] font-bold">
-                    FRESH REST
+                    Fresh legs
                   </span>
                 )}
               </div>
@@ -481,6 +481,14 @@ export function PlannerView({
                     >
                       {p.statusLabel}
                     </span>
+                    {(p.newsNote || p.news) && (
+                      <div
+                        title={p.newsNote || p.news}
+                        className="text-[9.5px] leading-tight opacity-70 line-clamp-2 w-full"
+                      >
+                        {p.newsNote || p.news}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

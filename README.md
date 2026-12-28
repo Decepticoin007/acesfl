@@ -7,11 +7,11 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 ## Features
 
 - **Live matchday command center** — live points, provisional BPS bonus (3/2/1 with ties), DEFCON progress, captain/vice promotion, auto-substitutions, chip detection and double/blank GW handling.
-- **Live mini-leagues** — rankings recomputed in real time, league averages, title odds, team/player stats and read-only rival pitch inspection.
-- **Rival Spy** — actual transfers, remaining free transfers, chip usage history, squad overlap, predicted rival moves and a pre-deadline captaincy poll.
+- **Live mini-leagues** — rankings recomputed in real time, league averages, used-chip history (abbreviated, crossed-out badges) alongside the active chip on every standing row, team/player stats and read-only rival pitch inspection.
+- **Rival Spy** — actual transfers with hit/free-hit tags, remaining free transfers, two-set chip board (GW1–19 / GW20–38), season totals, squad overlap, predicted rival moves and a pre-deadline captaincy poll.
 - **Planner** — Dixon–Coles match model, xP/xGI/xDC projections, beam-search transfer paths (single, double, roll FT), chip recommendations and BGW/DGW roadmap.
-- **What-If simulator** — simulate goals, assists, clean sheets, bonus, DEFCON, cards and minutes for your squad and live rivals.
-- **Predicted lineups** — best legal XI per club from minutes, injury flags and `<72h` turnaround fatigue.
+- **What-If simulator** — simulate goals, assists, clean sheets, bonus, position-specific DEFCON, cards and minutes for your squad and live rivals (goalkeepers never receive DEFCON).
+- **Predicted lineups** — best legal XI per club from official FPL starts/minutes, injury flags, quick-turnaround fatigue and public team-news headlines (FFScout, BBC, Sky, Reddit and X mirrors, with graceful fallback).
 - **Intel feed** — official FPL flags plus r/FantasyPL and FFScout news with HTML/CDATA cleanup.
 - **Price tracker** — price predictions and owned-player price changes.
 - **Notifications** — in-app and system notifications (web Notification API or native Android local notifications) for live goals/assists/bonus, auto-subs, price changes and 90/30-minute deadline reminders. Preferences are managed in Settings.
@@ -25,14 +25,15 @@ Browser / Android WebView
         │
         ├── /api/fpl/*            → official FPL API proxy (allowlisted paths, retries, caching)
         ├── /api/fpl-batch/picks  → server-side batch picks (up to 50 teams/request)
+        ├── /api/fpl-batch/history→ server-side batch entry histories (chips) for standings
         ├── /api/intel-feed       → FPL flags + Reddit + FFScout aggregation
-        └── /api/predicted-lineups→ 20-team predicted XI payload
+        └── /api/predicted-lineups→ 20-team predicted XI payload + team-news signals
 ```
 
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS (`src/`).
 - **Backend:** Vercel Serverless Functions in `api/` using Web-standard `fetch` (no database, no API keys required). Shared handlers live in `api/_lib/http.js`.
 - **Android:** Capacitor 9 project in `android/`. The WebView loads bundled assets from `dist/` (no remote website URL) and points API calls at `https://fpl-command-e9w6.vercel.app/api`. Override at build time with `VITE_FPL_PROXY_BASE` if you host the API elsewhere.
-- **Cloudflare alternative:** `cloudflare-worker/worker.js` imports the exact same Vercel handlers and serves `/api/fpl/*`, `/api/fpl-batch/picks`, `/api/intel-feed` and `/api/predicted-lineups`.
+- **Cloudflare alternative:** `cloudflare-worker/worker.js` imports the exact same Vercel handlers and serves `/api/fpl/*`, `/api/fpl-batch/picks`, `/api/fpl-batch/history`, `/api/intel-feed` and `/api/predicted-lineups`.
 
 ## Local Development
 
@@ -41,7 +42,7 @@ npm install
 npm run dev
 ```
 
-The Vite dev server serves the app and mounts local middleware for the serverless routes (`/api/fpl/*`, `/api/fpl-batch/picks`, `/api/intel-feed`, `/api/predicted-lineups`) so the app works without deploying.
+The Vite dev server serves the app and mounts local middleware for the serverless routes (`/api/fpl/*`, `/api/fpl-batch/picks`, `/api/fpl-batch/history`, `/api/intel-feed`, `/api/predicted-lineups`) so the app works without deploying.
 
 Useful checks:
 
@@ -57,6 +58,7 @@ npm run build       # typecheck + production bundle in dist/
 1. Push the repository to GitHub.
 2. Import it at [vercel.com](https://vercel.com). `vercel.json` already rewrites:
    - `/api/fpl-batch/picks` → `/api/fpl-batch`
+   - `/api/fpl-batch/history` → `/api/fpl-batch-history`
    - `/api/fpl/(.*)` → `/api/fpl?path=$1` (with `path` allowlist + retry logic)
    - SPA fallback excluding `api/` and `downloads/`
 3. Deploy. No environment variables are required.

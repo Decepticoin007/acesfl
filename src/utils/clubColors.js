@@ -33,8 +33,21 @@ const CHIP_LABELS = {
   '3xc': 'TC',
 }
 
+const CHIP_NAMES = {
+  wildcard: 'Wildcard',
+  freehit: 'Free Hit',
+  bboost: 'Bench Boost',
+  '3xc': 'Triple Captain',
+}
+
+export const CHIP_ORDER = ['wildcard', 'freehit', 'bboost', '3xc']
+
 export function formatChip(chip) {
   return CHIP_LABELS[chip] || chip || ''
+}
+
+export function formatChipName(chip) {
+  return CHIP_NAMES[chip] || chip || ''
 }
 
 export function formatRank(n) {

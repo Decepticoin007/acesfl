@@ -1,8 +1,9 @@
 // Zero-cost Cloudflare Worker API sharing the exact serverless handlers used on Vercel.
-// Routes: /api/fpl/*, /api/fpl-batch/picks, /api/intel-feed, /api/predicted-lineups
+// Routes: /api/fpl/*, /api/fpl-batch/picks, /api/fpl-batch/history, /api/intel-feed, /api/predicted-lineups
 // Deploy from this folder with: npx wrangler deploy
 import fplHandler from '../api/fpl.js'
 import fplBatchHandler from '../api/fpl-batch.js'
+import fplBatchHistoryHandler from '../api/fpl-batch-history.js'
 import intelHandler from '../api/intel-feed.js'
 import lineupsHandler from '../api/predicted-lineups.js'
 
@@ -103,6 +104,9 @@ async function route(request) {
   }
   if (url.pathname === '/api/fpl-batch/picks' || url.pathname === '/api/fpl-batch/picks/') {
     return runHandler(fplBatchHandler, request, query)
+  }
+  if (url.pathname === '/api/fpl-batch/history' || url.pathname === '/api/fpl-batch/history/') {
+    return runHandler(fplBatchHistoryHandler, request, query)
   }
   if (url.pathname === '/api/fpl' || url.pathname === '/api/fpl/' || url.pathname.startsWith('/api/fpl/')) {
     if (!query.path) {
