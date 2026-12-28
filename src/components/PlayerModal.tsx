@@ -6,6 +6,7 @@ import type { PlayerProjection } from '../lib/quantEngine'
 import { formatPrice } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
 import { hapticTap } from '../lib/capacitorBridge'
+import { useEscapeKey } from '../lib/useEscapeKey'
 
 interface PlayerModalProps {
   pick: any | null
@@ -51,6 +52,7 @@ export function PlayerModal({
     }
   }, [pick?.player?.id])
 
+  useEscapeKey(onClose)
   if (!pick) return null
 
   const { player, stat, effectivePoints, effectiveMultiplier, csWipeoutRiskPct } = pick
@@ -80,7 +82,7 @@ export function PlayerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center pb-16"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

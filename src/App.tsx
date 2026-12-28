@@ -33,7 +33,7 @@ import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './li
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
 import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
-import { resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
+import { formatGwCountdown, resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
 import {
   autoSubKeys,
   buildLiveSnapshot,
@@ -1050,6 +1050,16 @@ export default function App() {
             >
               <X size={14} />
             </button>
+          </div>
+        )}
+
+        {/* Next gameweek countdown */}
+        {nextEventObj?.deadline_time && (
+          <div className="rounded-xl aces-surface-card px-3 py-2 flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--aces-text-muted)]">
+            <Calendar size={14} className="shrink-0" />
+            <span>
+              Next GW{nextEventObj.id} — {formatGwCountdown(nextEventObj.deadline_time)}
+            </span>
           </div>
         )}
 

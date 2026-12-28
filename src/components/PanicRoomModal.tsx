@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { hapticTap } from '../lib/capacitorBridge'
+import { useEscapeKey } from '../lib/useEscapeKey'
 import type { PanicAlert } from '../lib/panicRoom'
 
 export function PanicRoomModal({
@@ -19,12 +20,13 @@ export function PanicRoomModal({
   onClose: () => void
   onNavigate: (target: 'planner' | 'lineups' | 'prices') => void
 }) {
+  useEscapeKey(onClose, open)
   if (!open) return null
   const activeAlerts = alerts.filter((a) => !dismissedIds.has(a.id))
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center pb-16"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

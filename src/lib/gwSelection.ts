@@ -57,3 +57,21 @@ export function isSeasonComplete(events: FplEvent[] | undefined): boolean {
   const allFinished = events.length >= 38 && events.every((e) => e.finished)
   return !hasActiveOrNext || allFinished
 }
+
+/**
+ * Human countdown to a deadline ISO string, e.g. "in 2d 5h 30m".
+ * Returns '—' when the target is missing or already passed.
+ */
+export function formatGwCountdown(targetIso?: string, nowIso?: string): string {
+  if (!targetIso) return '—'
+  const target = Date.parse(targetIso)
+  const now = Date.parse(nowIso || new Date().toISOString())
+  if (!Number.isFinite(target) || !Number.isFinite(now)) return '—'
+  let diff = Math.max(0, target - now)
+  const d = Math.floor(diff / 86_400_000)
+  diff -= d * 86_400_000
+  const h = Math.floor(diff / 3_600_000)
+  diff -= h * 3_600_000
+  const m = Math.floor(diff / 60_000)
+  return `in ${d}d ${h}h ${m}m`
+}

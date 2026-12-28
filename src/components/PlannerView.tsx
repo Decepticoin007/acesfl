@@ -492,7 +492,7 @@ export function PlannerView({
       {/* BGW/DGW Chip Roadmap Modal */}
       {showRoadmapModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center pb-16"
           onClick={() => setShowRoadmapModal(false)}
           role="dialog"
           aria-modal="true"
@@ -501,6 +501,9 @@ export function PlannerView({
             className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white max-h-[85vh] overflow-y-auto flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex justify-center mb-3">
+              <div className="w-10 h-1 rounded-full bg-white/30" />
+            </div>
             <header className="flex items-center justify-between pb-2 border-b border-white/10">
               <div>
                 <h2 className="text-[16px] font-extrabold">BGW / DGW Chip Roadmap</h2>
@@ -566,7 +569,7 @@ export function PlannerView({
       {/* Transfer Compare Modal */}
       {compareMove && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center pb-16"
           onClick={() => setCompareMove(null)}
           role="dialog"
           aria-modal="true"
@@ -575,6 +578,9 @@ export function PlannerView({
             className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white max-h-[85vh] overflow-y-auto flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="flex justify-center mb-3">
+              <div className="w-10 h-1 rounded-full bg-white/30" />
+            </div>
             <header className="flex items-center justify-between pb-2 border-b border-white/10">
               <h2 className="text-[15px] font-extrabold">
                 Transfer Compare: {compareMove.outs[0].player.web_name} vs {compareMove.ins[0].player.web_name}

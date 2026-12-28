@@ -1,5 +1,6 @@
 import { Bell, Download, LogOut, Smartphone, X } from 'lucide-react'
 import { hapticTap, isNativePlatform, type NotificationPermissionState } from '../lib/capacitorBridge'
+import { useEscapeKey } from '../lib/useEscapeKey'
 import type { NotificationPrefs } from '../lib/notifications'
 import type { SeasonTargetType } from './OnboardingView'
 
@@ -32,6 +33,7 @@ export function NotificationPrefsModal({
   onRequestNotificationPermission: () => void
   onSwitchTeam: () => void
 }) {
+  useEscapeKey(onClose, open)
   if (!open) return null
 
   const toggle = (key: keyof NotificationPrefs) => {
@@ -48,7 +50,7 @@ export function NotificationPrefsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end justify-center pb-16"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

@@ -5,6 +5,7 @@ import type { WinProbResult } from '../lib/winProbability'
 import { formatPrice } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { hapticTap } from '../lib/capacitorBridge'
+import { useEscapeKey } from '../lib/useEscapeKey'
 
 const STORAGE_AI_KEY = 'acesfl_ai_key'
 const STORAGE_AI_PROVIDER = 'acesfl_ai_provider'
@@ -156,6 +157,7 @@ export function CopilotDrawer({
   const [apiKey, setApiKey] = useState(() => localStorage.getItem(STORAGE_AI_KEY) || '')
   const [busy, setBusy] = useState(false)
 
+  useEscapeKey(onClose, open)
   if (!open) return null
 
   const sendQuestion = async (q: string) => {
@@ -182,7 +184,7 @@ export function CopilotDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end justify-center pb-16"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { isSeasonComplete, resolveDisplayGw, resolveNextGw } from '../src/lib/gwSelection'
+import { formatGwCountdown, isSeasonComplete, resolveDisplayGw, resolveNextGw } from '../src/lib/gwSelection'
 import {
   autoSubKeys,
   buildDeadlineNotificationPlan,
@@ -34,6 +34,14 @@ globalThis.localStorage = {
 beforeEach(() => store.clear())
 
 describe('gameweek selection', () => {
+  it('formats the countdown to the next gameweek deadline', () => {
+    const target = new Date(Date.now() + 2 * 86_400_000 + 5 * 3_600_000 + 30 * 60_000).toISOString()
+    expect(formatGwCountdown(target)).toMatch(/^in 2d 5h \d+m$/)
+    expect(formatGwCountdown(undefined)).toBe('—')
+    expect(formatGwCountdown('not-a-date')).toBe('—')
+    expect(formatGwCountdown(new Date(Date.now() - 1000).toISOString())).toBe('in 0d 0h 0m')
+  })
+
   it('prefers is_current over everything else', () => {
     const events = [
       { id: 1, finished: true },
