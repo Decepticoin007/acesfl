@@ -404,7 +404,7 @@ export default function App() {
       const data = await fplApi.getClassicLeague(leagueId, 1)
       if (leagueAbortRef.current !== reqToken) return
       setLeagueStandings(data)
-      const ids = (data?.standings?.results || []).slice(0, 50).map((r: any) => String(r.entry))
+      const ids = (data?.standings?.results || []).map((r: any) => String(r.entry))
       if (ids.length > 0) {
         let cache: Record<string, { chips: any[]; ts: number }> = {}
         try {
@@ -584,7 +584,7 @@ export default function App() {
   const { leagueRows, sampleSquads } = useMemo(() => {
     const rawRows = leagueStandings?.standings?.results || []
     if (!rawRows.length) return { leagueRows: [], sampleSquads: [] }
-    const evaluated = rawRows.slice(0, 50).map((row: any) => {
+    const evaluated = rawRows.map((row: any) => {
       const picksData =
         leaguePicksMap[String(row.entry)] || (String(row.entry) === String(teamId) ? myPicks : null)
       const squad = picksData
@@ -620,7 +620,7 @@ export default function App() {
     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
   }, [leagueStandings, leaguePicksMap, leagueChipHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId, rules])
 
-  const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
+  const leagueName = leagueStandings?.league?.name || 'Mini-League'
   const inspectRow = useMemo(
     () => (inspectRivalId ? leagueRows.find((r: any) => String(r.entry) === inspectRivalId) : null),
     [inspectRivalId, leagueRows]
@@ -637,6 +637,15 @@ export default function App() {
   const myBaseHistory = myPicks?.entry_history || {}
   const planPicks = plan && plan.teamId === teamId ? plan.picks : null
   const bankTenths = planPicks?.entry_history?.bank ?? 0
+  // Compute seasonal average from event points (excluding current GW if not finished)
+  const finishedGws = myBaseHistory.points
+    ? myBaseHistory.points.filter((p: any) => p.event != null && p.event <= 38).length
+    : 0
+  const seasonalAvg = finishedGws > 0
+    ? myBaseHistory.points
+        .filter((p: any) => p.event != null && p.event <= 38 && p.points != null)
+        .reduce((sum: number, p: any) => sum + (p.points || 0), 0) / finishedGws
+    : null
   const planSquadIds = useMemo(() => (planPicks?.picks || []).map((p: any) => p.element), [planPicks])
   const planTransfers = useMemo(
     () => permanentTransfers(entryTransfers, entryHistory),
@@ -1223,6 +1232,7 @@ export default function App() {
                   onResetSim={() => setSimOverrides({})}
                   lineupsData={lineupsData}
                   loadingLineups={loadingLineups}
+                  seasonalAvg={seasonalAvg}
                 />
               </Suspense>
             )}

@@ -46,6 +46,7 @@ interface PlannerViewProps {
   lineupsData: any
   loadingLineups: boolean
   revertedFromFreeHit?: number | null
+  seasonalAvg?: number | null
 }
 
 function verdictTone(verdict: PlannerActionCard['verdict']): string {
@@ -188,6 +189,7 @@ export function PlannerView({
   lineupsData,
   loadingLineups,
   revertedFromFreeHit,
+  seasonalAvg,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
@@ -373,6 +375,16 @@ export function PlannerView({
                 .map((b, i) => `${i === 0 ? 'GK' : i}. ${b.player.web_name}`)
                 .join(' • ')}
             </div>
+
+            {seasonalAvg != null && bestLineup.totalXp != null && (
+              <div className="text-[10px] text-white/60 tabular-nums mt-2">
+                {bestLineup.totalXp >= seasonalAvg ? ('Currently ') : ('Below seasonal avg ')}
+                {bestLineup.totalXp >= seasonalAvg
+                  ? `+${(bestLineup.totalXp - seasonalAvg).toFixed(1)} xP over avg`
+                  : `-${(seasonalAvg - bestLineup.totalXp).toFixed(1)} xP below avg`}
+              </div>
+            )}
+
           </article>
 
           {revertedFromFreeHit ? (
