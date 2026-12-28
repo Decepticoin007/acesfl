@@ -270,7 +270,7 @@ export function CopilotDrawer({
               >
                 <option value="local">Local Quant Engine ($0, Instant)</option>
                 <option value="gemini">Google Gemini Flash (BYO Key)</option>
-                <option value="groq">Groq Llama 3.3 (BYO Key)</option>
+                <option value="groq">Groq (BYO Key)</option>
               </select>
               {provider !== 'local' && (
                 <input

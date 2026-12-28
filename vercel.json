@@ -1,6 +1,7 @@
 {
   "rewrites": [
+    { "source": "/api/fpl-batch/picks", "destination": "/api/fpl-batch" },
     { "source": "/api/fpl/(.*)", "destination": "/api/fpl?path=$1" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|downloads/).*)", "destination": "/index.html" }
   ]
 }

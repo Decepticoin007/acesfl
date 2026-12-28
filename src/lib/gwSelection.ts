@@ -1,0 +1,59 @@
+// Gameweek resolution helpers shared by the app shell and tests.
+// Display/load the gameweek that is live or most recently played; plan from is_next.
+export interface FplEvent {
+  id: number
+  is_current?: boolean
+  is_next?: boolean
+  finished?: boolean
+  finished_provisional?: boolean
+  deadline_time?: string
+  [key: string]: any
+}
+
+function isPlayed(event: FplEvent) {
+  return Boolean(event.finished || event.finished_provisional)
+}
+
+/**
+ * The gameweek whose scores the app should display and load.
+ * Never jumps ahead to is_next while a finished/live gameweek exists.
+ */
+export function resolveDisplayGw(events: FplEvent[] | undefined): FplEvent | undefined {
+  if (!events?.length) return undefined
+  const current = events.find((e) => e.is_current)
+  if (current) return current
+  // Between gameweeks FPL can clear is_current before setting the next one live.
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (isPlayed(events[i])) return events[i]
+  }
+  const next = events.find((e) => e.is_next)
+  if (next) return next
+  return events[events.length - 1]
+}
+
+/**
+ * The upcoming gameweek used for planning, projections and free-transfer maths.
+ * Falls back to the display gameweek pre-season and after GW38.
+ */
+export function resolveNextGw(
+  events: FplEvent[] | undefined,
+  displayGw?: FplEvent
+): FplEvent | undefined {
+  if (!events?.length) return displayGw
+  const next = events.find((e) => e.is_next)
+  if (next) return next
+  if (displayGw) {
+    const after = events.find((e) => e.id > displayGw.id && !isPlayed(e))
+    if (after) return after
+  }
+  const upcoming = events.find((e) => !isPlayed(e))
+  if (upcoming) return upcoming
+  return displayGw || events[events.length - 1]
+}
+
+export function isSeasonComplete(events: FplEvent[] | undefined): boolean {
+  if (!events?.length) return false
+  const hasActiveOrNext = events.some((e) => e.is_current || e.is_next)
+  const allFinished = events.length >= 38 && events.every((e) => e.finished)
+  return !hasActiveOrNext || allFinished
+}

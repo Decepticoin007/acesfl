@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import intelHandler from './api/intel-feed.js'
 import lineupsHandler from './api/predicted-lineups.js'
+import fplBatchHandler from './api/fpl-batch.js'
 
 const FPL_BASE = 'https://fantasy.premierleague.com/api'
 const cache = new Map()
@@ -70,20 +71,6 @@ async function fetchFplJson(subPath, attempt = 0) {
   }
 }
 
-async function mapWithConcurrency(items, limit, fn) {
-  const results = new Array(items.length)
-  let index = 0
-  async function worker() {
-    while (index < items.length) {
-      const i = index++
-      results[i] = await fn(items[i], i)
-    }
-  }
-  const workers = Array.from({ length: Math.min(limit, items.length) }, worker)
-  await Promise.all(workers)
-  return results
-}
-
 function adaptNodeRes(res) {
   return {
     setHeader: (k, v) => res.setHeader(k, v),
@@ -115,31 +102,8 @@ function fplProxyPlugin() {
     const urlObj = new URL(rawUrl, 'http://localhost')
 
     if (urlObj.pathname === '/api/fpl-batch/picks') {
-      const gw = urlObj.searchParams.get('gw')
-      const idsParam = urlObj.searchParams.get('ids') || ''
-      const ids = idsParam
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => /^\d+$/.test(s))
-        .slice(0, 50)
-
-      if (!gw || !/^\d+$/.test(gw) || ids.length === 0) {
-        res.statusCode = 400
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: 'Provide numeric gw and ids' }))
-        return
-      }
-
-      const entries = await mapWithConcurrency(ids, 4, async (id) => {
-        const result = await fetchFplJson(`entry/${id}/event/${gw}/picks/`)
-        return [id, result.status === 200 ? result.data : null]
-      })
-
-      const payload = Object.fromEntries(entries.filter(([, v]) => v !== null))
-      res.statusCode = 200
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ gw: Number(gw), count: Object.keys(payload).length, picks: payload }))
-      return
+      const query = Object.fromEntries(urlObj.searchParams.entries())
+      return fplBatchHandler({ method: req.method, query }, adaptNodeRes(res))
     }
 
     const subPath = urlObj.pathname.replace(/^\/api\/fpl\/?/, '') + urlObj.search

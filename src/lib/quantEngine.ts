@@ -317,10 +317,23 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * (0.5 doubt, 0.85 out, 0.92 unknown return) are assumptions, not fitted values.
  */
 export function availabilityFor(player: any, k: number, deadlineIso?: string, chanceRaw?: number | null): number {
+  const status = String(player.status || 'a').toLowerCase()
+  // Unavailable players never play this week regardless of a missing chance flag.
+  if (status === 'u' || status === 'n') return 0
   const chance = chanceRaw === undefined ? player.chance_of_playing_next_round : chanceRaw
-  if (player.status === 'u') return 0
-  if (chance == null || chance >= 100) return 1
-  const a0 = chance / 100
+  let a0: number
+  if (chance != null && Number.isFinite(Number(chance))) {
+    a0 = Math.max(0, Math.min(1, Number(chance) / 100))
+  } else if (status === 'd') {
+    // Doubtful with no chance percentage published: treat as a coin flip.
+    a0 = 0.5
+  } else if (status === 'i' || status === 's') {
+    // Injured/suspended without a chance flag: out until news says otherwise.
+    a0 = 0
+  } else {
+    return 1
+  }
+  if (a0 >= 1) return 1
   const news = String(player.news || '')
   const m = news.match(/(Expected back|Suspended until)\s+(\d{1,2})\s+([A-Z][a-z]{2})/)
   const deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
@@ -331,7 +344,7 @@ export function availabilityFor(player: any, k: number, deadlineIso?: string, ch
     if (back - deadline > half) back = Date.UTC(year - 1, MONTHS.indexOf(m[3]), Number(m[2]))
     if (deadline - back > half) back = Date.UTC(year + 1, MONTHS.indexOf(m[3]), Number(m[2]))
     if (deadline < back) return k === 0 ? a0 : 0
-    if (m[1] === 'Suspended until') return 1
+    if (m[1] === 'Suspended until') return deadline < back ? 0 : 1
     return deadline - back < 14 * 86_400_000 ? 0.75 : 1
   }
   if (k <= 0) return a0
@@ -540,7 +553,6 @@ export function computeQuantProjections(
       for (const fx of fxs) {
         const mp: MatchProbabilities = fx.matchProb
         const oppStr = strengths.get(fx.oppId)
-        const teamLambda = fx.isHome ? mp.lambdaH : mp.lambdaA
         const oppLambda = fx.isHome ? mp.lambdaA : mp.lambdaH
         const pCs = fx.isHome ? mp.pCsH : mp.pCsA
 

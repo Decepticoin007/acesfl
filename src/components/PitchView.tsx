@@ -17,6 +17,7 @@ interface PitchViewProps {
   entryHistory: any
   onSelectPlayer: (pick: any) => void
   onOpenShare: (variant: 'brag' | 'hindsight') => void
+  readOnly?: boolean
 }
 
 function formatOppShort(stat: any, player: any, index: any) {
@@ -180,6 +181,7 @@ export function PitchView({
   entryHistory,
   onSelectPlayer,
   onOpenShare,
+  readOnly = false,
 }: PitchViewProps) {
   const [subTab, setSubTab] = useState<'your_xi' | 'optimal_xi' | 'list'>('your_xi')
   const [showBpsFeed, setShowBpsFeed] = useState(false)
@@ -251,17 +253,19 @@ export function PitchView({
               Regret: {hindsight.regretPts} pts
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap()
-              onOpenShare(subTab === 'optimal_xi' ? 'hindsight' : 'brag')
-            }}
-            aria-label="Share Brag Card"
-            className="w-8 h-8 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
-          >
-            <Share2 size={14} />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap()
+                onOpenShare(subTab === 'optimal_xi' ? 'hindsight' : 'brag')
+              }}
+              aria-label="Share Brag Card"
+              className="w-8 h-8 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
+            >
+              <Share2 size={14} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -282,13 +286,15 @@ export function PitchView({
               Best (C): <strong className="text-[#00FF87]">{hindsight.optimalCaptain?.player?.web_name}</strong> •
               Season Bench Wasted: <strong className="font-mono text-[#04F5FF]">{seasonHindsight.totalBenchWasted} pts</strong>
             </span>
-            <button
-              type="button"
-              onClick={() => onOpenShare('hindsight')}
-              className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11px] cursor-pointer"
-            >
-              Share Hindsight
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => onOpenShare('hindsight')}
+                className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11px] cursor-pointer"
+              >
+                Share Hindsight
+              </button>
+            )}
           </div>
         </div>
       )}

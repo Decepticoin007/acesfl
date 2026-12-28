@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Award, CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Trophy, Users } from 'lucide-react'
+import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Trophy, Users } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
 import { analyzeRivalIntel, buildCaptainPoll, type RivalSpyIntel } from '../lib/rivalTracker'
 import type { WinProbResult } from '../lib/winProbability'
@@ -21,11 +21,11 @@ interface LeagueViewProps {
   gw: number
   index: { players: Map<number, any>; teams: Map<number, any> }
   projections: { byPlayer: Map<number, PlayerProjection> }
+  gwProjections: { byPlayer: Map<number, PlayerProjection> }
   winProb: WinProbResult
   eoData: any
-  isPro: boolean
   onOpenPodiumShare: () => void
-  onJumpToTeam: (id: string) => void
+  onInspectTeam: (id: string) => void
 }
 
 export function LeagueView({
@@ -41,17 +41,22 @@ export function LeagueView({
   gw,
   index,
   projections,
+  gwProjections,
   winProb,
   eoData,
-  isPro,
   onOpenPodiumShare,
-  onJumpToTeam,
+  onInspectTeam,
 }: LeagueViewProps) {
   const [subTab, setSubTab] = useState<'standings' | 'rival_spy' | 'captain_poll'>('standings')
   const [customLeagueId, setCustomLeagueId] = useState('')
   const [selectedRivalId, setSelectedRivalId] = useState<string>('')
   const [rivalIntel, setRivalIntel] = useState<RivalSpyIntel | null>(null)
-  const [loadingSpy, setLoadingSpy] = useState(false)
+  const firstRivalId = leagueRows?.length
+    ? String(
+        (leagueRows.find((r) => String(r.entry) !== String(myTeamId)) || leagueRows[0]).entry
+      )
+    : ''
+  const effectiveRivalId = selectedRivalId || firstRivalId
 
   const pollStorageKey = `acesfl_poll_${activeLeagueId}_${gw}`
   const [userVoteId, setUserVoteId] = useState<number | null>(() => {
@@ -63,47 +68,33 @@ export function LeagueView({
     }
   })
 
-  // Auto-pick top rival when leagueRows load
-  useEffect(() => {
-    if (!leagueRows?.length) return
-    const firstRival = leagueRows.find((r) => String(r.entry) !== String(myTeamId)) || leagueRows[0]
-    if (firstRival && !selectedRivalId) {
-      setSelectedRivalId(String(firstRival.entry))
-    }
-  }, [leagueRows, myTeamId, selectedRivalId])
-
   // Fetch deep rival transfers + history when Rival Spy active
   useEffect(() => {
-    if (subTab !== 'rival_spy' || !selectedRivalId) return
-    const targetRow = leagueRows.find((r) => String(r.entry) === String(selectedRivalId))
+    if (subTab !== 'rival_spy' || !effectiveRivalId) return
+    const targetRow = leagueRows.find((r) => String(r.entry) === String(effectiveRivalId))
     if (!targetRow) return
 
     let active = true
-    setLoadingSpy(true)
     Promise.all([
-      fplApi.getEntryHistory(selectedRivalId).catch(() => null),
-      fplApi.getEntryTransfers(selectedRivalId).catch(() => []),
-    ])
-      .then(([hist, transfers]) => {
-        if (!active) return
-        const intel = analyzeRivalIntel({
-          rivalRow: targetRow,
-          rivalHistory: hist,
-          rivalTransfers: Array.isArray(transfers) ? transfers : [],
-          mySquadIds,
-          currentGw: gw,
-          index,
-          projections,
-        })
-        setRivalIntel(intel)
+      fplApi.getEntryHistory(effectiveRivalId).catch(() => null),
+      fplApi.getEntryTransfers(effectiveRivalId).catch(() => []),
+    ]).then(([hist, transfers]) => {
+      if (!active) return
+      const intel = analyzeRivalIntel({
+        rivalRow: targetRow,
+        rivalHistory: hist,
+        rivalTransfers: Array.isArray(transfers) ? transfers : [],
+        mySquadIds,
+        currentGw: gw,
+        index,
+        projections,
       })
-      .finally(() => {
-        if (active) setLoadingSpy(false)
-      })
+      setRivalIntel(intel)
+    })
     return () => {
       active = false
     }
-  }, [subTab, selectedRivalId, leagueRows, mySquadIds, gw, index, projections])
+  }, [subTab, effectiveRivalId, leagueRows, mySquadIds, gw, index, projections])
 
   const myRow = leagueRows.find((r) => String(r.entry) === String(myTeamId))
   const leaderRow = leagueRows[0]
@@ -116,6 +107,7 @@ export function LeagueView({
     leagueRows,
     mySquad,
     projections,
+    gwProjections,
     gw,
     leagueId: activeLeagueId,
     userVotedPlayerId: userVoteId,
@@ -216,7 +208,7 @@ export function LeagueView({
             <div className="rounded-xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-2.5 border border-[#04F5FF]/40">
               <div className="text-[10.5px] font-bold text-[#04F5FF]">Title Odds</div>
               <div className="font-mono text-[16px] font-extrabold text-[#04F5FF] tabular-nums mt-0.5">
-                {!isPro ? 'PRO' : winProb.seasonTitlePct == null ? '—' : `${winProb.seasonTitlePct.toFixed(1)}%`}
+                {winProb.seasonTitlePct == null ? '—' : `${winProb.seasonTitlePct.toFixed(1)}%`}
               </div>
             </div>
           </div>
@@ -353,7 +345,7 @@ export function LeagueView({
           {/* Rival Horizontal Selector */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {leagueRows.slice(0, 15).map((r) => {
-              const active = String(r.entry) === String(selectedRivalId)
+              const active = String(r.entry) === effectiveRivalId
               return (
                 <button
                   key={r.entry}
@@ -374,7 +366,7 @@ export function LeagueView({
             })}
           </div>
 
-          {loadingSpy || !rivalIntel ? (
+          {!rivalIntel || rivalIntel.entryId !== effectiveRivalId ? (
             <div className="rounded-2xl aces-surface-card p-6 flex items-center justify-center gap-2 text-[12.5px] font-bold">
               <Loader2 size={16} className="animate-spin text-[#00FF87]" /> Decoding rival transfers &amp; chips…
             </div>
@@ -394,7 +386,7 @@ export function LeagueView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onJumpToTeam(rivalIntel.entryId)}
+                    onClick={() => onInspectTeam(rivalIntel.entryId)}
                     className="px-3 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold cursor-pointer shrink-0"
                   >
                     Inspect Pitch
@@ -479,17 +471,8 @@ export function LeagueView({
                   <span className="text-[12.5px] font-extrabold flex items-center gap-1.5">
                     <Flame size={14} className="text-[#F59E0B]" /> AI Rival Move Predictions
                   </span>
-                  {!isPro && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[10px] font-bold">
-                      ACESFL+
-                    </span>
-                  )}
                 </div>
-                {!isPro ? (
-                  <p className="text-[12px] opacity-75">
-                    Unlock AcesFL+ in Settings to preview predicted rival transfers &amp; weakness targets.
-                  </p>
-                ) : rivalIntel.predictedMoves.length === 0 ? (
+                {rivalIntel.predictedMoves.length === 0 ? (
                   <p className="text-[12px] opacity-70">Rival squad is currently healthy with no forced fires.</p>
                 ) : (
                   rivalIntel.predictedMoves.map((pm, idx) => (

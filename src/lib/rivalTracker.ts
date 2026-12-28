@@ -84,7 +84,14 @@ export function analyzeRivalIntel(params: {
   for (const pk of rivalPicks) {
     const pl = pk.player
     const proj = projections?.byPlayer?.get(pk.element)
-    if (pl.chance_of_playing_next_round === 0) {
+    const status = String(pl.status || '').toLowerCase()
+    if (['i', 's', 'u', 'n'].includes(status) && (pl.chance_of_playing_next_round == null || pl.chance_of_playing_next_round === 0)) {
+      predictedMoves.push({
+        outName: pl.web_name,
+        reason: pl.news || `${status.toUpperCase()} flag — forced sell target`,
+        urgency: 'high',
+      })
+    } else if (pl.chance_of_playing_next_round === 0) {
       predictedMoves.push({
         outName: pl.web_name,
         reason: pl.news || '0% chance of playing — forced sell target',
@@ -130,13 +137,16 @@ export function buildCaptainPoll(params: {
   leagueRows: any[]
   mySquad: any
   projections: { byPlayer: Map<number, PlayerProjection> }
+  /** Projections computed for the displayed gameweek (plan projections start at is_next). */
+  gwProjections?: { byPlayer: Map<number, PlayerProjection> }
   gw: number
   leagueId: string
   userVotedPlayerId: number | null
 }): CaptainPollEntry[] {
-  const { leagueRows, mySquad, projections, gw, userVotedPlayerId } = params
+  const { leagueRows, mySquad, projections, gwProjections, gw, userVotedPlayerId } = params
   const counts = new Map<number, number>()
   let totalMgrs = 0
+  const playerById = new Map<number, any>()
 
   for (const row of leagueRows || []) {
     const cap = row?.squad?.captain
@@ -144,13 +154,22 @@ export function buildCaptainPoll(params: {
       counts.set(cap.element, (counts.get(cap.element) || 0) + 1)
       totalMgrs++
     }
+    for (const pick of row?.squad?.picks || []) {
+      if (pick?.element && pick?.player) playerById.set(pick.element, pick.player)
+    }
   }
 
-  // Ensure top 3 projected user squad candidates are included in the poll
+  const xpFor = (id: number) => {
+    const gwProj = gwProjections?.byPlayer?.get(id)?.gwScores?.[gw]
+    if (gwProj != null) return gwProj
+    return projections?.byPlayer?.get(id)?.gwScores?.[gw] ?? 0
+  }
+
+  // Ensure top projected user squad candidates for this gameweek are included in the poll
   const myCandidates = [...(mySquad?.picks || [])]
     .map((p: any) => ({
       id: p.element,
-      xp: projections?.byPlayer?.get(p.element)?.gwScores?.[gw] ?? 0,
+      xp: xpFor(p.element),
       player: p.player,
     }))
     .sort((a, b) => b.xp - a.xp)
@@ -158,14 +177,15 @@ export function buildCaptainPoll(params: {
 
   for (const c of myCandidates) {
     if (!counts.has(c.id)) counts.set(c.id, 0)
+    if (c.player) playerById.set(c.id, c.player)
   }
 
   const denom = Math.max(1, totalMgrs)
   const entries: CaptainPollEntry[] = []
 
   for (const [pid, cnt] of counts.entries()) {
-    const proj = projections?.byPlayer?.get(pid)
-    const pl = proj?.player
+    const proj = gwProjections?.byPlayer?.get(pid) || projections?.byPlayer?.get(pid)
+    const pl = proj?.player || playerById.get(pid)
     if (!pl) continue
     const own = Number(pl.selected_by_percent || 0)
     const leaguePct = Math.round((cnt / denom) * 1000) / 10

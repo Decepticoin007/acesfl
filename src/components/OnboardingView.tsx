@@ -6,10 +6,12 @@ import { AcesLogo } from './AcesLogo'
 import { hapticSuccess, hapticTap } from '../lib/capacitorBridge'
 
 const SAMPLE_TEAMS = [
-  { id: '54837', label: 'Overall #1' },
+  { id: '263770', label: 'Overall #1' },
   { id: '774358', label: 'Overall #2' },
-  { id: '263770', label: 'Overall #3' },
+  { id: '54837', label: 'Overall #19' },
 ]
+
+const TEAM_ID_RE = /^[1-9]\d{0,8}$/
 
 export type SeasonTargetType = 'top100k' | 'top50k' | 'top10k' | 'ml1'
 
@@ -33,26 +35,41 @@ export function OnboardingView({
 }: OnboardingViewProps) {
   const [teamIdInput, setTeamIdInput] = useState(initialTeamId || '')
   const [previewEntry, setPreviewEntry] = useState<any>(null)
-  const [lookingUp, setLookingUp] = useState(false)
+  const [lookingUp, setLookingUp] = useState(() =>
+    TEAM_ID_RE.test((initialTeamId || '').trim())
+  )
   const [lookupError, setLookupError] = useState<string | null>(null)
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(initialTarget || 'top100k')
   const [strategyMode, setStrategyMode] = useState<'shield' | 'sword'>(initialMode || 'shield')
   const [enableDeadlineAlerts, setEnableDeadlineAlerts] = useState(true)
 
-  useEffect(() => {
-    const clean = teamIdInput.trim()
-    if (!/^\d{3,9}$/.test(clean)) {
-      setPreviewEntry(null)
-      setLookupError(null)
-      return
+  const cleanId = teamIdInput.trim()
+  const lookupValid = TEAM_ID_RE.test(cleanId)
+  const verified = Boolean(
+    previewEntry && String(previewEntry.id ?? '') === cleanId && !lookingUp
+  )
+
+  const handleInputChange = (value: string) => {
+    setTeamIdInput(value)
+    setPreviewEntry(null)
+    setLookupError(null)
+    const clean = value.trim()
+    setLookingUp(TEAM_ID_RE.test(clean))
+    if (clean && !TEAM_ID_RE.test(clean)) {
+      setLookupError('Enter your numeric FPL Team ID (digits only, found in your FPL Points URL).')
     }
+  }
+
+  useEffect(() => {
+    if (!lookupValid) return
     let active = true
     const t = setTimeout(async () => {
-      setLookingUp(true)
-      setLookupError(null)
       try {
-        const ent = await fplApi.getEntry(clean)
-        if (active) setPreviewEntry(ent)
+        const ent = await fplApi.getEntry(cleanId)
+        if (active) {
+          setPreviewEntry(ent)
+          setLookupError(null)
+        }
       } catch {
         if (active) {
           setPreviewEntry(null)
@@ -66,18 +83,25 @@ export function OnboardingView({
       active = false
       clearTimeout(t)
     }
-  }, [teamIdInput])
+  }, [cleanId, lookupValid])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const clean = teamIdInput.trim()
-    if (!/^\d+$/.test(clean)) {
+    if (!lookupValid) {
       setLookupError('Enter your numeric FPL Team ID (found in the URL of your FPL Points page).')
+      return
+    }
+    if (!verified) {
+      setLookupError(
+        lookingUp
+          ? 'Still looking up your team — try again in a moment.'
+          : 'Verify your Team ID first. We could not find that team on Fantasy Premier League.'
+      )
       return
     }
     hapticSuccess()
     onComplete({
-      teamId: clean,
+      teamId: cleanId,
       seasonTarget,
       strategyMode,
       enableDeadlineAlerts,
@@ -118,9 +142,9 @@ export function OnboardingView({
             <input
               type="text"
               inputMode="numeric"
-              placeholder="e.g. 54837"
+              placeholder="e.g. 263770"
               value={teamIdInput}
-              onChange={(e) => setTeamIdInput(e.target.value)}
+              onChange={(e) => handleInputChange(e.target.value)}
               aria-label="FPL Team ID"
               className="w-full bg-transparent border-0 outline-none font-mono text-[20px] font-extrabold text-[#320042] tabular-nums"
             />
@@ -245,11 +269,11 @@ export function OnboardingView({
             </div>
           </div>
 
-          {/* Push Threshold Quick Toggle */}
+          {/* Deadline Alerts Quick Toggle */}
           <label className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F5F7] px-3 py-2 border border-[#E4DDF0] cursor-pointer">
             <div>
-              <div className="text-[12px] font-bold text-[#260033]">90-Min Panic Room Alerts</div>
-              <div className="text-[10.5px] text-[#5A4766]">Flag injuries, &lt;72h fatigue &amp; idle bank</div>
+              <div className="text-[12px] font-bold text-[#260033]">Deadline &amp; Panic Room Alerts</div>
+              <div className="text-[10.5px] text-[#5A4766]">90 &amp; 30-min reminders, injuries, fatigue &amp; idle bank</div>
             </div>
             <input
               type="checkbox"
@@ -261,9 +285,10 @@ export function OnboardingView({
 
           <button
             type="submit"
-            className="w-full py-3 px-4 rounded-full bg-[#00FF87] text-[#22002E] font-extrabold text-[14px] shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-transform cursor-pointer"
+            disabled={!verified}
+            className="w-full py-3 px-4 rounded-full bg-[#00FF87] text-[#22002E] font-extrabold text-[14px] shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-transform cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            <span>Sync Squad &amp; Launch AcesFL</span>
+            <span>{lookingUp ? 'Verifying Team…' : verified ? 'Sync Squad & Launch AcesFL' : 'Enter a valid Team ID'}</span>
             <ArrowRight size={16} />
           </button>
         </form>
@@ -295,7 +320,7 @@ export function OnboardingView({
         </div>
       </div>
 
-      {/* Play Store Compliance Disclaimer */}
+      {/* Compliance Disclaimer */}
       <footer className="w-full max-w-md mx-auto pt-4 text-center">
         <p className="text-[10.5px] leading-relaxed text-white/55">
           AcesFL is an independent companion app and is not affiliated with, endorsed by, or connected to

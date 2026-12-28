@@ -171,7 +171,6 @@ export function scanBgwDgwRoadmap(
   roadmap: ChipRoadmapEvent[]
 } {
   const teams = bootstrap?.teams || []
-  const teamsMap = new Map<number, string>(teams.map((t: any) => [t.id, t.short_name]))
   const unscheduledCount = (allFixtures || []).filter((f: any) => f.event == null).length
 
   const avail = new Set<string>(chipStatus?.available || [])

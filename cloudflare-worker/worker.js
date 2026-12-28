@@ -1,51 +1,128 @@
-// Zero-cost Cloudflare Worker CORS proxy for the official public FPL API.
-// Deploy free with: npx wrangler deploy
-const FPL_BASE = 'https://fantasy.premierleague.com/api'
-const ALLOWED_PREFIXES = [
-  'bootstrap-static/',
-  'fixtures/',
-  'event/',
-  'entry/',
-  'leagues-classic/',
-  'leagues-h2h/',
-  'element-summary/',
-]
+// Zero-cost Cloudflare Worker API sharing the exact serverless handlers used on Vercel.
+// Routes: /api/fpl/*, /api/fpl-batch/picks, /api/intel-feed, /api/predicted-lineups
+// Deploy from this folder with: npx wrangler deploy
+import fplHandler from '../api/fpl.js'
+import fplBatchHandler from '../api/fpl-batch.js'
+import intelHandler from '../api/intel-feed.js'
+import lineupsHandler from '../api/predicted-lineups.js'
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+}
+
+function jsonResponse(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+  })
+}
+
+function buildQuery(url) {
+  const query = {}
+  for (const [key, value] of url.searchParams.entries()) {
+    if (key in query) {
+      query[key] = Array.isArray(query[key]) ? [...query[key], value] : [query[key], value]
+    } else {
+      query[key] = value
+    }
+  }
+  return query
+}
+
+function createAdapterRes() {
+  let statusCode = 200
+  const headers = new Headers()
+  const respond = (body) => {
+    const nullBody = statusCode === 204 || statusCode === 205 || statusCode === 304
+    return new Response(nullBody ? null : body ?? '', { status: statusCode, headers })
+  }
+  const res = {
+    setHeader(key, value) {
+      headers.set(key, String(value))
+    },
+    status(code) {
+      statusCode = code
+      return {
+        json(obj) {
+          if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json; charset=utf-8')
+          return respond(JSON.stringify(obj))
+        },
+        send(body) {
+          return respond(typeof body === 'string' ? body : body == null ? '' : String(body))
+        },
+      }
+    },
+  }
+  return res
+}
+
+async function runHandler(handler, request, query) {
+  const res = createAdapterRes()
+  const response = await handler({ method: request.method, query }, res)
+  if (response instanceof Response) return response
+  return jsonResponse(502, { error: 'Empty handler response' })
+}
+
+async function route(request) {
+  const url = new URL(request.url)
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' },
+    })
+  }
+  if (request.method !== 'GET') {
+    return jsonResponse(405, { error: 'Method not allowed' })
+  }
+
+  let decodedPath = url.pathname
+  try {
+    decodedPath = decodeURIComponent(url.pathname)
+  } catch {
+    return jsonResponse(400, { error: 'Invalid path' })
+  }
+  if (
+    decodedPath.includes('..') ||
+    decodedPath.includes('://') ||
+    decodedPath.includes('\\') ||
+    /%2e%2e/i.test(url.pathname)
+  ) {
+    return jsonResponse(400, { error: 'Invalid path' })
+  }
+
+  const query = buildQuery(url)
+
+  if (url.pathname === '/api/intel-feed' || url.pathname === '/api/intel-feed/') {
+    return runHandler(intelHandler, request, query)
+  }
+  if (url.pathname === '/api/predicted-lineups' || url.pathname === '/api/predicted-lineups/') {
+    return runHandler(lineupsHandler, request, query)
+  }
+  if (url.pathname === '/api/fpl-batch/picks' || url.pathname === '/api/fpl-batch/picks/') {
+    return runHandler(fplBatchHandler, request, query)
+  }
+  if (url.pathname === '/api/fpl' || url.pathname === '/api/fpl/' || url.pathname.startsWith('/api/fpl/')) {
+    if (!query.path) {
+      const rest = url.pathname.replace(/^\/api\/fpl\/?/, '')
+      if (rest) query.path = rest
+    } else if (Array.isArray(query.path)) {
+      query.path = query.path.join('/')
+    }
+    return runHandler(fplHandler, request, query)
+  }
+
+  return jsonResponse(404, { error: 'Not found' })
+}
 
 export default {
   async fetch(request) {
-    const url = new URL(request.url)
-    const subPath = url.pathname.replace(/^\/api\/fpl\/?/, '') + url.search
-
-    if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type',
-        },
-      })
+    try {
+      return await route(request)
+    } catch {
+      return jsonResponse(502, { error: 'Upstream service unavailable' })
     }
-
-    if (!ALLOWED_PREFIXES.some((p) => subPath.startsWith(p))) {
-      return new Response(JSON.stringify({ error: 'Endpoint not allowed' }), {
-        status: 403,
-        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      })
-    }
-
-    const upstream = await fetch(`${FPL_BASE}/${subPath}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FPLCommandPersonal/1.0)' },
-      cf: { cacheTtl: subPath.includes('/live/') ? 25 : 120, cacheEverything: true },
-    })
-
-    const body = await upstream.text()
-    return new Response(body, {
-      status: upstream.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': subPath.includes('/live/') ? 'public, max-age=25' : 'public, max-age=120',
-      },
-    })
   },
 }

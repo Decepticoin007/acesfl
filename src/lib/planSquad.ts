@@ -1,16 +1,34 @@
 // The planner must work from the squad you will actually have next week.
 // A Free Hit squad reverts, so step back to the last permanent one.
+// Pre-season / future gameweeks can return 404 for picks, so walk back safely.
 export async function fetchPermanentPicks(
   getPicks: (gw: number) => Promise<any>,
-  gw: number
-): Promise<{ picks: any; gw: number }> {
-  let g = gw
-  let picks = await getPicks(g)
-  while (picks?.active_chip === 'freehit' && g > 1) {
-    g -= 1
-    picks = await getPicks(g)
+  gw: number,
+  minGw = 1,
+  maxSteps = 6
+): Promise<{ picks: any | null; gw: number }> {
+  const start = Math.max(minGw, Math.floor(gw || minGw))
+  let g = start
+
+  for (let step = 0; step < maxSteps && g >= minGw; step++) {
+    let picks: any = null
+    try {
+      picks = await getPicks(g)
+    } catch {
+      picks = null
+    }
+    if (!picks) {
+      g -= 1
+      continue
+    }
+    if (picks.active_chip === 'freehit' && g > minGw) {
+      g -= 1
+      continue
+    }
+    return { picks, gw: g }
   }
-  return { picks, gw: g }
+
+  return { picks: null, gw: start }
 }
 
 /** Free Hit transfers are temporary and must not set purchase prices. */

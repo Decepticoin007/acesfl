@@ -1,0 +1,87 @@
+// Server-side batch picks endpoint: /api/fpl-batch/picks?gw=17&ids=1,2,3
+// Replaces up to 50 browser requests to the FPL API with one same-origin call.
+import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+
+export const MAX_BATCH_IDS = 50
+
+export async function fetchPicksBatch(
+  ids,
+  gw,
+  { concurrency = 8, deadlineMs = 7000, timeoutMs = 2500 } = {}
+) {
+  const deadline = Date.now() + deadlineMs
+  const picks = {}
+  const unavailable = new Set()
+  let answered = 0
+  let cursor = 0
+
+  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++]
+      if (Date.now() >= deadline) {
+        unavailable.add(id)
+        return
+      }
+      try {
+        const upstream = await fetchFplWithRetry(`entry/${id}/event/${gw}/picks/`, {
+          timeoutMs,
+          retries: 0,
+          deadline,
+        })
+        if (upstream.ok) {
+          picks[id] = await upstream.json()
+          answered++
+        } else if (upstream.status === 404) {
+          // 404 simply means that team has no picks for this gameweek yet.
+          answered++
+        } else {
+          // Auth/rate-limit/upstream failures are reported back so the client can retry them.
+          unavailable.add(id)
+        }
+      } catch {
+        unavailable.add(id)
+        // Skip this manager; the rest of the batch still succeeds.
+      }
+    }
+  })
+  await Promise.all(workers)
+  // If no team received a definitive answer from FPL, fail the batch so clients
+  // fall back to per-team requests instead of treating everyone as unavailable.
+  if (answered === 0) {
+    throw new Error('Batch picks upstream unavailable')
+  }
+  return { picks, unavailable: [...unavailable] }
+}
+
+export default async function handler(req, res) {
+  applyCors(res)
+  if (handleOptions(req, res)) return
+  if (req.method && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  const gwRaw = String(req.query?.gw ?? '').trim()
+  if (!/^\d{1,2}$/.test(gwRaw) || Number(gwRaw) < 1 || Number(gwRaw) > 38) {
+    return res.status(400).json({ error: 'Provide a numeric gw between 1 and 38' })
+  }
+
+  const idsRaw = req.query?.ids
+  const idTokens = (Array.isArray(idsRaw) ? idsRaw.join(',') : String(idsRaw ?? '')).split(',')
+  const ids = [...new Set(idTokens.map((s) => s.trim()).filter((s) => /^\d{1,9}$/.test(s)))].slice(
+    0,
+    MAX_BATCH_IDS
+  )
+  if (ids.length === 0) {
+    return res.status(400).json({ error: 'Provide numeric team ids' })
+  }
+
+  const gw = Number(gwRaw)
+  try {
+    const { picks, unavailable } = await fetchPicksBatch(ids, gw)
+    res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=90')
+    return res.status(200).json({ gw, count: Object.keys(picks).length, picks, unavailable })
+  } catch {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(502).json({ error: 'Batch picks unavailable' })
+  }
+}

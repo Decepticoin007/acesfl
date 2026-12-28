@@ -28,7 +28,6 @@ interface PlannerViewProps {
   onResetSim: () => void
   lineupsData: any
   loadingLineups: boolean
-  isPro: boolean
   revertedFromFreeHit?: number | null
 }
 
@@ -53,7 +52,6 @@ export function PlannerView({
   onResetSim,
   lineupsData,
   loadingLineups,
-  isPro,
   revertedFromFreeHit,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
@@ -202,15 +200,8 @@ export function PlannerView({
               </div>
             </div>
 
-            {!isPro && (
-              <div className="rounded-2xl bg-[#320042] text-white p-3 text-[12px] flex items-center justify-between">
-                <span>Transfer paths require AcesFL+ (unlock in Settings).</span>
-              </div>
-            )}
-
             {/* Top Beam Paths (including Roll FT +2.0 xP flexibility) */}
-            {isPro &&
-              (optResult?.beamPaths || []).slice(0, 2).map((bp: any, idx: number) => (
+            {(optResult?.beamPaths || []).slice(0, 2).map((bp: any, idx: number) => (
                 <article
                   key={idx}
                   className={`rounded-2xl aces-surface-card p-3.5 flex flex-col gap-1.5 ${

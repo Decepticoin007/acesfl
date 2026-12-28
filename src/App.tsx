@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trophy,
   Users,
+  X,
 } from 'lucide-react'
 import { checkAndClearStaleSeasonCache, fplApi } from './lib/fplApi'
 import {
@@ -32,19 +33,43 @@ import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './li
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
 import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
-import { loadEntitlement, saveEntitlement } from './lib/entitlements'
-import { hapticTap, syncThemeChrome } from './lib/capacitorBridge'
+import { resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
+import {
+  autoSubKeys,
+  buildLiveSnapshot,
+  diffAutoSubs,
+  diffLiveEvents,
+  diffPriceChanges,
+  readNotifPrefs,
+  readPriceSnapshot,
+  saveNotifPrefs,
+  savePriceSnapshot,
+  type NotificationEvent,
+  type NotificationPrefs,
+} from './lib/notifications'
+import { computePanicRoomAlerts } from './lib/panicRoom'
+import { computeCareerStats } from './lib/careerStats'
+import {
+  deliverNotification,
+  getNotificationPermission,
+  hapticTap,
+  isNativePlatform,
+  requestNotificationPermissions,
+  syncDeadlineNotifications,
+  syncThemeChrome,
+  type NotificationPermissionState,
+} from './lib/capacitorBridge'
 import { formatChip, formatRank } from './utils/clubColors'
 import { AcesLogo } from './components/AcesLogo'
 import { OnboardingView, type SeasonTargetType } from './components/OnboardingView'
-import { computePanicRoomAlerts, PanicRoomModal } from './components/PanicRoomModal'
-import { NotificationPrefsModal, type NotificationPrefs } from './components/NotificationPrefsModal'
+import { PanicRoomModal } from './components/PanicRoomModal'
+import { NotificationPrefsModal } from './components/NotificationPrefsModal'
 import { ShareCardModal, type ShareCardVariant } from './components/ShareCardModal'
 import { PlayerModal } from './components/PlayerModal'
 import { PitchView } from './components/PitchView'
 import { LeagueView } from './components/LeagueView'
 import { PlannerView } from './components/PlannerView'
-import { computeCareerStats, IntelView } from './components/IntelView'
+import { IntelView } from './components/IntelView'
 import { CopilotDrawer } from './components/CopilotDrawer'
 
 const STORAGE_TEAM_KEY = 'fpl_command_team_id'
@@ -52,7 +77,6 @@ const STORAGE_LEAGUE_KEY = 'fpl_command_league_id'
 const STORAGE_THEME_KEY = 'acesfl_theme_mode'
 const STORAGE_TARGET_KEY = 'acesfl_season_target'
 const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
-const STORAGE_PREFS_KEY = 'acesfl_notif_prefs'
 
 function pickDefaultLeagueId(entry: any): string {
   const classics = entry?.leagues?.classic || []
@@ -74,22 +98,14 @@ export default function App() {
   const [strategyMode, setStrategyMode] = useState<StrategyMode>(
     () => (localStorage.getItem(STORAGE_MODE_KEY) as StrategyMode) || 'shield'
   )
-  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_PREFS_KEY)
-      if (raw) return JSON.parse(raw)
-    } catch {
-      // ignore
-    }
-    return {
-      liveGoalsBonus: true,
-      midnightPrices: true,
-      deadlinePanic90m: true,
-      autoSubAlerts: true,
-      hapticsEnabled: true,
-    }
-  })
-  const [entitlement, setEntitlement] = useState(() => loadEntitlement())
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => readNotifPrefs())
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermissionState>('prompt')
+  const [inAppNotification, setInAppNotification] = useState<NotificationEvent | null>(null)
+  const [inspectRivalId, setInspectRivalId] = useState<string | null>(null)
+  const [coreReloadKey, setCoreReloadKey] = useState(0)
+  const [planRefreshKey, setPlanRefreshKey] = useState(0)
+  const [picksGw, setPicksGw] = useState<number | null>(null)
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'leagues' | 'planner' | 'intel'>('pitch')
   const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups'>('transfers')
@@ -116,7 +132,7 @@ export default function App() {
 
   const [intelFeed, setIntelFeed] = useState<any>(null)
   const [lineupsData, setLineupsData] = useState<any>(null)
-  const [loadingLineups, setLoadingLineups] = useState(false)
+  const [loadingLineups, setLoadingLineups] = useState(true)
 
   const [simOverrides, setSimOverrides] = useState<Record<number, any>>({})
   const [selectedPlayer, setSelectedPlayer] = useState<any>(null)
@@ -136,6 +152,44 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
 
   const leagueAbortRef = useRef(0)
+  const teamReqRef = useRef(0)
+  const gwReqRef = useRef(0)
+  const liveSnapshotRef = useRef<{ gw: number; snapshot: ReturnType<typeof buildLiveSnapshot> } | null>(null)
+  const autoSubRef = useRef<{ gw: number; keys: string[] } | null>(null)
+  const notifiedKeysRef = useRef<Set<string>>(new Set())
+  const notifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showInAppNotification = useCallback((event: NotificationEvent) => {
+    if (notifiedKeysRef.current.has(event.key)) return
+    if (notifiedKeysRef.current.size > 400) notifiedKeysRef.current.clear()
+    notifiedKeysRef.current.add(event.key)
+    setInAppNotification(event)
+    void deliverNotification(event)
+    if (notifTimerRef.current) clearTimeout(notifTimerRef.current)
+    notifTimerRef.current = setTimeout(() => setInAppNotification(null), 8000)
+  }, [])
+
+  const updateNotifPrefs = useCallback((next: NotificationPrefs) => {
+    setNotifPrefs(saveNotifPrefs(next))
+  }, [])
+
+  const handleRequestNotificationPermission = useCallback(async () => {
+    const result = await requestNotificationPermissions()
+    setNotificationPermission(result)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    getNotificationPermission()
+      .then((perm) => {
+        if (active) setNotificationPermission(perm)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+      if (notifTimerRef.current) clearTimeout(notifTimerRef.current)
+    }
+  }, [])
 
   // Theme engine + Capacitor StatusBar sync
   useEffect(() => {
@@ -167,20 +221,17 @@ export default function App() {
   useEffect(() => {
     let active = true
     async function init() {
-      setLoadingCore(true)
       try {
         const [bs, allFx] = await Promise.all([fplApi.getBootstrap(), fplApi.getFixtures()])
         if (!active) return
         checkAndClearStaleSeasonCache(bs)
         setBootstrap(bs)
         setAllFixtures(allFx || [])
-        const cur =
-          bs.events?.find((e: any) => e.is_current) ||
-          bs.events?.find((e: any) => e.is_next) ||
-          bs.events?.[bs.events.length - 1]
+        const cur = resolveDisplayGw(bs.events)
         if (cur) setSelectedGw(cur.id)
+        setError(null)
       } catch (err: any) {
-        if (active) setError(`Could not reach official FPL API: ${err.message}`)
+        if (active) setError(`Could not reach official FPL API: ${err?.message || 'network error'}`)
       } finally {
         if (active) setLoadingCore(false)
       }
@@ -188,7 +239,6 @@ export default function App() {
     init()
 
     fplApi.getIntelFeed().then((d) => active && setIntelFeed(d)).catch(() => {})
-    setLoadingLineups(true)
     fplApi
       .getPredictedLineups()
       .then((d) => active && setLineupsData(d))
@@ -198,87 +248,87 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [])
+  }, [coreReloadKey])
 
   const eventsList = useMemo(() => bootstrap?.events || [], [bootstrap])
-  const currentGwObj = useMemo(
-    () =>
-      eventsList.find((e: any) => e.is_current) ||
-      eventsList.find((e: any) => e.is_next) ||
-      eventsList[eventsList.length - 1],
-    [eventsList]
-  )
-  const nextEventObj = useMemo(
-    () => eventsList.find((e: any) => e.is_next) || currentGwObj,
-    [eventsList, currentGwObj]
-  )
+  // Display/load the live or most recently played GW; never jump ahead to is_next.
+  const currentGwObj = useMemo(() => resolveDisplayGw(eventsList), [eventsList])
+  const nextEventObj = useMemo(() => resolveNextGw(eventsList, currentGwObj), [eventsList, currentGwObj])
 
-  const isOffSeason = useMemo(() => {
-    if (!eventsList.length) return false
-    const hasActiveOrNext = eventsList.some((e: any) => e.is_current || e.is_next)
-    const allFinished = eventsList.length >= 38 && eventsList.every((e: any) => e.finished)
-    return !hasActiveOrNext || allFinished
-  }, [eventsList])
+  const isOffSeason = useMemo(() => isSeasonComplete(eventsList), [eventsList])
 
   const loadGwData = useCallback(async (gw: number, silent = false) => {
     if (!gw) return
+    const token = ++gwReqRef.current
     if (!silent) setRefreshing(true)
     try {
       const [live, fx] = await Promise.all([fplApi.getLive(gw), fplApi.getFixtures(gw)])
+      if (gwReqRef.current !== token) return
       setLiveData(live)
       setFixtures(fx || [])
       setError(null)
     } catch (err: any) {
-      if (!silent) setError(`Live data error for GW${gw}: ${err.message}`)
+      if (gwReqRef.current === token && !silent) {
+        setError(`Live data error for GW${gw}: ${err?.message || 'network error'}`)
+      }
     } finally {
-      if (!silent) setRefreshing(false)
+      if (gwReqRef.current === token && !silent) setRefreshing(false)
     }
   }, [])
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     if (selectedGw) loadGwData(selectedGw)
   }, [selectedGw, loadGwData])
 
+  const nextGwId = nextEventObj?.id
   const loadTeamData = useCallback(
     async (id: string, gw: number) => {
       if (!id || !gw) return
+      const token = ++teamReqRef.current
       setLoadingTeam(true)
-      setError(null)
       try {
-        const [ent, picks, hist, transfers] = await Promise.all([
+        // Entry must exist, but picks can 404 before a gameweek opens (pre-season/future GW).
+        const [ent, picksRes, hist, transfers] = await Promise.all([
           fplApi.getEntry(id),
-          fplApi.getEntryPicks(id, gw),
+          fplApi.getEntryPicksSafe(id, gw).catch(() => ({ picks: null, gw })),
           fplApi.getEntryHistory(id).catch(() => null),
           fplApi.getEntryTransfers(id).catch(() => []),
         ])
+        if (teamReqRef.current !== token) return
         setEntry(ent)
-        setMyPicks(picks)
+        setMyPicks(picksRes.picks)
+        setPicksGw(picksRes.picks ? picksRes.gw : null)
         setEntryHistory(hist)
         setEntryTransfers(Array.isArray(transfers) ? transfers : [])
-        const nextPlanGw = (currentGwObj?.id || gw) + 1
+        const nextPlanGw = nextGwId || gw
         setFreeTransfers(estimateFreeTransfers(hist, nextPlanGw))
         setSimOverrides({})
+        setError(null)
 
         const storedLeague = localStorage.getItem(STORAGE_LEAGUE_KEY)
         if (!storedLeague) {
           setActiveLeagueId(pickDefaultLeagueId(ent))
         }
       } catch (err: any) {
+        if (teamReqRef.current !== token) return
         setEntry(null)
         setMyPicks(null)
+        setPicksGw(null)
         setError(
-          err.status === 404
+          err?.status === 404
             ? `Team ID ${id} was not found on Fantasy Premier League.`
-            : `Failed to load team ${id}: ${err.message}`
+            : `Failed to load team ${id}: ${err?.message || 'network error'}`
         )
       } finally {
-        setLoadingTeam(false)
+        if (teamReqRef.current === token) setLoadingTeam(false)
       }
     },
-    [currentGwObj]
+    [nextGwId]
   )
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     if (teamId && selectedGw) loadTeamData(teamId, selectedGw)
   }, [teamId, selectedGw, loadTeamData])
 
@@ -293,11 +343,12 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [teamId, currentGwId])
+  }, [teamId, currentGwId, planRefreshKey])
 
   // Prices, injuries and the current gameweek change during a session
   useEffect(() => {
     const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
       fplApi.getBootstrap().then(setBootstrap).catch(() => {})
       fplApi.getFixtures().then((fx) => setAllFixtures(fx || [])).catch(() => {})
     }, 300_000)
@@ -334,19 +385,32 @@ export default function App() {
 
   useEffect(() => {
     if (activeLeagueId && selectedGw && teamId) {
+      // oxlint-disable-next-line react/set-state-in-effect
       loadLeagueData(activeLeagueId, selectedGw)
     }
   }, [activeLeagueId, selectedGw, teamId, loadLeagueData])
 
-  // 60s Live Polling
+  // 60s Live Polling (only for the live/latest GW and never in a hidden tab)
   useEffect(() => {
-    if (!selectedGw || !teamId) return
+    if (!selectedGw || !teamId || selectedGw !== currentGwId) return
+    if (currentGwObj?.finished && !currentGwObj?.is_current) return
+    const polledTeam = teamId
+    const polledGw = selectedGw
     const timer = setInterval(() => {
-      loadGwData(selectedGw, true)
-      fplApi.getEntryPicks(teamId, selectedGw).then(setMyPicks).catch(() => {})
+      if (document.visibilityState === 'hidden') return
+      loadGwData(polledGw, true)
+      fplApi
+        .getEntryPicksSafe(polledTeam, polledGw, 0)
+        .then(({ picks, gw }) => {
+          if (picks) {
+            setMyPicks(picks)
+            setPicksGw(gw)
+          }
+        })
+        .catch(() => {})
     }, 60_000)
     return () => clearInterval(timer)
-  }, [selectedGw, teamId, loadGwData])
+  }, [selectedGw, teamId, currentGwId, currentGwObj?.finished, currentGwObj?.is_current, loadGwData])
 
   // Reactive Quantitative Pipeline
   const index = useMemo(() => buildIndex(bootstrap), [bootstrap])
@@ -390,6 +454,28 @@ export default function App() {
     [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture]
   )
 
+  // Live goal / assist / bonus and auto-sub notifications
+  useEffect(() => {
+    if (!mySquad || !selectedGw) return
+    const nextSnapshot = buildLiveSnapshot(mySquad)
+    const prevLive = liveSnapshotRef.current
+    if (prevLive && prevLive.gw === selectedGw && notifPrefs.liveGoalsBonus) {
+      for (const ev of diffLiveEvents(prevLive.snapshot, nextSnapshot, mySquad)) {
+        showInAppNotification({ ...ev, key: `${selectedGw}:${ev.key}` })
+      }
+    }
+    liveSnapshotRef.current = { gw: selectedGw, snapshot: nextSnapshot }
+
+    const subKeys = autoSubKeys(mySquad)
+    const prevSubs = autoSubRef.current
+    if (prevSubs && prevSubs.gw === selectedGw && notifPrefs.autoSubAlerts) {
+      for (const ev of diffAutoSubs(prevSubs.keys, mySquad)) {
+        showInAppNotification({ ...ev, key: `${selectedGw}:${ev.key}` })
+      }
+    }
+    autoSubRef.current = { gw: selectedGw, keys: subKeys }
+  }, [mySquad, selectedGw, notifPrefs.liveGoalsBonus, notifPrefs.autoSubAlerts, showInAppNotification])
+
   // Record a prediction before each deadline, score it once the week is finished
   useEffect(() => {
     if (nextEventObj?.is_next) {
@@ -398,6 +484,7 @@ export default function App() {
   }, [nextEventObj, projections])
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect
     if (selectedGw) setCalibration(recordOutcome(selectedGw, myPicks, eventsList))
   }, [selectedGw, myPicks, eventsList])
 
@@ -428,6 +515,10 @@ export default function App() {
   }, [leagueStandings, leaguePicksMap, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId])
 
   const leagueName = leagueStandings?.league?.name || (activeLeagueId === '314' ? 'Overall Top 50' : 'Mini-League')
+  const inspectRow = useMemo(
+    () => (inspectRivalId ? leagueRows.find((r: any) => String(r.entry) === inspectRivalId) : null),
+    [inspectRivalId, leagueRows]
+  )
   const eoData = useMemo(
     () => computeEffectiveOwnership(sampleSquads, mySquad, liveEngineOut.statsMap, index),
     [sampleSquads, mySquad, liveEngineOut.statsMap, index]
@@ -463,6 +554,32 @@ export default function App() {
     [entryTransfers, entryHistory]
   )
   const mySquadIds = useMemo(() => (myPicks?.picks || []).map((p: any) => p.element), [myPicks])
+
+  // Price-change notifications for squad players
+  useEffect(() => {
+    if (!bootstrap || mySquadIds.length === 0) return
+    const previous = readPriceSnapshot()
+    if (previous && notifPrefs.midnightPrices) {
+      const events = diffPriceChanges(previous, bootstrap, new Set<number>(mySquadIds))
+      for (const ev of events) showInAppNotification(ev)
+    }
+    savePriceSnapshot(bootstrap)
+  }, [bootstrap, mySquadIds, notifPrefs.midnightPrices, showInAppNotification])
+
+  // Native local-notification schedule for the next deadline
+  useEffect(() => {
+    void syncDeadlineNotifications({
+      deadlineIso: nextEventObj?.deadline_time,
+      gw: nextEventObj?.id,
+      enabled: notifPrefs.deadlinePanic90m && notificationPermission === 'granted',
+    })
+  }, [
+    nextEventObj?.deadline_time,
+    nextEventObj?.id,
+    notifPrefs.deadlinePanic90m,
+    notificationPermission,
+  ])
+
   const mySquadTeamIds = useMemo(
     () => (mySquad?.picks || []).map((p: any) => p.player.team),
     [mySquad]
@@ -526,6 +643,8 @@ export default function App() {
       minutesToDeadline <= 90 &&
       activePanicAlerts.length > 0
     ) {
+      // Auto-open once per session when a deadline is within 90 minutes.
+      // oxlint-disable-next-line react/set-state-in-effect
       setShowPanicModal(true)
       setPanicAutoTriggered(true)
     }
@@ -533,8 +652,21 @@ export default function App() {
 
   const classicLeagues = useMemo(() => {
     const list = (entry?.leagues?.classic || []).filter((l: any) => l.league_type === 'x')
-    return [...list, { id: 314, name: 'Overall Top 50 (Sample)' }]
-  }, [entry])
+    const options: Array<{ id: number | string; name: string }> = [
+      ...list,
+      { id: 314, name: 'Overall Top 50 (Sample)' },
+    ]
+    if (
+      activeLeagueId &&
+      !options.some((l) => String(l.id) === String(activeLeagueId))
+    ) {
+      options.unshift({
+        id: activeLeagueId,
+        name: leagueStandings?.league?.name || `League #${activeLeagueId}`,
+      })
+    }
+    return options
+  }, [entry, activeLeagueId, leagueStandings])
 
   const safetyDelta = mySquad && eoData?.sampleSize > 0 ? mySquad.netPoints - eoData.safetyScore : 0
   const prevOverallTotal =
@@ -582,6 +714,32 @@ export default function App() {
     })
   }
 
+  const refreshAll = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      const [bs, allFx] = await Promise.all([fplApi.getBootstrap(), fplApi.getFixtures()])
+      checkAndClearStaleSeasonCache(bs)
+      setBootstrap(bs)
+      setAllFixtures(allFx || [])
+      if (selectedGw) await loadGwData(selectedGw, true)
+      if (teamId && selectedGw) await loadTeamData(teamId, selectedGw)
+      setPlanRefreshKey((k) => k + 1)
+      fplApi.getIntelFeed().then(setIntelFeed).catch(() => {})
+      setLoadingLineups(true)
+      fplApi
+        .getPredictedLineups()
+        .then(setLineupsData)
+        .catch(() => {})
+        .finally(() => setLoadingLineups(false))
+      setError(null)
+    } catch (err: any) {
+      setError(`Refresh failed: ${err?.message || 'network error'}`)
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refreshing, selectedGw, teamId, loadGwData, loadTeamData])
+
   if (showOnboarding || !teamId) {
     return (
       <OnboardingView
@@ -593,11 +751,15 @@ export default function App() {
           localStorage.removeItem(STORAGE_LEAGUE_KEY)
           localStorage.setItem(STORAGE_TARGET_KEY, cfg.seasonTarget)
           localStorage.setItem(STORAGE_MODE_KEY, cfg.strategyMode)
+          updateNotifPrefs({ ...notifPrefs, deadlinePanic90m: cfg.enableDeadlineAlerts })
           setSeasonTarget(cfg.seasonTarget)
           setStrategyMode(cfg.strategyMode)
           setTeamId(cfg.teamId)
           setActiveLeagueId('')
+          setInspectRivalId(null)
+          setPicksGw(null)
           setShowOnboarding(false)
+          if (cfg.enableDeadlineAlerts) void handleRequestNotificationPermission()
         }}
       />
     )
@@ -700,7 +862,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     hapticTap()
-                    if (selectedGw) loadGwData(selectedGw)
+                    void refreshAll()
                   }}
                   aria-label="Refresh live data"
                   className="w-7 h-7 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
@@ -821,8 +983,48 @@ export default function App() {
         {error && (
           <div className="rounded-2xl bg-[#FF2882]/15 border border-[#FF2882] px-3 py-2 text-[12px] font-bold flex items-center justify-between gap-2">
             <span>{error}</span>
-            <button type="button" onClick={() => setError(null)} className="underline cursor-pointer">
-              Dismiss
+            <span className="flex items-center gap-2 shrink-0">
+              {(!bootstrap || !entry) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null)
+                    if (!bootstrap) {
+                      setLoadingCore(true)
+                      setLoadingLineups(true)
+                      setCoreReloadKey((k) => k + 1)
+                    } else {
+                      void refreshAll()
+                    }
+                  }}
+                  className="underline cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+              <button type="button" onClick={() => setError(null)} className="underline cursor-pointer">
+                Dismiss
+              </button>
+            </span>
+          </div>
+        )}
+
+        {inAppNotification && (
+          <div
+            role="status"
+            className="rounded-2xl bg-[#320042] text-white border border-[#00FF87]/50 px-3 py-2.5 flex items-start justify-between gap-2 shadow-lg"
+          >
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-extrabold">{inAppNotification.title}</div>
+              <div className="text-[11.5px] text-white/80">{inAppNotification.body}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInAppNotification(null)}
+              aria-label="Dismiss notification"
+              className="shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X size={14} />
             </button>
           </div>
         )}
@@ -866,6 +1068,18 @@ export default function App() {
           </div>
         ) : (
           <>
+            {!mySquad && !loadingTeam && (
+              <div className="rounded-2xl aces-surface-card p-5 text-center text-[12.5px] font-bold">
+                {entry
+                  ? `No picks available for GW${selectedGw} yet. If the gameweek has not started or the deadline has not passed, check back after the deadline.`
+                  : 'Select a team to load your squad.'}
+              </div>
+            )}
+            {mySquad && picksGw && selectedGw && picksGw !== selectedGw && (
+              <div className="rounded-xl aces-surface-card px-3 py-2 text-[11.5px] font-semibold opacity-80">
+                Showing your latest available squad from GW{picksGw}. GW{selectedGw} picks unlock after the deadline.
+              </div>
+            )}
             {activeTab === 'pitch' && (
               <PitchView
                 squad={mySquad}
@@ -884,6 +1098,7 @@ export default function App() {
 
             {activeTab === 'leagues' && (
               <LeagueView
+                key={`${activeLeagueId}-${selectedGw}`}
                 leagueRows={leagueRows}
                 leagueName={leagueName}
                 classicLeagues={classicLeagues}
@@ -899,14 +1114,13 @@ export default function App() {
                 gw={selectedGw || 1}
                 index={index}
                 projections={projections}
+                gwProjections={liveProjections}
                 winProb={winProb}
                 eoData={eoData}
-                isPro={entitlement.isPro}
                 onOpenPodiumShare={() => setShareModalState({ open: true, variant: 'podium' })}
-                onJumpToTeam={(id) => {
-                  localStorage.setItem(STORAGE_TEAM_KEY, id)
-                  setTeamId(id)
-                  setActiveTab('pitch')
+                onInspectTeam={(id) => {
+                  hapticTap()
+                  setInspectRivalId(String(id))
                 }}
               />
             )}
@@ -934,7 +1148,6 @@ export default function App() {
                 onResetSim={() => setSimOverrides({})}
                 lineupsData={lineupsData}
                 loadingLineups={loadingLineups}
-                isPro={entitlement.isPro}
               />
             )}
 
@@ -947,7 +1160,6 @@ export default function App() {
                 entry={entry}
                 entryHistory={entryHistory}
                 calibration={calibration}
-                isPro={entitlement.isPro}
                 onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
               />
             )}
@@ -957,23 +1169,37 @@ export default function App() {
         <footer className="pt-2 pb-4 text-center text-[10.5px] opacity-60 leading-relaxed">
           AcesFL is an independent companion app and is not affiliated with, endorsed by, or connected to the
           Premier League or Fantasy Premier League.
+          {!isNativePlatform() && (
+            <div className="mt-1.5">
+              <a
+                href="/downloads/acesfl.apk"
+                download="acesfl.apk"
+                className="underline font-bold text-[#006D36] dark:text-[#00FF87]"
+              >
+                Download Android APK (free)
+              </a>
+            </div>
+          )}
         </footer>
       </main>
 
       {/* FLOATING ACESFL COPILOT ORB (bottom-20 right-4) */}
-      <button
-        type="button"
-        onClick={() => {
-          hapticTap('medium')
-          setShowCopilot(true)
-        }}
-        aria-label="Open AcesFL AI Copilot"
-        className="copilot-orb fixed bottom-20 right-4 z-40 w-12 h-12 rounded-full flex items-center justify-center text-[#00FF87] border-2 border-white/80 cursor-pointer transition-transform active:scale-95"
-      >
-        <Sparkles size={21} />
-      </button>
+      {!inspectRivalId && (
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap('medium')
+            setShowCopilot(true)
+          }}
+          aria-label="Open AcesFL AI Copilot"
+          className="copilot-orb fixed bottom-20 right-4 z-40 w-12 h-12 rounded-full flex items-center justify-center text-[#00FF87] border-2 border-white/80 cursor-pointer transition-transform active:scale-95"
+        >
+          <Sparkles size={21} />
+        </button>
+      )}
 
       {/* FIXED 4-TAB BOTTOM NAVIGATION WITH FRAMER MOTION SPRING PILL */}
+      {!inspectRivalId && (
       <nav
         aria-label="Primary navigation"
         className="fixed bottom-0 left-0 right-0 z-50 pb-[env(safe-area-inset-bottom)] aces-nav-bar shadow-2xl"
@@ -1013,11 +1239,13 @@ export default function App() {
           })}
         </div>
       </nav>
+      )}
 
       {/* MODALS & DRAWERS */}
       <PlayerModal
         pick={selectedPlayer}
         projection={selectedPlayer ? projections.byPlayer.get(selectedPlayer.element) : null}
+        gwProjection={selectedPlayer ? liveProjections.byPlayer.get(selectedPlayer.element) : null}
         gw={selectedGw || 1}
         index={index}
         onClose={() => setSelectedPlayer(null)}
@@ -1053,28 +1281,15 @@ export default function App() {
         themeMode={themeMode}
         onChangeThemeMode={setThemeMode}
         prefs={notifPrefs}
-        onChangePrefs={(next) => {
-          setNotifPrefs(next)
-          try {
-            localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(next))
-          } catch {
-            // ignore
-          }
-        }}
+        onChangePrefs={updateNotifPrefs}
         seasonTarget={seasonTarget}
         onChangeSeasonTarget={(t) => {
           setSeasonTarget(t)
           localStorage.setItem(STORAGE_TARGET_KEY, t)
         }}
-        entitlement={entitlement}
-        onToggleProPreview={() => {
-          const next = {
-            ...entitlement,
-            isPro: !entitlement.isPro,
-            tier: !entitlement.isPro ? ('acesfl_plus' as const) : ('free' as const),
-          }
-          setEntitlement(next)
-          saveEntitlement(next)
+        notificationPermission={notificationPermission}
+        onRequestNotificationPermission={() => {
+          void handleRequestNotificationPermission()
         }}
         onSwitchTeam={() => setShowOnboarding(true)}
       />
@@ -1094,6 +1309,60 @@ export default function App() {
         leagueName={leagueName}
         leagueRows={leagueRows}
       />
+
+      {inspectRivalId && (
+        <div
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rival scouting view"
+          onClick={() => setInspectRivalId(null)}
+        >
+          <div
+            className="min-h-full w-full max-w-md mx-auto bg-[var(--aces-bg)] p-2.5 pb-10 flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="sticky top-0 z-10 rounded-2xl bg-[#320042] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#04F5FF]">
+                  Rival Scouting • Read-only
+                </div>
+                <div className="text-[14px] font-extrabold truncate">
+                  {inspectRow?.entry_name || `Team #${inspectRivalId}`}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectRivalId(null)}
+                aria-label="Close rival scouting"
+                className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X size={15} />
+              </button>
+            </header>
+            {inspectRow?.squad ? (
+              <PitchView
+                squad={inspectRow.squad}
+                gw={selectedGw || 1}
+                index={index}
+                projections={projections}
+                fixtures={fixtures}
+                provBonusByFixture={liveEngineOut.provBonusByFixture}
+                statsMap={liveEngineOut.statsMap}
+                insights={[]}
+                entryHistory={null}
+                onSelectPlayer={setSelectedPlayer}
+                onOpenShare={() => {}}
+                readOnly
+              />
+            ) : (
+              <div className="rounded-2xl aces-surface-card p-6 text-center text-[12.5px] font-bold">
+                Rival picks are not available for GW{selectedGw} yet.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <CopilotDrawer
         open={showCopilot}

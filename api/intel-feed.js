@@ -1,8 +1,27 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
-// Edge-caches r/FantasyPL hot posts + official FPL injury/news buzz (no paid X/Twitter API).
+// Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
+import { applyCors, handleOptions, fetchWithTimeout } from './_lib/http.js'
+
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
-const REDDIT_FPL = 'https://www.reddit.com/r/FantasyPL/hot.json?limit=20'
 const FPL_SCOUT_RSS = 'https://www.fantasyfootballscout.co.uk/feed/'
+const REDDIT_BASE = 'https://www.reddit.com'
+const REDDIT_JSON_SOURCES = [
+  'https://www.reddit.com/r/FantasyPL/hot.json?limit=20&raw_json=1',
+  'https://old.reddit.com/r/FantasyPL/hot.json?limit=20&raw_json=1',
+  'https://api.reddit.com/r/FantasyPL/hot?limit=20&raw_json=1',
+]
+const REDDIT_RSS = 'https://www.reddit.com/r/FantasyPL/hot/.rss'
+
+const BROWSER_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  Accept: 'application/rss+xml, application/xml;q=0.9, application/json;q=0.8, */*;q=0.5',
+  'Accept-Language': 'en-GB,en;q=0.9',
+}
+const REDDIT_HEADERS = {
+  ...BROWSER_HEADERS,
+  Accept: 'application/json, text/plain, */*',
+}
 
 const KEYWORDS = [
   'injur', 'doubt', 'fit', 'presser', 'conference', 'ruled out', 'suspended',
@@ -10,105 +29,262 @@ const KEYWORDS = [
   'price', 'wildcard', 'free hit', 'tc', 'bench boost', 'flag', 'knock', 'hamstring',
 ]
 
-function extractRssItems(xmlText) {
+const NAMED_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '’',
+  lsquo: '‘',
+  ldquo: '“',
+  rdquo: '”',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  pound: '£',
+}
+
+export function decodeHtmlEntities(input) {
+  return String(input ?? '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex) => {
+      const code = parseInt(hex, 16)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m
+    })
+    .replace(/&#(\d+);/g, (m, dec) => {
+      const code = Number(dec)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m
+    })
+    .replace(/&([a-z]+);/gi, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m)
+}
+
+function cleanText(input) {
+  // Unwrap CDATA first: stripping tags before CDATA leaves a dangling "]]>".
+  const unwrapped = String(input ?? '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  const withoutTags = unwrapped.replace(/<[^>]+>/g, ' ')
+  return decodeHtmlEntities(withoutTags).replace(/\s+/g, ' ').trim()
+}
+
+function tagForTitle(title) {
+  const lower = title.toLowerCase()
+  if (lower.includes('injur') || lower.includes('presser') || lower.includes('ruled out') || lower.includes('out')) {
+    return 'Injury/Presser'
+  }
+  if (lower.includes('dgw') || lower.includes('bgw') || lower.includes('fixture')) return 'BGW/DGW'
+  return 'Community Buzz'
+}
+
+/**
+ * Parses RSS <item> blocks or Atom <entry> blocks. HTML entities and CDATA are
+ * decoded so titles render cleanly in the UI.
+ */
+export function extractRssItems(xmlText, { source = 'FFScout RSS', limit = 10, tag = 'News' } = {}) {
+  const text = String(xmlText ?? '')
+  let blocks = text.match(/<item\b[\s\S]*?<\/item>/gi) || []
+  const isAtom = blocks.length === 0
+  if (isAtom) blocks = text.match(/<entry\b[\s\S]*?<\/entry>/gi) || []
+
   const items = []
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi
-  let m
-  while ((m = itemRegex.exec(xmlText)) !== null && items.length < 10) {
-    const block = m[1]
-    const titleM = block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)
-    const linkM = block.match(/<link>([\s\S]*?)<\/link>/i)
-    const dateM = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)
-    if (titleM) {
-      items.push({
-        source: 'FFScout RSS',
-        title: titleM[1].replace(/<[^>]+>/g, '').trim(),
-        url: linkM ? linkM[1].trim() : 'https://www.fantasyfootballscout.co.uk',
-        publishedAt: dateM ? dateM[1].trim() : null,
-        tag: 'News',
-      })
-    }
+  for (const block of blocks) {
+    if (items.length >= limit) break
+    const titleM = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    const title = titleM ? cleanText(titleM[1]) : ''
+    if (!title) continue
+
+    let url = ''
+    const attrLink = block.match(/<link[^>]*href=["']([^"']+)["'][^>]*\/?>/i)
+    const textLink = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)
+    if (attrLink) url = decodeHtmlEntities(attrLink[1]).trim()
+    else if (textLink) url = cleanText(textLink[1])
+
+    const dateM =
+      block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i) ||
+      block.match(/<updated[^>]*>([\s\S]*?)<\/updated>/i) ||
+      block.match(/<published[^>]*>([\s\S]*?)<\/published>/i)
+    const publishedAt = dateM ? cleanText(dateM[1]) : null
+
+    items.push({
+      source,
+      title,
+      url: url || 'https://www.fantasyfootballscout.co.uk',
+      publishedAt,
+      tag,
+    })
   }
   return items
 }
 
-export default async function handler(req, res) {
+export function extractRedditJsonPosts(rj, limit = 8) {
+  const rows = (rj?.data?.children || [])
+    .map((c) => c?.data)
+    .filter((d) => d && !d.stickied && d.title)
+  const matched = rows.filter((d) => {
+    const lower = decodeHtmlEntities(d.title).toLowerCase()
+    return Number(d.ups || 0) >= 25 || KEYWORDS.some((kw) => lower.includes(kw))
+  })
+  return matched.slice(0, limit).map((d) => ({
+    id: String(d.id || ''),
+    title: cleanText(d.title),
+    score: Number(d.ups || 0),
+    url: d.permalink ? `${REDDIT_BASE}${d.permalink}` : REDDIT_BASE,
+    publishedAt: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
+  }))
+}
+
+export function extractRedditRssPosts(xmlText, limit = 8) {
+  const entries = extractRssItems(xmlText, { source: 'r/FantasyPL', limit: 25, tag: 'Community Buzz' })
+  const matched = entries.filter((item) => KEYWORDS.some((kw) => item.title.toLowerCase().includes(kw)))
+  const chosen = matched.length >= 3 ? matched : [...matched, ...entries.filter((e) => !matched.includes(e))]
+  return chosen.slice(0, limit).map((item, index) => ({
+    id: `rss-${index}`,
+    title: item.title,
+    score: null,
+    url: item.url,
+    publishedAt: item.publishedAt,
+  }))
+}
+
+async function loadFplFlags() {
   try {
-    const [bsRes, redditRes, rssRes] = await Promise.allSettled([
-      fetch(FPL_BOOTSTRAP, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AcesFL/2.0)' },
-        signal: AbortSignal.timeout(6000),
-      }),
-      fetch(REDDIT_FPL, {
-        headers: { 'User-Agent': 'web:com.acesfl.app:v2.0 (by /u/acesfl_app)' },
-        signal: AbortSignal.timeout(5000),
-      }),
-      fetch(FPL_SCOUT_RSS, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AcesFL/2.0)' },
-        signal: AbortSignal.timeout(5000),
-      }),
+    const res = await fetchWithTimeout(FPL_BOOTSTRAP, { headers: BROWSER_HEADERS }, 6000)
+    if (!res.ok) return null
+    const bs = await res.json()
+    const teamsById = new Map((bs.teams || []).map((t) => [t.id, t.short_name]))
+    const flaggedStars = (bs.elements || [])
+      .filter((p) => p.news && p.news.trim().length > 0 && Number(p.selected_by_percent || 0) >= 6)
+      .sort((a, b) => Number(b.selected_by_percent || 0) - Number(a.selected_by_percent || 0))
+      .slice(0, 6)
+
+    const items = []
+    const chips = []
+    for (const p of flaggedStars) {
+      const team = teamsById.get(p.team) || ''
+      const chance = p.chance_of_playing_next_round
+      const tone = chance === 0 ? 'danger' : chance != null && chance <= 75 ? 'warn' : 'info'
+      if (chips.length < 2) {
+        chips.push({
+          id: `fpl-news-${p.id}`,
+          label: `${p.web_name} (${team}): ${chance != null ? `${chance}%` : 'Flag'}`,
+          detail: p.news,
+          tone,
+          source: 'Official FPL',
+        })
+      }
+      items.push({
+        source: 'FPL Official Flag',
+        title: `${p.web_name} (${team}) — ${p.news}`,
+        url: 'https://fantasy.premierleague.com',
+        publishedAt: p.news_added || null,
+        tag: chance === 0 ? 'Out' : 'Injury Watch',
+        ownership: Number(p.selected_by_percent || 0),
+      })
+    }
+    return { items, chips }
+  } catch {
+    return null
+  }
+}
+
+async function loadReddit(deadlineMs = 6500) {
+  const deadline = Date.now() + deadlineMs
+
+  for (const url of REDDIT_JSON_SOURCES) {
+    if (Date.now() >= deadline) break
+    try {
+      const remaining = Math.min(3000, Math.max(800, deadline - Date.now()))
+      const res = await fetchWithTimeout(url, { headers: REDDIT_HEADERS }, remaining)
+      if (!res.ok) continue
+      const json = await res.json()
+      const posts = extractRedditJsonPosts(json, 8)
+      if (posts.length > 0) return posts
+    } catch {
+      // try the next mirror
+    }
+  }
+
+  if (Date.now() < deadline) {
+    try {
+      const remaining = Math.min(3000, Math.max(800, deadline - Date.now()))
+      const res = await fetchWithTimeout(REDDIT_RSS, { headers: BROWSER_HEADERS }, remaining)
+      if (res.ok) {
+        const posts = extractRedditRssPosts(await res.text(), 8)
+        if (posts.length > 0) return posts
+      }
+    } catch {
+      // Reddit unavailable; FFScout + official flags still populate the feed
+    }
+  }
+  return null
+}
+
+async function loadFfScout() {
+  try {
+    const res = await fetchWithTimeout(
+      FPL_SCOUT_RSS,
+      { headers: BROWSER_HEADERS, redirect: 'follow' },
+      5500
+    )
+    if (!res.ok) return null
+    return extractRssItems(await res.text(), { source: 'FFScout RSS', limit: 10, tag: 'News' })
+  } catch {
+    return null
+  }
+}
+
+const FALLBACK_CHIPS = [
+  { id: 'fallback-1', label: 'Pressers & Injury Watch Live', detail: 'Monitoring official FPL status flags', tone: 'info', source: 'AcesFL' },
+  { id: 'fallback-2', label: 'BGW/DGW Fixture Scanner', detail: 'Scanning upcoming fixture postponements', tone: 'cyan', source: 'AcesFL' },
+  { id: 'fallback-3', label: 'Top-10k EO Telemetry', detail: 'Tracking captaincy & effective ownership', tone: 'mint', source: 'AcesFL' },
+]
+
+export default async function handler(req, res) {
+  applyCors(res)
+  if (handleOptions(req, res)) return
+  if (req.method && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  try {
+    const [fplResult, redditResult, ffResult] = await Promise.allSettled([
+      loadFplFlags(),
+      loadReddit(),
+      loadFfScout(),
     ])
+    const fpl = fplResult.status === 'fulfilled' ? fplResult.value : null
+    const redditPosts = redditResult.status === 'fulfilled' ? redditResult.value : null
+    const ffItems = ffResult.status === 'fulfilled' ? ffResult.value : null
+
+    const anySourceOk = Boolean(
+      fpl || (redditPosts && redditPosts.length > 0) || (ffItems && ffItems.length > 0)
+    )
+    if (!anySourceOk) {
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      return res.status(503).json({
+        error: 'Intel feed temporarily unavailable',
+        updatedAt: new Date().toISOString(),
+        buzzChips: [],
+        items: [],
+      })
+    }
 
     const feedItems = []
     const buzzChips = []
 
-    if (bsRes.status === 'fulfilled' && bsRes.value.ok) {
-      const bs = await bsRes.value.json()
-      const teamsById = new Map((bs.teams || []).map((t) => [t.id, t.short_name]))
-      const flaggedStars = (bs.elements || [])
-        .filter((p) => p.news && p.news.trim().length > 0 && Number(p.selected_by_percent || 0) >= 6)
-        .sort((a, b) => Number(b.selected_by_percent || 0) - Number(a.selected_by_percent || 0))
-        .slice(0, 6)
-
-      for (const p of flaggedStars) {
-        const team = teamsById.get(p.team) || ''
-        const chance = p.chance_of_playing_next_round
-        const tone = chance === 0 ? 'danger' : chance != null && chance <= 75 ? 'warn' : 'info'
-        if (buzzChips.length < 2) {
-          buzzChips.push({
-            id: `fpl-news-${p.id}`,
-            label: `${p.web_name} (${team}): ${chance != null ? `${chance}%` : 'Flag'}`,
-            detail: p.news,
-            tone,
-            source: 'Official FPL',
-          })
-        }
-        feedItems.push({
-          source: 'FPL Official Flag',
-          title: `${p.web_name} (${team}) — ${p.news}`,
-          url: 'https://fantasy.premierleague.com',
-          publishedAt: p.news_added || null,
-          tag: chance === 0 ? 'Out' : 'Injury Watch',
-          ownership: Number(p.selected_by_percent || 0),
-        })
-      }
+    if (fpl) {
+      feedItems.push(...fpl.items)
+      buzzChips.push(...fpl.chips)
     }
 
-    if (redditRes.status === 'fulfilled' && redditRes.value.ok) {
-      const rj = await redditRes.value.json()
-      const posts = (rj?.data?.children || [])
-        .map((c) => c.data)
-        .filter((d) => d && !d.stickied && d.title)
-        .filter((d) => {
-          const lower = d.title.toLowerCase()
-          return d.ups >= 25 || KEYWORDS.some((kw) => lower.includes(kw))
-        })
-        .slice(0, 8)
-
-      for (const post of posts) {
-        const lower = post.title.toLowerCase()
-        const tag =
-          lower.includes('injur') || lower.includes('presser') || lower.includes('out')
-            ? 'Injury/Presser'
-            : lower.includes('dgw') || lower.includes('bgw') || lower.includes('fixture')
-            ? 'BGW/DGW'
-            : 'Community Buzz'
-
+    if (redditPosts) {
+      for (const post of redditPosts) {
+        const tag = tagForTitle(post.title)
         if (buzzChips.length < 3) {
-          const shortTitle = post.title.length > 34 ? `${post.title.slice(0, 32)}…` : post.title
           buzzChips.push({
             id: `reddit-${post.id}`,
-            label: shortTitle,
+            label: post.title.length > 34 ? `${post.title.slice(0, 32)}…` : post.title,
             detail: post.title,
             tone: tag === 'Injury/Presser' ? 'warn' : 'cyan',
             source: 'r/FantasyPL',
@@ -117,44 +293,41 @@ export default async function handler(req, res) {
         feedItems.push({
           source: 'r/FantasyPL',
           title: post.title,
-          url: `https://www.reddit.com${post.permalink}`,
-          publishedAt: post.created_utc ? new Date(post.created_utc * 1000).toISOString() : null,
-          score: post.ups,
+          url: post.url,
+          publishedAt: post.publishedAt,
+          ...(post.score != null ? { score: post.score } : {}),
           tag,
         })
       }
     }
 
-    if (rssRes.status === 'fulfilled' && rssRes.value.ok) {
-      const xml = await rssRes.value.text()
-      const rssItems = extractRssItems(xml)
-      for (const item of rssItems.slice(0, 5)) {
-        feedItems.push(item)
+    if (ffItems) {
+      for (const item of ffItems.slice(0, 5)) feedItems.push(item)
+      for (let i = 0; i < ffItems.length && buzzChips.length < 3; i++) {
+        const item = ffItems[i]
+        if (buzzChips.some((c) => c.detail === item.title)) continue
+        buzzChips.push({
+          id: `ffscout-${i}`,
+          label: item.title.length > 34 ? `${item.title.slice(0, 32)}…` : item.title,
+          detail: item.title,
+          tone: i % 2 === 0 ? 'cyan' : 'info',
+          source: 'FFScout RSS',
+        })
       }
     }
 
-    if (buzzChips.length === 0) {
-      buzzChips.push(
-        { id: 'fallback-1', label: 'Pressers & Injury Watch Live', detail: 'Monitoring official FPL status flags', tone: 'info', source: 'AcesFL' },
-        { id: 'fallback-2', label: 'BGW/DGW Fixture Scanner', detail: 'Scanning upcoming fixture postponements', tone: 'cyan', source: 'AcesFL' },
-        { id: 'fallback-3', label: 'Top-10k EO Telemetry', detail: 'Tracking captaincy & effective ownership', tone: 'mint', source: 'AcesFL' }
-      )
-    }
+    if (buzzChips.length === 0) buzzChips.push(...FALLBACK_CHIPS)
 
-    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600')
-    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
     return res.status(200).json({
       updatedAt: new Date().toISOString(),
       buzzChips: buzzChips.slice(0, 3),
       items: feedItems.slice(0, 20),
     })
-  } catch (err) {
-    return res.status(200).json({
-      updatedAt: new Date().toISOString(),
-      buzzChips: [
-        { id: 'fb-1', label: 'FPL Status Flags Synced', detail: err.message, tone: 'info', source: 'AcesFL' },
-      ],
-      items: [],
-    })
+  } catch {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    return res.status(502).json({ error: 'Intel feed temporarily unavailable' })
   }
 }

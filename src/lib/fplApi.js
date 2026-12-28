@@ -1,27 +1,93 @@
 // Client for the official public FPL API + AcesFL zero-cost serverless routes.
-const PROXY_BASE = (import.meta.env.VITE_FPL_PROXY_BASE || '/api/fpl').replace(/\/+$/, '')
+import { Capacitor } from '@capacitor/core'
+
+const REMOTE_API_ORIGIN = 'https://fpl-command-e9w6.vercel.app'
+
+function isNativeApp() {
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
+
+// Bundled Android builds have no same-origin /api, so they call the Vercel deployment.
+const PROXY_BASE = (
+  import.meta.env.VITE_FPL_PROXY_BASE ||
+  (isNativeApp() ? `${REMOTE_API_ORIGIN}/api/fpl` : '/api/fpl')
+).replace(/\/+$/, '')
 const API_ROOT = PROXY_BASE.replace(/\/fpl$/, '')
 
 const elementSummaryCache = new Map()
 const SEASON_CACHE_KEY = 'acesfl_season_signature'
+const RETRYABLE_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504])
 
-async function getJsonUrl(url) {
-  const res = await fetch(url, { headers: { Accept: 'application/json' } })
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function fetchWithTimeout(url, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+  } catch (err) {
+    const timedOut = err?.name === 'AbortError'
+    const failure = new Error(timedOut ? 'Request timed out' : 'Network error — check your connection')
+    failure.code = timedOut ? 'TIMEOUT' : 'NETWORK'
+    throw failure
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readErrorMessage(res) {
+  let message = `HTTP ${res.status}`
+  try {
+    const body = await res.json()
+    if (typeof body?.error === 'string') message = body.error
+    else if (typeof body?.error?.message === 'string') message = body.error.message
+    else if (typeof body?.detail === 'string') message = body.detail
+  } catch {
+    // ignore non-json error body
+  }
+  return message
+}
+
+async function getJsonUrl(url, { timeoutMs = 12000, retries = 1, retryDelayMs = 350 } = {}) {
+  const attempts = Math.max(1, retries + 1)
+  let lastError = null
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let res
     try {
-      const body = await res.json()
-      if (typeof body?.error === 'string') message = body.error
-      else if (typeof body?.error?.message === 'string') message = body.error.message
-      else if (typeof body?.detail === 'string') message = body.detail
-    } catch {
-      // ignore non-json error body
+      res = await fetchWithTimeout(url, timeoutMs)
+    } catch (err) {
+      lastError = err
+      if (attempt < attempts - 1) {
+        await wait(retryDelayMs * (attempt + 1))
+        continue
+      }
+      throw err
     }
+
+    if (res.ok) return res.json()
+
+    const message = await readErrorMessage(res)
     const err = new Error(message)
     err.status = res.status
+    lastError = err
+    if (RETRYABLE_STATUS.has(res.status) && attempt < attempts - 1) {
+      await wait(retryDelayMs * (attempt + 1))
+      continue
+    }
     throw err
   }
-  return res.json()
+
+  throw lastError || new Error('Request failed')
 }
 
 async function getJson(path) {
@@ -65,6 +131,29 @@ export const fplApi = {
   getEntryHistory: (teamId) => getJson(`entry/${teamId}/history/`),
   getEntryTransfers: (teamId) => getJson(`entry/${teamId}/transfers/`),
   getEntryPicks: (teamId, gw) => getJson(`entry/${teamId}/event/${gw}/picks/`),
+
+  /**
+   * Picks can 404 before a gameweek opens (pre-season/future GW). Walk back a few
+   * gameweeks and return null instead of failing the whole team load.
+   */
+  async getEntryPicksSafe(teamId, gw, lookback = 3) {
+    const start = Math.max(1, Number(gw) || 1)
+    const floor = Math.max(1, start - lookback)
+    for (let g = start; g >= floor; g--) {
+      try {
+        const picks = await getJson(`entry/${teamId}/event/${g}/picks/`)
+        return { picks, gw: g }
+      } catch (err) {
+        if (err?.status === 404) {
+          if (g === 1) return { picks: null, gw: start }
+          continue
+        }
+        throw err
+      }
+    }
+    return { picks: null, gw: start }
+  },
+
   getClassicLeague: (leagueId, page = 1) =>
     getJson(`leagues-classic/${leagueId}/standings/?page_standings=${page}`),
   getDreamTeam: (gw) => getJson(`dream-team/${gw}/`),
@@ -78,35 +167,44 @@ export const fplApi = {
     return data
   },
 
-  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`),
-  getPredictedLineups: () => getJsonUrl(`${API_ROOT}/predicted-lineups`),
+  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`, { timeoutMs: 12000, retries: 1 }),
+  getPredictedLineups: () =>
+    getJsonUrl(`${API_ROOT}/predicted-lineups`, { timeoutMs: 12000, retries: 1 }),
 
   async getBatchPicks(teamIds, gw) {
     const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
     if (cleanIds.length === 0) return {}
 
-    if (import.meta.env.DEV && PROXY_BASE === '/api/fpl') {
-      try {
-        const res = await fetch(`/api/fpl-batch/picks?gw=${gw}&ids=${cleanIds.join(',')}`)
-        if (res.ok) {
-          const data = await res.json()
-          return data.picks || {}
-        }
-      } catch {
-        // Fall through
+    const out = {}
+    let retryIds = cleanIds
+
+    // One server-side request instead of 50 browser calls to FPL.
+    try {
+      const url = `${API_ROOT}/fpl-batch/picks?gw=${encodeURIComponent(gw)}&ids=${cleanIds.join(',')}`
+      const data = await getJsonUrl(url, { timeoutMs: 13000, retries: 0 })
+      if (data && typeof data.picks === 'object' && data.picks !== null) {
+        Object.assign(out, data.picks)
+        const unavailable = new Set(
+          Array.isArray(data.unavailable) ? data.unavailable.map(String) : []
+        )
+        retryIds = cleanIds.filter((id) => unavailable.has(id))
+        if (retryIds.length === 0) return out
       }
+    } catch {
+      // Fall through to the per-team fallback below
     }
 
-    const out = {}
+    // Per-team fallback for the whole batch (route failed) or just the teams
+    // the batch route could not fetch.
     let idx = 0
     const limit = 5
-    const workers = Array.from({ length: Math.min(limit, cleanIds.length) }, async () => {
-      while (idx < cleanIds.length) {
-        const id = cleanIds[idx++]
+    const workers = Array.from({ length: Math.min(limit, retryIds.length) }, async () => {
+      while (idx < retryIds.length) {
+        const id = retryIds[idx++]
         try {
-          out[id] = await fplApi.getEntryPicks(id, gw)
+          out[id] = await getJson(`entry/${id}/event/${gw}/picks/`)
         } catch {
-          // Skip unavailable team
+          // Skip unavailable team (e.g. 404 before the gameweek opens)
         }
       }
     })

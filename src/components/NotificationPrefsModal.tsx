@@ -1,15 +1,9 @@
-import { Bell, LogOut, Smartphone, X } from 'lucide-react'
-import { hapticTap } from '../lib/capacitorBridge'
-import { type EntitlementState } from '../lib/entitlements'
+import { Bell, Download, LogOut, Smartphone, X } from 'lucide-react'
+import { hapticTap, isNativePlatform, type NotificationPermissionState } from '../lib/capacitorBridge'
+import type { NotificationPrefs } from '../lib/notifications'
 import type { SeasonTargetType } from './OnboardingView'
 
-export interface NotificationPrefs {
-  liveGoalsBonus: boolean
-  midnightPrices: boolean
-  deadlinePanic90m: boolean
-  autoSubAlerts: boolean
-  hapticsEnabled: boolean
-}
+export type { NotificationPrefs }
 
 export function NotificationPrefsModal({
   open,
@@ -20,6 +14,8 @@ export function NotificationPrefsModal({
   onChangePrefs,
   seasonTarget,
   onChangeSeasonTarget,
+  notificationPermission,
+  onRequestNotificationPermission,
   onSwitchTeam,
 }: {
   open: boolean
@@ -30,8 +26,8 @@ export function NotificationPrefsModal({
   onChangePrefs: (next: NotificationPrefs) => void
   seasonTarget: SeasonTargetType
   onChangeSeasonTarget: (t: SeasonTargetType) => void
-  entitlement: EntitlementState
-  onToggleProPreview: () => void
+  notificationPermission: NotificationPermissionState
+  onRequestNotificationPermission: () => void
   onSwitchTeam: () => void
 }) {
   if (!open) return null
@@ -40,6 +36,13 @@ export function NotificationPrefsModal({
     hapticTap()
     onChangePrefs({ ...prefs, [key]: !prefs[key] })
   }
+
+  const notifRows: Array<{ key: keyof NotificationPrefs; label: string; hint: string }> = [
+    { key: 'liveGoalsBonus', label: 'Live Goals, Assists & Bonus', hint: 'Instant alerts when your players return' },
+    { key: 'autoSubAlerts', label: 'Auto-Substitutions', hint: 'When a bench player replaces a starter' },
+    { key: 'midnightPrices', label: 'Price Changes', hint: 'Rises and drops for players in your squad' },
+    { key: 'deadlinePanic90m', label: 'Deadline & Panic Room Alerts', hint: '90 & 30-minute reminders + 90m alert auto-open' },
+  ]
 
   return (
     <div
@@ -119,6 +122,57 @@ export function NotificationPrefsModal({
             </div>
           </section>
 
+          {/* Notifications */}
+          <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
+                Notifications
+              </div>
+              {notificationPermission === 'granted' ? (
+                <span className="px-2 py-0.5 rounded-full bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87] font-mono text-[10px] font-bold">
+                  ENABLED
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap()
+                    onRequestNotificationPermission()
+                  }}
+                  disabled={notificationPermission === 'unsupported'}
+                  className="px-2.5 py-1 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[10.5px] font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {notificationPermission === 'denied'
+                    ? 'BLOCKED IN BROWSER'
+                    : notificationPermission === 'unsupported'
+                    ? 'UNSUPPORTED'
+                    : 'ENABLE ALERTS'}
+                </button>
+              )}
+            </div>
+
+            {notifRows.map((row) => (
+              <div key={row.key} className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[13px] font-bold">{row.label}</div>
+                  <div className="text-[11px] opacity-65">{row.hint}</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={row.label}
+                  aria-checked={prefs[row.key]}
+                  onClick={() => toggle(row.key)}
+                  className={`w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                    prefs[row.key] ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
+                </button>
+              </div>
+            ))}
+          </section>
+
           {/* Feedback */}
           <section className="rounded-2xl aces-surface-card p-3.5 flex items-center justify-between gap-2">
             <div>
@@ -128,9 +182,10 @@ export function NotificationPrefsModal({
             <button
               type="button"
               role="switch"
+              aria-label="Tactile Haptic Feedback"
               aria-checked={prefs.hapticsEnabled}
               onClick={() => toggle('hapticsEnabled')}
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+              className={`w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
                 prefs.hapticsEnabled ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
               }`}
             >
@@ -138,7 +193,23 @@ export function NotificationPrefsModal({
             </button>
           </section>
 
-          <p className="text-[11.5px] text-center opacity-70">All features are free during beta.</p>
+          {!isNativePlatform() && (
+            <a
+              href="/downloads/acesfl.apk"
+              download="acesfl.apk"
+              className="rounded-2xl bg-[#320042] text-white p-3.5 flex items-center justify-between gap-2 border border-[#04F5FF]/40"
+            >
+              <div>
+                <div className="text-[13px] font-extrabold">Download Android APK</div>
+                <div className="text-[11px] text-white/70">Install AcesFL on your phone • Free</div>
+              </div>
+              <span className="px-3 py-1.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11.5px] inline-flex items-center gap-1">
+                <Download size={13} /> APK
+              </span>
+            </a>
+          )}
+
+          <p className="text-[11.5px] text-center opacity-70">Every AcesFL feature is free.</p>
 
           {/* Switch Team + Compliance Disclaimer */}
           <div className="flex items-center justify-between gap-2">
@@ -154,7 +225,7 @@ export function NotificationPrefsModal({
               <LogOut size={14} /> Switch FPL Team ID
             </button>
             <div className="px-3 py-2.5 rounded-full border border-[var(--aces-card-border)] text-[11px] font-mono font-bold flex items-center gap-1 opacity-75">
-              <Smartphone size={13} /> v2.0
+              <Smartphone size={13} /> v2.1.0
             </div>
           </div>
 

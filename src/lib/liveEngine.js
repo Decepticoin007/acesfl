@@ -374,14 +374,12 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}) {
   let playedCount = 0
   let liveCount = 0
   let toPlayCount = 0
-  let effectiveCount = 0
 
   for (const p of enriched) {
     const contrib = p.effectivePoints * p.effectiveMultiplier
     if (p.effectiveMultiplier > 0) {
       grossPoints += contrib
       provBonusPoints += p.stat.provBonus * p.effectiveMultiplier
-      effectiveCount += 1
       if (p.effectiveMinutes > 0 || p.stat.allFinished) playedCount++
       if (p.stat.inPlay) liveCount++
       if (!p.stat.allFinished && !p.stat.isBlank && !p.stat.inPlay && p.effectiveMinutes === 0) {

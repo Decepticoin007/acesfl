@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Activity, SlidersHorizontal, Sparkles, X } from 'lucide-react'
+import { Activity, SlidersHorizontal, X } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
 import { DEFCON_THRESHOLD } from '../lib/liveEngine'
 import type { PlayerProjection } from '../lib/quantEngine'
@@ -10,6 +10,7 @@ import { hapticTap } from '../lib/capacitorBridge'
 interface PlayerModalProps {
   pick: any | null
   projection?: PlayerProjection | null
+  gwProjection?: PlayerProjection | null
   gw: number
   index: { players: Map<number, any>; teams: Map<number, any> }
   onClose: () => void
@@ -19,6 +20,7 @@ interface PlayerModalProps {
 export function PlayerModal({
   pick,
   projection,
+  gwProjection,
   gw,
   index,
   onClose,
@@ -28,14 +30,13 @@ export function PlayerModal({
   const [loadingSummary, setLoadingSummary] = useState(false)
 
   useEffect(() => {
-    if (!pick?.player?.id) {
-      setSummary(null)
-      return
-    }
+    const playerId = pick?.player?.id
+    if (!playerId) return
     let active = true
+    // oxlint-disable-next-line react/set-state-in-effect
     setLoadingSummary(true)
     fplApi
-      .getElementSummary(pick.player.id)
+      .getElementSummary(playerId)
       .then((data) => {
         if (active) setSummary(data)
       })
@@ -54,7 +55,12 @@ export function PlayerModal({
 
   const { player, stat, effectivePoints, effectiveMultiplier, csWipeoutRiskPct } = pick
   const threshold = DEFCON_THRESHOLD[player.element_type] || 10
-  const bd = projection?.gwBreakdowns?.[gw] || projection?.nextBreakdown
+  // Prefer the projection computed for the gameweek on screen (live/latest),
+  // then the planning projection for that GW, then the next planned GW.
+  const bd =
+    gwProjection?.gwBreakdowns?.[gw] ||
+    projection?.gwBreakdowns?.[gw] ||
+    projection?.nextBreakdown
 
   // Last 6 matches DEFCON logs from element-summary history
   const historyRows = (summary?.history || []).slice(-6)
