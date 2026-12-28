@@ -79,6 +79,13 @@ const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
 const CHIP_CACHE_KEY = 'acesfl_chip_cache_v1'
 const CHIP_CACHE_TTL_MS = 15 * 60_000
 
+function gwOptionLabel(ev: any): string {
+  if (ev.finished) return `GW${ev.id} (Ended)`
+  if (ev.is_current) return `GW${ev.id} (Live)`
+  if (ev.is_next) return `GW${ev.id} (Next)`
+  return `GW${ev.id}`
+}
+
 function pickDefaultLeagueId(entry: any): string {
   const classics = entry?.leagues?.classic || []
   const privateLeague = classics.find((l: any) => l.league_type === 'x')
@@ -820,6 +827,11 @@ export default function App() {
   }
 
   const hasLiveFixtures = fixtures.some((f) => f.started && !f.finished)
+  const gwOptionMaxId = Math.max(currentGwObj?.id || 0, nextEventObj?.id || 0) || 38
+  const selectedGwLive = Boolean(
+    selectedGwEvent && !selectedGwEvent.finished && (selectedGwEvent.is_current || hasLiveFixtures)
+  )
+  const selectedGwEnded = Boolean(selectedGwEvent?.finished)
 
   return (
     <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-24">
@@ -834,7 +846,11 @@ export default function App() {
                 <span
                   aria-hidden="true"
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    hasLiveFixtures ? 'bg-[#00FF87] animate-pulse' : 'bg-[#04F5FF]'
+                    selectedGwEnded
+                      ? 'bg-[#F59E0B]'
+                      : selectedGwLive
+                      ? 'bg-[#00FF87] animate-pulse'
+                      : 'bg-[#04F5FF]'
                   }`}
                 />
                 {eventsList.length > 0 && selectedGw ? (
@@ -842,24 +858,21 @@ export default function App() {
                     aria-label="Select Gameweek"
                     value={selectedGw}
                     onChange={(e) => setSelectedGw(Number(e.target.value))}
-                    className="bg-transparent text-[11.5px] font-mono font-extrabold text-white outline-none cursor-pointer"
+                    className={`bg-transparent text-[11.5px] font-mono font-extrabold outline-none cursor-pointer ${
+                      selectedGwEnded ? 'text-[#F59E0B]' : 'text-white'
+                    }`}
                   >
                     {eventsList
-                      .filter((ev: any) => ev.id <= (currentGwObj?.id || 38))
+                      .filter((ev: any) => ev.id <= gwOptionMaxId)
                       .reverse()
                       .map((ev: any) => (
                         <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
-                          GW{ev.id} {ev.is_current ? '(Live)' : ''}
+                          {gwOptionLabel(ev)}
                         </option>
                       ))}
                   </select>
                 ) : (
                   <span className="font-mono text-[11.5px] font-extrabold">GW{selectedGw}</span>
-                )}
-                {hasLiveFixtures && (
-                  <span className="text-[9px] font-black uppercase tracking-wider text-[#00FF87]">
-                    Live
-                  </span>
                 )}
               </div>
 
@@ -1035,27 +1048,6 @@ export default function App() {
               Next GW{nextEventObj.id} — {formatGwCountdown(nextEventObj.deadline_time)}
             </span>
           </div>
-        )}
-
-        {/* GW Has Ended notice */}
-        {selectedGwEvent?.finished && (
-          <section className="rounded-2xl aces-surface-card p-4 flex flex-col gap-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[10.5px] font-black w-fit">
-              GW ENDED
-            </span>
-            <p className="text-[12.5px] font-bold">
-              GW{selectedGw} has ended. Picks unlock after the deadline.
-            </p>
-            {nextEventObj?.id && (
-              <button
-                type="button"
-                onClick={() => setSelectedGw(nextEventObj.id as number)}
-                className="px-3 py-1.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11.5px] cursor-pointer w-fit"
-              >
-                Show next gameweek
-              </button>
-            )}
-          </section>
         )}
 
         {/* Off-Season / GW38 Complete Guardrail Card */}

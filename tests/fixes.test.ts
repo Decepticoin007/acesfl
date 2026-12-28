@@ -3,6 +3,7 @@ import * as Q from '../src/lib/quantEngine'
 import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../src/lib/liveEngine.js'
 import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
+import { solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -154,5 +155,46 @@ describe('planning', () => {
   })
   it('ignores Free Hit transfers for purchase prices', () => {
     expect(permanentTransfers([{ event: 17 }, { event: 16 }], { chips: [{ name: 'freehit', event: 17 }] })).toEqual([{ event: 16 }])
+  })
+})
+describe('optimal XI', () => {
+  it('moves the armband to the highest-scoring player in the optimal XI', () => {
+    const pick = (element: number, type: number, pts: number, opts: any = {}) => ({
+      element,
+      player: { element_type: type, web_name: `P${element}` },
+      effectivePoints: pts,
+      effectiveMultiplier: opts.mult ?? 1,
+      is_captain: Boolean(opts.captain),
+      is_vice_captain: false,
+      isStarter: opts.starter ?? true,
+    })
+    const picks = [
+      pick(1, 1, 2),
+      pick(2, 1, 0, { starter: false }),
+      pick(3, 2, 2),
+      pick(4, 2, 2),
+      pick(5, 2, 2),
+      pick(6, 2, 12, { starter: false }),
+      pick(7, 2, 1, { starter: false }),
+      pick(8, 3, 2),
+      pick(9, 3, 2),
+      pick(10, 3, 2),
+      pick(11, 3, 2),
+      pick(12, 4, 2, { captain: true, mult: 2 }),
+      pick(13, 4, 2),
+      pick(14, 4, 2),
+      pick(15, 4, 2),
+    ]
+    const hindsight = solveRetrospectiveHindsight({
+      picks,
+      activeChip: null,
+      transferCost: 0,
+      netPoints: 22,
+      captain: picks[11],
+      vicePromoted: false,
+    })!
+    expect(hindsight.optimalXi.some((p: any) => p.element === 6)).toBe(true)
+    expect(hindsight.optimalCaptain?.element).toBe(6)
+    expect(hindsight.optimalCaptain?.effectivePoints).toBe(12)
   })
 })

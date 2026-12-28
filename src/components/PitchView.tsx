@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, LayoutGrid, List, Share2, Sparkles, Trophy } from 'lucide-react'
+import { ArrowLeftRight, Share2, Trophy } from 'lucide-react'
 import { solveRetrospectiveHindsight, computeSeasonHindsightSummary } from '../lib/optimalLineup'
 import type { PlayerProjection } from '../lib/quantEngine'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -45,7 +45,11 @@ function PitchNode({
 }) {
   const { player, stat, effectivePoints, effectiveMultiplier, autoSubIn, autoSubOut, vicePromoted, csWipeoutRiskPct, simDelta } = pick
   const displayPts =
-    pick.status === 'upcoming' && stat.minutes === 0 && simDelta === 0 && stat?.teamFixtures?.[0]?.started
+    !highlightOptimal &&
+    pick.status === 'upcoming' &&
+    stat.minutes === 0 &&
+    simDelta === 0 &&
+    stat?.teamFixtures?.[0]?.started
       ? formatOppShort(stat, player, index)
       : effectiveMultiplier > 0
       ? effectivePoints * effectiveMultiplier
@@ -63,6 +67,7 @@ function PitchNode({
   const dcPercent = stat.defconThreshold
     ? Math.min(100, Math.round((stat.defcon / stat.defconThreshold) * 100))
     : 0
+  const showDc = Boolean(stat.defconThreshold && stat.defcon > 0)
 
   return (
     <button
@@ -71,25 +76,34 @@ function PitchNode({
         hapticTap()
         onSelect(pick)
       }}
-      className={`w-full max-w-[94px] flex flex-col items-center cursor-pointer transition-transform active:scale-95 relative ${
+      className={`w-full min-w-0 flex flex-col items-center cursor-pointer transition-transform active:scale-95 relative ${
         autoSubOut ? 'opacity-45' : ''
       }`}
     >
-      {/* Top Floating Micro Badges */}
-      <div className="min-h-[18px] mb-0.5 flex items-center justify-center gap-0.5 flex-wrap">
+      {/* Top Floating Micro Badges — fixed height so every card starts level */}
+      <div className="h-[18px] mb-0.5 flex items-center justify-center gap-[1px] flex-nowrap">
         {stat.provBonus > 0 && (
-          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[var(--aces-header-start)] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
+          <span
+            title="Provisional bonus"
+            className="px-[2px] py-[2px] rounded-full bg-[var(--aces-header-start)] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[7px] font-extrabold leading-none shadow"
+          >
             +{stat.provBonus * Math.max(1, effectiveMultiplier)}b
           </span>
         )}
         {autoSubIn && (
-          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[9px] font-extrabold leading-none shadow">
-            AUTO-SUB
+          <span
+            title="Auto-substituted in"
+            className="px-[2px] py-[2px] rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[7px] font-extrabold leading-none shadow"
+          >
+            SUB
           </span>
         )}
         {!autoSubIn && csWipeoutRiskPct >= 50 && csWipeoutRiskPct < 100 && (
-          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[9px] font-extrabold leading-none shadow">
-            CS {csWipeoutRiskPct}%
+          <span
+            title="Clean sheet wipeout risk"
+            className="px-[2px] py-[2px] rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[7px] font-extrabold leading-none shadow"
+          >
+            CS{csWipeoutRiskPct}%
           </span>
         )}
       </div>
@@ -103,7 +117,9 @@ function PitchNode({
           pulse={hasLiveReturn}
         />
         {(pick.is_captain || vicePromoted) && (
-          <span aria-hidden="true"
+          <span
+            aria-hidden="true"
+            title={vicePromoted ? 'Vice-captain promoted' : 'Captain'}
             className={`absolute -top-0.5 -left-1 w-4 h-4 rounded-full flex items-center justify-center text-[9.5px] font-black shadow ${
               effectiveMultiplier === 3
                 ? 'bg-[#FF2882] text-white'
@@ -114,18 +130,25 @@ function PitchNode({
           </span>
         )}
         {pick.is_vice_captain && !vicePromoted && (
-          <span aria-hidden="true" className="absolute -top-0.5 -left-1 w-4 h-4 rounded-full bg-white text-[#320042] flex items-center justify-center text-[9.5px] font-black shadow">
+          <span
+            aria-hidden="true"
+            title="Vice-captain"
+            className="absolute -top-0.5 -left-1 w-4 h-4 rounded-full bg-white text-[#320042] flex items-center justify-center text-[9.5px] font-black shadow"
+          >
             V
           </span>
         )}
         {stat.inPlay && (
-          <span aria-hidden="true" className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00FF87] border border-[#320042] animate-pulse" />
+          <span
+            aria-hidden="true"
+            className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00FF87] border border-[#320042] animate-pulse"
+          />
         )}
       </div>
 
-      {/* Two-Tier Nameplate (Pure White Name over #320042 Score Box) */}
+      {/* Two-Tier Nameplate (White Name over Kit-Colour Score Box) — names wrap, never truncate */}
       <div
-        className={`w-full rounded-[6px] overflow-hidden shadow-md bg-white text-center border ${
+        className={`w-full rounded-[6px] shadow-md bg-white text-center border ${
           highlightOptimal || autoSubIn
             ? 'border-2 border-[#00FF87]'
             : simDelta !== 0
@@ -133,12 +156,16 @@ function PitchNode({
             : 'border-[#320042]/15'
         }`}
       >
-        <div className="px-1 py-[3px] bg-white">
-          <p className="text-[11px] font-bold text-[var(--aces-text)] truncate leading-none">
+        <div className="px-0.5 py-1 bg-white rounded-t-[5px] min-h-[30px] flex items-center justify-center">
+          <p className="text-[9.5px] font-bold text-[var(--aces-text)] leading-[1.15] break-words w-full">
             {player.web_name}
           </p>
         </div>
-        <div className="px-1 py-[3px] bg-[var(--aces-header-start)] text-white flex items-center justify-center gap-1">
+        <div
+          className={`px-1 py-[3px] bg-[var(--aces-header-start)] text-white flex items-center justify-center gap-1 ${
+            showDc ? '' : 'rounded-b-[5px]'
+          }`}
+        >
           <p
             className={`font-mono text-[12px] font-extrabold tabular-nums leading-none ${
               stat.livePoints >= 6 ? 'text-[#00FF87]' : 'text-white'
@@ -147,8 +174,8 @@ function PitchNode({
             {displayPts}
           </p>
         </div>
-        {stat.defconThreshold && stat.defcon > 0 && (
-          <div className="px-1 py-[2px] bg-[var(--aces-header-end)]">
+        {showDc && (
+          <div className="px-1 py-[2px] bg-[var(--aces-header-end)] rounded-b-[5px]">
             <div className="flex items-center justify-between text-[8.5px] font-mono font-bold text-[#04F5FF] leading-none mb-[2px]">
               <span>DC</span>
               <span>
@@ -167,6 +194,29 @@ function PitchNode({
         )}
       </div>
     </button>
+  )
+}
+
+function PitchRow({
+  players,
+  index,
+  onSelect,
+  highlightOptimal,
+}: {
+  players: any[]
+  index: any
+  onSelect: (p: any) => void
+  highlightOptimal: boolean
+}) {
+  if (players.length === 0) return null
+  return (
+    <div className="flex justify-center items-start gap-1.5">
+      {players.map((p: any) => (
+        <div key={p.element} className="pitch-card-slot">
+          <PitchNode pick={p} index={index} onSelect={onSelect} highlightOptimal={highlightOptimal} />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -190,11 +240,39 @@ export function PitchView({
 
   const hindsight = solveRetrospectiveHindsight(squad)
   const seasonHindsight = computeSeasonHindsightSummary(entryHistory)
+  const isOptimal = subTab === 'optimal_xi'
+  const optimalCaptainId = hindsight?.optimalCaptain?.element ?? null
+  const optimalCaptainMult = squad.activeChip === '3xc' ? 3 : 2
 
+  // In Optimal XI mode the armband moves to the best scoring player and the
+  // displayed scores reflect that captain doubling (or trebling under Triple Captain).
   const displayStarters =
-    subTab === 'optimal_xi' && hindsight ? hindsight.optimalXi : squad.starters
+    isOptimal && hindsight
+      ? hindsight.optimalXi.map((p: any) => {
+          const isCap = p.element === optimalCaptainId
+          return {
+            ...p,
+            is_captain: isCap,
+            is_vice_captain: false,
+            vicePromoted: false,
+            autoSubIn: false,
+            autoSubOut: false,
+            effectiveMultiplier: isCap ? optimalCaptainMult : 1,
+          }
+        })
+      : squad.starters
   const displayBench =
-    subTab === 'optimal_xi' && hindsight ? hindsight.optimalBench : squad.bench
+    isOptimal && hindsight
+      ? hindsight.optimalBench.map((p: any) => ({
+          ...p,
+          is_captain: false,
+          is_vice_captain: false,
+          vicePromoted: false,
+          autoSubIn: false,
+          autoSubOut: false,
+          effectiveMultiplier: 0,
+        }))
+      : squad.bench
 
   const gks = displayStarters.filter((p: any) => p.player.element_type === 1)
   const defs = displayStarters.filter((p: any) => p.player.element_type === 2)
@@ -213,9 +291,9 @@ export function PitchView({
           className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5"
         >
           {[
-            { id: 'your_xi', label: 'Your XI', icon: LayoutGrid },
-            { id: 'optimal_xi', label: 'Optimal XI', icon: Sparkles },
-            { id: 'list', label: 'List', icon: List },
+            { id: 'your_xi', label: 'Your XI' },
+            { id: 'optimal_xi', label: 'Optimal XI' },
+            { id: 'list', label: 'List' },
           ].map((t) => {
             const active = subTab === t.id
             return (
@@ -270,9 +348,9 @@ export function PitchView({
       </div>
 
       {/* Optimal XI Banner when active */}
-      {subTab === 'optimal_xi' && hindsight && (
+      {isOptimal && hindsight && (
         <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 shadow-lg border border-[#00FF87]/40 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Trophy size={15} className="text-[#F59E0B]" />
               <span className="text-[13px] font-extrabold">GW{gw} Hindsight Optimal XI</span>
@@ -301,65 +379,55 @@ export function PitchView({
 
       {/* Pitch View (Your XI & Optimal XI) */}
       {subTab !== 'list' ? (
-        <section className="relative rounded-2xl overflow-hidden fpl-pitch-stripes shadow-lg border border-white/40">
-          {/* Crisp 1.5px White Pitch Markings */}
-          <svg
-            className="absolute inset-0 w-full h-full pointer-events-none"
-            viewBox="0 0 374 560"
-            preserveAspectRatio="none"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect x="8" y="8" width="358" height="544" rx="10" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <rect x="87" y="8" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <rect x="135" y="8" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <path d="M145 80C156 96 218 96 229 80" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <line x1="8" y1="280" x2="366" y2="280" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <circle cx="187" cy="280" r="44" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <circle cx="187" cy="280" r="3" fill="#FFFFFF" fillOpacity="0.9" />
-            <rect x="87" y="480" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <rect x="135" y="524" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-            <path d="M145 480C156 464 218 464 229 480" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
-          </svg>
+        <section className="relative rounded-2xl shadow-lg border border-white/40">
+          {/* Pitch background and markings are clipped to the rounded card, while
+              player cards/badges are not so nothing can be hidden or truncated. */}
+          <div className="absolute inset-0 rounded-2xl overflow-hidden fpl-pitch-stripes pointer-events-none" aria-hidden="true">
+            <svg
+              className="absolute inset-0 w-full h-full"
+              viewBox="0 0 374 560"
+              preserveAspectRatio="none"
+              fill="none"
+            >
+              <rect x="8" y="8" width="358" height="544" rx="10" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <rect x="87" y="8" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <rect x="135" y="8" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <path d="M145 80C156 96 218 96 229 80" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <line x1="8" y1="280" x2="366" y2="280" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <circle cx="187" cy="280" r="44" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <circle cx="187" cy="280" r="3" fill="#FFFFFF" fillOpacity="0.9" />
+              <rect x="87" y="480" width="200" height="72" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <rect x="135" y="524" width="104" height="28" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+              <path d="M145 480C156 464 218 464 229 480" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.85" />
+            </svg>
+          </div>
 
           {/* Formation Rows */}
-          <div className="relative z-10 px-2 pt-3 pb-3 flex flex-col gap-3">
-            <div className="flex justify-center">
-              {gks.map((p: any) => (
-                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
-              ))}
-            </div>
-            <div className="flex justify-center gap-1.5">
-              {defs.map((p: any) => (
-                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
-              ))}
-            </div>
-            <div className="flex justify-center gap-1.5">
-              {mids.map((p: any) => (
-                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
-              ))}
-            </div>
-            <div className="flex justify-center gap-2">
-              {fwds.map((p: any) => (
-                <PitchNode key={p.element} pick={p} index={index} onSelect={onSelectPlayer} highlightOptimal={subTab === 'optimal_xi'} />
-              ))}
-            </div>
+          <div className="relative z-10 px-2.5 pt-3 pb-3 flex flex-col gap-3">
+            <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={fwds} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
           </div>
 
           {/* Frosted Bench Strip */}
-          <div className="relative z-10 frosted-bench border-t border-white/20 px-2.5 py-2.5">
-            <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-white/85 mb-2 px-1">
-              <span>Substitutes • {squad.benchPoints} Bench Pts</span>
+          <div className="relative z-10 frosted-bench rounded-b-2xl border-t border-white/20 px-2.5 py-2.5">
+            <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-white/85 mb-2 px-0.5">
+              <span>
+                {isOptimal
+                  ? `Optimal Bench • ${displayBench.length} Players`
+                  : `Substitutes • ${squad.benchPoints} Bench Pts`}
+              </span>
               {squad.subLog.length > 0 && (
                 <span className="text-[#00FF87] flex items-center gap-1">
                   <ArrowLeftRight size={11} /> {squad.subLog.length} Auto-Sub Active
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-4 gap-1.5 justify-items-center">
+            <div className="flex justify-center items-start gap-1.5">
               {displayBench.map((p: any, i: number) => (
-                <div key={p.element} className="w-full flex flex-col items-center">
-                  <span className="text-[9.5px] font-mono font-bold text-white/70 mb-0.5">
+                <div key={p.element} className="pitch-card-slot flex flex-col items-center">
+                  <span className="text-[9px] font-mono font-bold text-white/70 mb-0.5">
                     {i === 0 ? 'GKP' : `SUB ${i}`}
                   </span>
                   <PitchNode pick={p} index={index} onSelect={onSelectPlayer} />
@@ -432,6 +500,35 @@ export function PitchView({
             </section>
           )}
 
+          {(squad.subLog.length > 0 || insights.length > 0) && (
+            <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
+              <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
+                Live Tactical Insights
+              </div>
+              {squad.subLog.map((s: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="rounded-xl bg-[#00FF87]/15 border border-[#00FF87]/40 px-3 py-2 text-[12px] font-semibold flex items-center justify-between gap-2"
+                >
+                  <span>
+                    AUTO-SUB: <strong>{s.in.player.web_name}</strong> replaces {s.out.player.web_name}
+                  </span>
+                  <span className="font-mono font-extrabold text-[#006D36] dark:text-[#00FF87] shrink-0">
+                    +{s.in.effectivePoints} pts
+                  </span>
+                </div>
+              ))}
+              {insights.slice(0, 3).map((ins: any, i: number) => (
+                <div key={i} className="text-[12px] leading-snug flex items-start gap-2">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[10px] font-bold shrink-0">
+                    {ins.label}
+                  </span>
+                  <span className="opacity-85">{ins.text}</span>
+                </div>
+              ))}
+            </section>
+          )}
+
           {(['Starting XI', 'Substitutes'] as const).map((groupLabel) => {
             const list = groupLabel === 'Starting XI' ? squad.starters : squad.bench
             return (
@@ -451,7 +548,7 @@ export function PitchView({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <PlayerAvatar player={pick.player} size={36} ringState={pick.stat.defconAwarded ? 'cyan' : 'default'} />
                         <div className="min-w-0">
-                          <div className="text-[13px] font-bold truncate flex items-center gap-1.5">
+                          <div className="text-[13px] font-bold break-words flex items-center gap-1.5">
                             <span>{pick.player.web_name}</span>
                             {pick.is_captain && <span className="px-1.5 rounded bg-[#F59E0B] text-[#22002E] text-[10px] font-black">C</span>}
                             {pick.autoSubIn && <span className="px-1.5 rounded bg-[#00FF87] text-[#22002E] text-[9.5px] font-black">IN</span>}
@@ -476,36 +573,6 @@ export function PitchView({
             )
           })}
         </div>
-      )}
-
-      {/* Auto-Sub Log & Live Tactical Pulse */}
-      {(squad.subLog.length > 0 || insights.length > 0) && (
-        <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
-          <div className="text-[12px] font-extrabold uppercase tracking-wider opacity-70">
-            Live Tactical Telemetry
-          </div>
-          {squad.subLog.map((s: any, idx: number) => (
-            <div
-              key={idx}
-              className="rounded-xl bg-[#00FF87]/15 border border-[#00FF87]/40 px-3 py-2 text-[12px] font-semibold flex items-center justify-between"
-            >
-              <span>
-                AUTO-SUB: <strong>{s.in.player.web_name}</strong> replaces {s.out.player.web_name}
-              </span>
-              <span className="font-mono font-extrabold text-[#006D36] dark:text-[#00FF87]">
-                +{s.in.effectivePoints} pts
-              </span>
-            </div>
-          ))}
-          {insights.slice(0, 3).map((ins: any, i: number) => (
-            <div key={i} className="text-[12px] leading-snug flex items-start gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[10px] font-bold shrink-0">
-                {ins.label}
-              </span>
-              <span className="opacity-85">{ins.text}</span>
-            </div>
-          ))}
-        </section>
       )}
     </div>
   )

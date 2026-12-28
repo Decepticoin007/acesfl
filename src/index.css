@@ -149,6 +149,15 @@ body {
   -webkit-backdrop-filter: blur(12px);
 }
 
+/* Uniform pitch slot: up to five equal columns including the bench, so every
+   goalkeeper, defender, midfielder, forward and substitute card is identical
+   in width and never overflows the pitch on narrow screens. */
+.pitch-card-slot {
+  flex: 0 0 calc((100% - 1.5rem) / 5);
+  width: calc((100% - 1.5rem) / 5);
+  min-width: 0;
+}
+
 /* Glassmorphic Slide-Up Sheets */
 .glass-sheet {
   background: linear-gradient(180deg, rgba(30, 0, 34, 0.94) 0%, rgba(13, 10, 18, 0.98) 100%);
