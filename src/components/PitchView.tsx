@@ -98,7 +98,6 @@ function PitchNode({
         <PlayerAvatar
           player={player}
           size={46}
-          cutoutSize="110x140"
           ringState={ringState}
           pulse={hasLiveReturn}
         />

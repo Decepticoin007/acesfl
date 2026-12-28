@@ -1,5 +1,3 @@
-import { useState } from 'react'
-import { getPlayerCutoutUrl } from '../lib/fplApi'
 import { JerseyIcon } from './JerseyIcon'
 
 interface PlayerAvatarProps {
@@ -10,7 +8,6 @@ interface PlayerAvatarProps {
     teamObj?: { short_name?: string } | null
   }
   size?: number
-  cutoutSize?: '110x140' | '250x250'
   ringState?: 'mint' | 'cyan' | 'magenta' | 'gold' | 'default'
   pulse?: boolean
   className?: string
@@ -19,13 +16,10 @@ interface PlayerAvatarProps {
 export function PlayerAvatar({
   player,
   size = 46,
-  cutoutSize = '110x140',
   ringState = 'default',
   pulse = false,
   className = '',
 }: PlayerAvatarProps) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const url = getPlayerCutoutUrl(player?.photo, cutoutSize)
   const teamShort = player?.teamObj?.short_name || '—'
   const isGk = player?.element_type === 1
 
@@ -47,19 +41,9 @@ export function PlayerAvatar({
         pulse ? 'goal-pulse-ring' : ''
       } ${className}`}
     >
-      {!imgFailed && url ? (
-        <img
-          src={url}
-          alt={player?.web_name || 'Player'}
-          loading="lazy"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover object-top scale-105"
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center bg-[#320042]/90 p-1.5">
-          <JerseyIcon shortName={teamShort} isGk={isGk} />
-        </div>
-      )}
+      <div className="w-full h-full flex items-center justify-center bg-[#320042]/90 p-1.5">
+        <JerseyIcon shortName={teamShort} isGk={isGk} />
+      </div>
     </div>
   )
 }
