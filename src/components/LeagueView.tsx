@@ -284,6 +284,17 @@ export function LeagueView({
                       setSelectedRivalId(String(row.entry))
                       setSubTab('rival_spy')
                     }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${row.entry_name || `Rival #${row.entry}`} — open in Rival Spy`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        hapticTap()
+                        setSelectedRivalId(String(row.entry))
+                        setSubTab('rival_spy')
+                      }
+                    }}
                     className={`grid grid-cols-12 items-center px-3 py-2.5 cursor-pointer transition-colors ${
                       isMe
                         ? 'bg-[#00FF87]/18 border-l-4 border-[#006D36] dark:border-[#00FF87]'

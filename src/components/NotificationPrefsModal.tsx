@@ -7,6 +7,7 @@ export type { NotificationPrefs }
 
 export function NotificationPrefsModal({
   open,
+  apkAvailable,
   onClose,
   themeMode,
   onChangeThemeMode,
@@ -19,6 +20,7 @@ export function NotificationPrefsModal({
   onSwitchTeam,
 }: {
   open: boolean
+  apkAvailable: boolean
   onClose: () => void
   themeMode: 'light' | 'dark' | 'system'
   onChangeThemeMode: (m: 'light' | 'dark' | 'system') => void
@@ -74,7 +76,7 @@ export function NotificationPrefsModal({
             type="button"
             onClick={onClose}
             aria-label="Close Settings"
-            className="w-8 h-8 rounded-full border border-[var(--aces-card-border)] flex items-center justify-center cursor-pointer"
+            className="w-10 h-10 rounded-full border border-[var(--aces-card-border)] flex items-center justify-center cursor-pointer"
           >
             <X size={16} />
           </button>
@@ -163,11 +165,11 @@ export function NotificationPrefsModal({
                   aria-label={row.label}
                   aria-checked={prefs[row.key]}
                   onClick={() => toggle(row.key)}
-                  className={`w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                  className={`w-14 h-8 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
                     prefs[row.key] ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
                   }`}
                 >
-                  <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
+                  <span className="w-7 h-7 rounded-full bg-[#320042] shadow" />
                 </button>
               </div>
             ))}
@@ -185,15 +187,15 @@ export function NotificationPrefsModal({
               aria-label="Tactile Haptic Feedback"
               aria-checked={prefs.hapticsEnabled}
               onClick={() => toggle('hapticsEnabled')}
-              className={`w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+              className={`w-14 h-8 shrink-0 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
                 prefs.hapticsEnabled ? 'bg-[#00FF87] justify-end' : 'bg-gray-400/40 justify-start'
               }`}
             >
-              <span className="w-5 h-5 rounded-full bg-[#320042] shadow" />
+              <span className="w-7 h-7 rounded-full bg-[#320042] shadow" />
             </button>
           </section>
 
-          {!isNativePlatform() && (
+          {!isNativePlatform() && apkAvailable && (
             <a
               href="/downloads/acesfl.apk"
               download="acesfl.apk"

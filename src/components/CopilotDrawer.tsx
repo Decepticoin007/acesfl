@@ -159,6 +159,7 @@ export function CopilotDrawer({
   if (!open) return null
 
   const sendQuestion = async (q: string) => {
+    if (busy) return
     const clean = q.trim()
     if (!clean) return
     hapticTap()
@@ -211,7 +212,7 @@ export function CopilotDrawer({
                 type="button"
                 onClick={() => setShowKeyBox((v) => !v)}
                 aria-label="AI Provider Settings"
-                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
+                className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
               >
                 <Settings size={15} />
               </button>
@@ -219,7 +220,7 @@ export function CopilotDrawer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close Copilot"
-                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
+                className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -356,12 +357,12 @@ export function CopilotDrawer({
             placeholder="Ask AcesFL Copilot anything…"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            className="flex-1 rounded-full bg-[var(--aces-pill-bg)] px-3.5 py-2 text-[12.5px] outline-none"
+            className="flex-1 min-h-10 rounded-full bg-[var(--aces-pill-bg)] px-3.5 py-2 text-[12.5px] outline-none"
           />
           <button
             type="submit"
             aria-label="Send message"
-            className="w-9 h-9 rounded-full bg-[#320042] text-[#00FF87] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-full bg-[#320042] text-[#00FF87] flex items-center justify-center cursor-pointer shrink-0"
           >
             <Send size={15} />
           </button>

@@ -45,7 +45,7 @@ function PitchNode({
 }) {
   const { player, stat, effectivePoints, effectiveMultiplier, autoSubIn, autoSubOut, vicePromoted, csWipeoutRiskPct, simDelta } = pick
   const displayPts =
-    pick.status === 'upcoming' && stat.minutes === 0 && simDelta === 0
+    pick.status === 'upcoming' && stat.minutes === 0 && simDelta === 0 && stat?.teamFixtures?.[0]?.started
       ? formatOppShort(stat, player, index)
       : effectiveMultiplier > 0
       ? effectivePoints * effectiveMultiplier
@@ -76,26 +76,26 @@ function PitchNode({
       }`}
     >
       {/* Top Floating Micro Badges */}
-      <div className="min-h-[16px] mb-0.5 flex items-center justify-center gap-0.5 flex-wrap">
+      <div className="min-h-[18px] mb-0.5 flex items-center justify-center gap-0.5 flex-wrap">
         {stat.provBonus > 0 && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
+          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] border border-[#00FF87]/60 font-mono text-[9.5px] font-extrabold leading-none shadow">
             +{stat.provBonus * Math.max(1, effectiveMultiplier)}b
           </span>
         )}
         {autoSubIn && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[9px] font-extrabold leading-none shadow">
+          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-mono text-[9px] font-extrabold leading-none shadow">
             AUTO-SUB
           </span>
         )}
         {!autoSubIn && csWipeoutRiskPct >= 50 && csWipeoutRiskPct < 100 && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[9px] font-extrabold leading-none shadow">
+          <span aria-hidden="true" className="px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[9px] font-extrabold leading-none shadow">
             CS {csWipeoutRiskPct}%
           </span>
         )}
       </div>
 
       {/* Cutout Headshot + Armband */}
-      <div className="relative -mb-1.5 z-10">
+      <div className="relative z-10">
         <PlayerAvatar
           player={player}
           size={46}
@@ -103,7 +103,7 @@ function PitchNode({
           pulse={hasLiveReturn}
         />
         {(pick.is_captain || vicePromoted) && (
-          <span
+          <span aria-hidden="true"
             className={`absolute -top-0.5 -left-1 w-4 h-4 rounded-full flex items-center justify-center text-[9.5px] font-black shadow ${
               effectiveMultiplier === 3
                 ? 'bg-[#FF2882] text-white'
@@ -114,12 +114,12 @@ function PitchNode({
           </span>
         )}
         {pick.is_vice_captain && !vicePromoted && (
-          <span className="absolute -top-0.5 -left-1 w-4 h-4 rounded-full bg-white text-[#320042] flex items-center justify-center text-[9.5px] font-black shadow">
+          <span aria-hidden="true" className="absolute -top-0.5 -left-1 w-4 h-4 rounded-full bg-white text-[#320042] flex items-center justify-center text-[9.5px] font-black shadow">
             V
           </span>
         )}
         {stat.inPlay && (
-          <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00FF87] border border-[#320042] animate-pulse" />
+          <span aria-hidden="true" className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00FF87] border border-[#320042] animate-pulse" />
         )}
       </div>
 
@@ -261,7 +261,7 @@ export function PitchView({
                 onOpenShare(subTab === 'optimal_xi' ? 'hindsight' : 'brag')
               }}
               aria-label="Share Brag Card"
-              className="w-8 h-8 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
+              className="w-10 h-10 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
             >
               <Share2 size={14} />
             </button>

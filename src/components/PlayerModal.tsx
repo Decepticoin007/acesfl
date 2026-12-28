@@ -140,7 +140,7 @@ export function PlayerModal({
               type="button"
               onClick={onClose}
               aria-label="Close inspection"
-              className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center mb-1 cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center mb-1 cursor-pointer"
             >
               <X size={14} />
             </button>

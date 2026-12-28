@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { checkAndClearStaleSeasonCache, fplApi } from './lib/fplApi'
+import { isApkAvailable } from './lib/apk'
 import {
   buildIndex,
   computeEffectiveOwnership,
@@ -146,6 +147,7 @@ export default function App() {
     variant: 'brag',
   })
 
+  const [apkAvailable, setApkAvailable] = useState(false)
   const [loadingCore, setLoadingCore] = useState(true)
   const [loadingTeam, setLoadingTeam] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -216,6 +218,35 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  // Probe the downloadable APK once (it is only staged by the CI APK build).
+  useEffect(() => {
+    let active = true
+    isApkAvailable().then((ok) => {
+      if (active) setApkAvailable(ok)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Lock background scroll while any overlay (player modal, panic room,
+  // settings, share card, copilot, rival scouting view) is open.
+  const anyOverlayOpen =
+    !!selectedPlayer ||
+    showPanicModal ||
+    showSettingsModal ||
+    shareModalState.open ||
+    showCopilot ||
+    !!inspectRivalId
+  useEffect(() => {
+    if (!anyOverlayOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [anyOverlayOpen])
 
   // Fetch core bootstrap, all fixtures, intel feed & predicted lineups
   useEffect(() => {
@@ -865,7 +896,7 @@ export default function App() {
                     void refreshAll()
                   }}
                   aria-label="Refresh live data"
-                  className="w-7 h-7 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
                 >
                   <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
                 </button>
@@ -877,7 +908,7 @@ export default function App() {
                     setShowSettingsModal(true)
                   }}
                   aria-label="Notifications and Settings"
-                  className="relative w-7 h-7 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="relative w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
                 >
                   <Bell size={13} />
                   {activePanicAlerts.length > 0 && (
@@ -892,7 +923,7 @@ export default function App() {
                     setShowSettingsModal(true)
                   }}
                   aria-label="Settings"
-                  className="w-7 h-7 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
                 >
                   <Settings size={13} />
                 </button>
@@ -1169,7 +1200,7 @@ export default function App() {
         <footer className="pt-2 pb-4 text-center text-[10.5px] opacity-60 leading-relaxed">
           AcesFL is an independent companion app and is not affiliated with, endorsed by, or connected to the
           Premier League or Fantasy Premier League.
-          {!isNativePlatform() && (
+          {!isNativePlatform() && apkAvailable && (
             <div className="mt-1.5">
               <a
                 href="/downloads/acesfl.apk"
@@ -1277,6 +1308,7 @@ export default function App() {
 
       <NotificationPrefsModal
         open={showSettingsModal}
+        apkAvailable={apkAvailable}
         onClose={() => setShowSettingsModal(false)}
         themeMode={themeMode}
         onChangeThemeMode={setThemeMode}
@@ -1335,7 +1367,7 @@ export default function App() {
                 type="button"
                 onClick={() => setInspectRivalId(null)}
                 aria-label="Close rival scouting"
-                className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X size={15} />
               </button>

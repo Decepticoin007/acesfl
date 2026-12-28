@@ -279,7 +279,7 @@ export function OnboardingView({
               type="checkbox"
               checked={enableDeadlineAlerts}
               onChange={(e) => setEnableDeadlineAlerts(e.target.checked)}
-              className="w-4 h-4 accent-[#320042]"
+              className="w-5 h-5 accent-[#320042]"
             />
           </label>
 

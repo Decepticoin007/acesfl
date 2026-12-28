@@ -228,7 +228,7 @@ export function PlannerView({
             {/* Toggle Single vs Double Moves */}
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-extrabold opacity-75">
-                {showDoubleMoves ? 'Top 2-Transfer Moves (a hit needs +10 xP, +6 after the -4)' : 'Top 1-Transfer Moves'}
+                {showDoubleMoves ? 'Top 2-Transfer Moves' : 'Top 1-Transfer Moves'}
               </span>
               <button
                 type="button"
@@ -238,7 +238,7 @@ export function PlannerView({
                 }}
                 className="text-[11.5px] font-bold text-[#320042] dark:text-[#04F5FF] underline cursor-pointer"
               >
-                {showDoubleMoves ? 'Show 1-FT Moves' : 'Show 2-FT / -4 Moves'}
+                {showDoubleMoves ? 'Show 1-Transfer Moves' : 'Show 2-Transfer Moves (a hit needs +10 xP, +6 after the -4)'}
               </button>
             </div>
 
@@ -324,7 +324,7 @@ export function PlannerView({
                 <button
                   type="button"
                   onClick={onResetSim}
-                  className="p-1.5 rounded-full bg-white/15 text-white cursor-pointer"
+                  className="p-2 min-h-10 min-w-10 rounded-full bg-white/15 text-white cursor-pointer flex items-center justify-center"
                   aria-label="Reset What-If"
                 >
                   <RotateCcw size={13} />
@@ -374,7 +374,7 @@ export function PlannerView({
                             e.preventDefault()
                             updateField(btn.key, -1)
                           }}
-                          className={`px-2 py-1 rounded-lg font-mono text-[10.5px] font-bold border cursor-pointer ${
+                          className={`px-2 py-1 min-h-10 rounded-lg font-mono text-[10.5px] font-bold border cursor-pointer ${
                             val > 0
                               ? 'bg-[#320042] text-[#00FF87] border-[#00FF87]'
                               : 'bg-[var(--aces-pill-bg)] border-transparent'
@@ -511,7 +511,8 @@ export function PlannerView({
               <button
                 type="button"
                 onClick={() => setShowRoadmapModal(false)}
-                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
+                aria-label="Close roadmap"
+                className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -571,7 +572,7 @@ export function PlannerView({
           aria-modal="true"
         >
           <div
-            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white flex flex-col gap-3"
+            className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-8 text-white max-h-[85vh] overflow-y-auto flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
             <header className="flex items-center justify-between pb-2 border-b border-white/10">
@@ -581,7 +582,8 @@ export function PlannerView({
               <button
                 type="button"
                 onClick={() => setCompareMove(null)}
-                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
+                aria-label="Close compare"
+                className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X size={16} />
               </button>
