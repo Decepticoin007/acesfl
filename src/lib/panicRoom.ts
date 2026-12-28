@@ -1,13 +1,27 @@
 import { formatPrice } from '../utils/clubColors'
 
+export type PanicAlertTier = 'act_now' | 'watch' | 'info'
+
 export interface PanicAlert {
   id: string
   category: string
   title: string
   detail: string
   severity: 'critical' | 'warning'
+  /** Decision-first grouping used by the Panic Room UI. */
+  tier: PanicAlertTier
   actionLabel?: string
-  actionTarget?: 'planner' | 'lineups' | 'prices'
+  actionTarget?: 'planner' | 'lineups' | 'prices' | 'leagues'
+}
+
+const HARD_OUT = new Set(['i', 's', 'u', 'n'])
+
+function isUnavailable(player: any): boolean {
+  if (!player) return true
+  const status = String(player.status || 'a').toLowerCase()
+  if (HARD_OUT.has(status)) return true
+  const chance = player.chance_of_playing_next_round
+  return chance != null && chance !== '' && Number(chance) === 0
 }
 
 export function computePanicRoomAlerts(params: {
@@ -33,13 +47,15 @@ export function computePanicRoomAlerts(params: {
   // 1. Flagged/injured starters (<75%)
   for (const pk of starters) {
     const chance = pk.player.chance_of_playing_next_round
-    if (chance != null && chance < 75) {
+    if (chance != null && chance !== '' && chance < 75) {
+      const critical = Number(chance) < 50 || Number(chance) === 0
       alerts.push({
         id: `inj-${pk.element}`,
         category: 'INJURY FLAG',
         title: `${pk.player.web_name} (${pk.player.teamObj?.short_name || ''}) — ${chance}% Chance`,
         detail: pk.player.news || 'Flagged doubtful before deadline. Check bench cover or sell.',
-        severity: chance === 0 ? 'critical' : 'warning',
+        severity: critical ? 'critical' : 'warning',
+        tier: critical ? 'act_now' : 'watch',
         actionLabel: 'Open Transfer Planner',
         actionTarget: 'planner',
       })
@@ -50,6 +66,7 @@ export function computePanicRoomAlerts(params: {
   for (const pk of starters) {
     const lp = lineupsByPlayer.get(pk.element)
     if (lp && (lp.startProb < 70 || lp.clubFatigueRisk)) {
+      const critical = lp.startProb < 55
       alerts.push({
         id: `lineup-${pk.element}`,
         category: 'LINEUP RISK',
@@ -59,14 +76,56 @@ export function computePanicRoomAlerts(params: {
           : lp.clubFatigueRisk
           ? `Club has a quick turnaround (${lp.hoursRest}h rest). Estimated ${lp.startProb}% to start.`
           : `Estimated ${lp.startProb}% to start in Predicted Lineups.`,
-        severity: lp.startProb < 55 ? 'critical' : 'warning',
+        severity: critical ? 'critical' : 'warning',
+        tier: critical ? 'act_now' : 'watch',
         actionLabel: 'Check Predicted Lineups',
         actionTarget: 'lineups',
       })
     }
   }
 
-  // 3. (C) and (VC) in the same fixture
+  // 3. Autosub cover risk: flagged starter whose natural bench replacement is also out.
+  const bench = [...(mySquad.picks || [])]
+    .filter((p: any) => Number(p.position) > 11)
+    .sort((a: any, b: any) => Number(a.position) - Number(b.position))
+  const benchGk = bench.find((p: any) => p.player?.element_type === 1) || null
+  const benchOut = bench.filter((p: any) => p.player?.element_type !== 1)
+  for (const pk of starters) {
+    const pl = pk.player || {}
+    const lp = lineupsByPlayer.get(pk.element)
+    const chance = pl.chance_of_playing_next_round
+    const flagged =
+      ['i', 's', 'u', 'n'].includes(String(pl.status || 'a').toLowerCase()) ||
+      (chance != null && chance !== '' && Number(chance) < 75) ||
+      (lp && lp.startProb < 70)
+    if (!flagged) continue
+    const cover = pl.element_type === 1 ? benchGk : benchOut[0]
+    if (!cover) {
+      alerts.push({
+        id: `autosub-${pk.element}`,
+        category: 'AUTOSUB RISK',
+        title: `${pl.web_name} has no bench cover`,
+        detail: 'Your bench has no valid replacement for this position if the starter misses out.',
+        severity: 'critical',
+        tier: 'act_now',
+        actionLabel: 'Check Predicted Lineups',
+        actionTarget: 'lineups',
+      })
+    } else if (isUnavailable(cover.player)) {
+      alerts.push({
+        id: `autosub-${pk.element}`,
+        category: 'AUTOSUB RISK',
+        title: `${pl.web_name} is flagged and bench cover ${cover.player?.web_name || ''} is also out`,
+        detail: 'An autosub may not arrive. Swap in a fit bench player or transfer in cover.',
+        severity: 'critical',
+        tier: 'act_now',
+        actionLabel: 'Open Transfer Planner',
+        actionTarget: 'planner',
+      })
+    }
+  }
+
+  // 4. (C) and (VC) in the same fixture
   const cap = mySquad.captain
   const vice = mySquad.vice
   if (cap && vice) {
@@ -79,11 +138,14 @@ export function computePanicRoomAlerts(params: {
         title: `(C) ${cap.player.web_name} & (VC) ${vice.player.web_name} share one match`,
         detail: 'If that fixture is postponed or abandoned, both Captain and Vice-Captain blank.',
         severity: 'warning',
+        tier: 'watch',
+        actionTarget: 'leagues',
+        actionLabel: 'Review Captaincy Options',
       })
     }
   }
 
-  // 4. £1.5m+ idle bank
+  // 5. £1.5m+ idle bank
   if (bankTenths >= 15) {
     alerts.push({
       id: 'idle-bank',
@@ -91,12 +153,13 @@ export function computePanicRoomAlerts(params: {
       title: `${formatPrice(bankTenths)} sitting unspent in bank`,
       detail: 'High uninvested budget reduces your starting XI ceiling. Check the transfer search.',
       severity: 'warning',
+      tier: 'info',
       actionLabel: 'Find Best Upgrade',
       actionTarget: 'planner',
     })
   }
 
-  // 5. Expiring chips (near GW19 Set 1 close or GW36+ Set 2 close)
+  // 6. Expiring chips (near GW19 Set 1 close or GW36+ Set 2 close)
   const availChips = chipStatus?.available || []
   if (availChips.length > 0 && ((currentGw >= 17 && currentGw <= 19) || currentGw >= 36)) {
     alerts.push({
@@ -105,26 +168,43 @@ export function computePanicRoomAlerts(params: {
       title: `${availChips.length} chip(s) expire after GW${currentGw <= 19 ? 19 : 38}`,
       detail: `Unused chips: ${availChips.join(', ').toUpperCase()}. Deploy before the half-season cutoff.`,
       severity: 'critical',
+      tier: 'act_now',
       actionLabel: 'View Chip Roadmap',
       actionTarget: 'planner',
     })
   }
 
-  // Bonus: Price Drop Threat on owned starters
+  // Bonus: Price Drop Threat on owned squad players
   const ownedFallers = (priceData?.fallers || []).filter(
     (f: any) => f.rawProgress <= -85 && mySquad.picks.some((p: any) => p.element === f.id)
   )
   for (const f of ownedFallers.slice(0, 2)) {
+    const imminent = f.rawProgress <= -100 || Number(f.fallProb ?? 0) >= 75
     alerts.push({
       id: `drop-${f.id}`,
       category: 'PRICE DROP',
       title: `${f.web_name} (${formatPrice(f.now_cost)}) — ${f.rawProgress.toFixed(0)}% Drop Target`,
-      detail: 'Heavy net transfers out risk a -£0.1m fall tonight. Inspect replacement value.',
-      severity: 'warning',
+      detail:
+        f.fallProb != null
+          ? `${f.fallProb}% estimated drop chance tonight. Inspect replacement value.`
+          : 'Heavy net transfers out risk a -£0.1m fall tonight. Inspect replacement value.',
+      severity: imminent ? 'critical' : 'warning',
+      tier: imminent ? 'act_now' : 'watch',
       actionLabel: 'Open Price Tracker',
       actionTarget: 'prices',
     })
   }
 
   return alerts
+}
+
+/** Groups alerts into the three decision tiers in display order. */
+export function groupPanicAlerts(alerts: PanicAlert[]): Record<PanicAlertTier, PanicAlert[]> {
+  const groups: Record<PanicAlertTier, PanicAlert[]> = { act_now: [], watch: [], info: [] }
+  for (const alert of alerts) {
+    const tier = alert.tier || (alert.severity === 'critical' ? 'act_now' : 'watch')
+    if (!groups[tier]) groups[tier] = []
+    groups[tier].push(alert)
+  }
+  return groups
 }

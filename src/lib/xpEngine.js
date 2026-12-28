@@ -50,6 +50,29 @@ export function computeChipStatus(history, currentGw) {
   }
 }
 
+function clampNum(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+function logistic(x) {
+  return 1 / (1 + Math.exp(-x))
+}
+
+/**
+ * Probability (0-100) that a player's price changes at the next nightly update,
+ * derived from transfer velocity (net transfers vs ownership-scaled threshold)
+ * with an ownership tiebreaker: at identical velocity, a larger ownership base
+ * carries more absolute momentum, so it nudges the probability up/down slightly.
+ */
+export function priceChangeProbability(netTransfers, rawProgress, ownPct) {
+  if (!Number.isFinite(netTransfers) || netTransfers === 0) return 0
+  const tiebreak = clampNum(((Number(ownPct) || 0) - 5) * 0.2, -2, 6)
+  if (netTransfers > 0) {
+    return clampNum(Math.round(logistic((rawProgress - 100 + tiebreak) / 16) * 100), 0, 99)
+  }
+  return clampNum(Math.round(logistic((-rawProgress - 100 + tiebreak) / 16) * 100), 0, 99)
+}
+
 /**
  * Estimates daily FPL price change pressure from live bootstrap transfer deltas.
  * Uses approximate active-manager ownership thresholds (~1% ownership swing ≈ 100% progress).
@@ -80,6 +103,10 @@ export function computePricePredictions(bootstrap) {
         : progress <= -65
         ? 'fall-watch'
         : 'stable'
+    const directionalProb = priceChangeProbability(net, progress, ownPct)
+    const riseProb = net > 0 ? directionalProb : 0
+    const fallProb = net < 0 ? directionalProb : 0
+    const changeProb = directionalProb
 
     return {
       id: el.id,
@@ -96,6 +123,11 @@ export function computePricePredictions(bootstrap) {
       progress: clampedPct,
       rawProgress: progress,
       status,
+      riseProb,
+      fallProb,
+      changeProb,
+      priceChangeProb: changeProb,
+      ownershipTiebreak: Math.round(clampNum((ownPct - 5) * 0.2, -2, 6) * 10) / 10,
       news: el.news || '',
       lockedFlag: (el.chance_of_playing_next_round === 0 && (el.news || '').length > 0),
     }

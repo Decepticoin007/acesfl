@@ -48,6 +48,7 @@ import {
   type NotificationPrefs,
 } from './lib/notifications'
 import { computePanicRoomAlerts } from './lib/panicRoom'
+import { buildPlannerDecision } from './lib/plannerDecision'
 import { computeCareerStats } from './lib/careerStats'
 import {
   deliverNotification,
@@ -689,7 +690,29 @@ export default function App() {
   )
 
   const chipStatus = useMemo(() => computeChipStatus(entryHistory, planStartGw), [entryHistory, planStartGw])
-  const chipRecs = useMemo(() => recommendChips(planPicks, chipStatus, projections), [planPicks, chipStatus, projections])
+  const chipRecs = useMemo(
+    () =>
+      recommendChips(planPicks, chipStatus, projections, allFixtures, {
+        bankTenths,
+        freeTransfers,
+        budgetTenths: planPicks?.entry_history?.value,
+      }),
+    [planPicks, chipStatus, projections, allFixtures, bankTenths, freeTransfers]
+  )
+  const plannerDecision = useMemo(
+    () =>
+      buildPlannerDecision({
+        myPicks: planPicks,
+        mySquad,
+        projections,
+        optResult,
+        freeTransfers,
+        bankTenths,
+        priceData,
+        lineupsData,
+      }),
+    [planPicks, mySquad, projections, optResult, freeTransfers, bankTenths, priceData, lineupsData]
+  )
   const afdrMatrix = useMemo(
     () => computeAdaptiveFdrMatrix(bootstrap, allFixtures, projections.strengths, planStartGw, 6),
     [bootstrap, allFixtures, projections.strengths, planStartGw]
@@ -1177,6 +1200,8 @@ export default function App() {
                 chipStatus={chipStatus}
                 chipRecs={chipRecs}
                 chipRoadmap={chipRoadmap}
+                plannerDecision={plannerDecision}
+                priceData={priceData}
                 freeTransfers={freeTransfers}
                 onChangeFreeTransfers={setFreeTransfers}
                 bankTenths={bankTenths}
@@ -1310,6 +1335,8 @@ export default function App() {
             setPlannerSubTab('lineups')
           } else if (target === 'prices') {
             setActiveTab('intel')
+          } else if (target === 'leagues') {
+            setActiveTab('leagues')
           }
         }}
       />

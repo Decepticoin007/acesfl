@@ -1,8 +1,23 @@
 import { useState } from 'react'
-import { ArrowRight, GitCompare, RotateCcw, Route, SlidersHorizontal, Sparkles, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  GitCompare,
+  RotateCcw,
+  Route,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react'
 import { solveProspectiveLineup } from '../lib/optimalLineup'
 import { computeCaptaincyLeverage, type StrategyMode, type TransferMoveOption } from '../lib/transferEngine'
 import type { ChipRoadmapEvent } from '../lib/adaptiveFdr'
+import type { PlannerActionCard, PlannerDecision } from '../lib/plannerDecision'
 import { formatPrice } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
 import { hapticTap } from '../lib/capacitorBridge'
@@ -18,6 +33,8 @@ interface PlannerViewProps {
   chipStatus: any
   chipRecs: any[]
   chipRoadmap: { unscheduledCount: number; roadmap: ChipRoadmapEvent[] }
+  plannerDecision: PlannerDecision | null
+  priceData: any
   freeTransfers: number
   onChangeFreeTransfers: (n: number) => void
   bankTenths: number
@@ -31,6 +48,122 @@ interface PlannerViewProps {
   revertedFromFreeHit?: number | null
 }
 
+function verdictTone(verdict: PlannerActionCard['verdict']): string {
+  if (verdict === 'Do now') return 'bg-[#00FF87] text-[#22002E]'
+  if (verdict === 'Roll FT') return 'bg-[#04F5FF] text-[#0A1F24]'
+  return 'bg-[#F59E0B] text-[#22002E]'
+}
+
+function PlannerDecisionCard({ card, primary }: { card: PlannerActionCard; primary: boolean }) {
+  return (
+    <article
+      className={`rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2 ${
+        primary ? 'border-2 border-[#00FF87]' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black uppercase tracking-wide ${verdictTone(card.verdict)}`}>
+          {card.verdict}
+        </span>
+        <span className="font-mono text-[10px] font-bold opacity-65">
+          {card.confidence} confidence • {card.horizonLabel}
+        </span>
+      </div>
+
+      <div className="text-[13px] font-extrabold leading-snug">{card.headline}</div>
+      <p className="text-[11.5px] opacity-80 leading-relaxed">{card.detail}</p>
+
+      {card.kind === 'transfer' && (
+        <>
+          <div className="grid grid-cols-3 gap-1.5">
+            <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+              <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Net gain</div>
+              <div
+                className={`font-mono text-[13.5px] font-extrabold tabular-nums ${
+                  card.netGain >= 0 ? 'text-[#006D36] dark:text-[#00FF87]' : 'text-[#FF2882]'
+                }`}
+              >
+                {card.netGain >= 0 ? '+' : ''}
+                {card.netGain.toFixed(1)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+              <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Hit</div>
+              <div className="font-mono text-[13.5px] font-extrabold tabular-nums">
+                {card.hit > 0 ? `-${card.hit}` : 'Free'}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+              <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Break-even</div>
+              <div className="font-mono text-[13.5px] font-extrabold tabular-nums">
+                {card.breakEvenGw != null ? `GW${card.breakEvenGw}` : '—'}
+              </div>
+            </div>
+          </div>
+
+          {card.hitHurdle && card.hit > 0 && (
+            <div
+              className={`rounded-xl px-2.5 py-2 text-[11px] font-semibold flex items-start gap-1.5 ${
+                card.hitHurdle.clears
+                  ? 'bg-[#00FF87]/15 text-[#006D36] dark:text-[#00FF87]'
+                  : 'bg-[#FF2882]/12 text-[#FF2882]'
+              }`}
+            >
+              {card.hitHurdle.clears ? (
+                <CheckCircle2 size={13} className="shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+              )}
+              <span>
+                Hit hurdle: {card.hitHurdle.requiredGross.toFixed(1)} xP gross needed (spread ±
+                {card.hitHurdle.uncertaintySpread.toFixed(1)}) · conservative net{' '}
+                {card.hitHurdle.conservativeNet >= 0 ? '+' : ''}
+                {card.hitHurdle.conservativeNet.toFixed(1)}
+              </span>
+            </div>
+          )}
+
+          {card.priceRisk && (
+            <div className="rounded-xl bg-[var(--aces-pill-bg)]/70 px-2.5 py-2 flex flex-col gap-1">
+              <div className="flex items-center justify-between text-[10.5px] font-bold">
+                <span className="inline-flex items-center gap-1">
+                  <TrendingDown size={12} className="text-[#FF2882]" /> Sell drop risk {card.priceRisk.outDropProb}%
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <TrendingUp size={12} className="text-[#006D36] dark:text-[#00FF87]" /> Buy rise risk{' '}
+                  {card.priceRisk.inRiseProb}%
+                </span>
+              </div>
+              <div className="text-[10.5px] opacity-70">{card.priceRisk.note}</div>
+            </div>
+          )}
+        </>
+      )}
+
+      {card.teamNewsRisk.length > 0 && (
+        <div className="rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/40 px-2.5 py-2 flex flex-col gap-1">
+          <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#B45309] dark:text-[#F59E0B] inline-flex items-center gap-1">
+            <AlertTriangle size={11} /> Team news / autosub risk
+          </div>
+          {card.teamNewsRisk.slice(0, 3).map((t, i) => (
+            <div key={i} className="text-[11px] leading-snug">
+              • {t}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1">
+        {card.reasons.slice(0, 4).map((r, i) => (
+          <div key={i} className="text-[11px] opacity-75 leading-snug">
+            • {r}
+          </div>
+        ))}
+      </div>
+    </article>
+  )
+}
+
 export function PlannerView({
   subTab,
   onChangeSubTab,
@@ -42,6 +175,8 @@ export function PlannerView({
   chipStatus,
   chipRecs,
   chipRoadmap,
+  plannerDecision,
+  priceData,
   freeTransfers,
   onChangeFreeTransfers,
   bankTenths,
@@ -127,6 +262,78 @@ export function PlannerView({
               {chipStatus?.available?.length || 0} Chips Ready →
             </span>
           </button>
+
+          {/* Decision-first Planner Action Cards */}
+          {plannerDecision && (
+            <section className="flex flex-col gap-2" aria-label="Planner decision cards">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[13.5px] font-extrabold flex items-center gap-1.5">
+                  <Clock size={14} className="text-[#006D36] dark:text-[#00FF87]" />
+                  What to do this week
+                </h2>
+                <span className="font-mono text-[10.5px] font-bold opacity-65">
+                  {plannerDecision.gws.length
+                    ? `GW${plannerDecision.gws[0]}–GW${plannerDecision.gws[plannerDecision.gws.length - 1]}`
+                    : ''}
+                </span>
+              </div>
+              {plannerDecision.cards.map((card, idx) => (
+                <PlannerDecisionCard key={card.id} card={card} primary={idx === 0} />
+              ))}
+
+              {/* Bench & Autosub risk summary */}
+              <article className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-extrabold inline-flex items-center gap-1.5">
+                    <ShieldCheck size={13} className="text-[#006D36] dark:text-[#00FF87]" />
+                    Bench &amp; Autosub Risk
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                      plannerDecision.benchRisk.atRiskCount > 0
+                        ? 'bg-[#F59E0B]/20 text-[#B45309] dark:text-[#F59E0B]'
+                        : 'bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87]'
+                    }`}
+                  >
+                    {plannerDecision.benchRisk.atRiskCount > 0
+                      ? `-${plannerDecision.benchRisk.totalExpectedLoss.toFixed(1)} xP at risk`
+                      : 'Cover intact'}
+                  </span>
+                </div>
+                <p className="text-[11px] opacity-75">{plannerDecision.benchRisk.summary}</p>
+                {plannerDecision.benchRisk.rows.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    {plannerDecision.benchRisk.rows.slice(0, 4).map((row) => (
+                      <div
+                        key={row.starterId}
+                        className="rounded-xl bg-[var(--aces-pill-bg)] px-2.5 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-extrabold truncate">
+                            {row.starterName}{' '}
+                            <span className="font-mono text-[10px] opacity-65">
+                              {row.teamShort} • {row.riskPct}% risk
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] opacity-70 truncate">
+                            {row.reason} → cover: {row.replacementName} ({row.replacementXp.toFixed(1)} xP)
+                          </div>
+                        </div>
+                        <span className="font-mono text-[11px] font-extrabold text-[#FF2882] tabular-nums shrink-0">
+                          -{row.expectedLoss.toFixed(1)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {plannerDecision.benchRisk.benchOrder.length > 0 && (
+                  <div className="text-[10.5px] opacity-65 font-mono">
+                    Autosub order: {plannerDecision.benchRisk.benchOrder.join(' • ')}
+                  </div>
+                )}
+              </article>
+            </section>
+          )}
 
           {/* Prospective AI Best-XI & Bench Order */}
           <article className="rounded-2xl bg-gradient-to-br from-[#320042] to-[#22002E] text-white p-4 shadow-lg border border-white/15 flex flex-col gap-3">
@@ -238,7 +445,7 @@ export function PlannerView({
                 }}
                 className="text-[11.5px] font-bold text-[#320042] dark:text-[#04F5FF] underline cursor-pointer"
               >
-                {showDoubleMoves ? 'Show 1-Transfer Moves' : 'Show 2-Transfer Moves (a hit needs +10 xP, +6 after the -4)'}
+                {showDoubleMoves ? 'Show 1-Transfer Moves' : 'Show 2-Transfer Moves (hits must clear the uncertainty hurdle)'}
               </button>
             </div>
 
@@ -530,26 +737,63 @@ export function PlannerView({
             </header>
 
             <div className="flex flex-col gap-2">
-              {chipRecs.map((c) => (
-                <div
-                  key={c.chip}
-                  className="rounded-2xl bg-[var(--aces-card-bg)] border border-white/15 p-3 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <div className="text-[13px] font-extrabold flex items-center gap-1.5">
-                      <span>{c.name}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold ${
-                          c.available ? 'bg-[#00FF87] text-[#22002E]' : 'bg-white/15 text-white/60'
-                        }`}
-                      >
-                        {c.available ? `GW${c.bestGw}` : 'USED'}
+              {chipRecs.map((c) => {
+                const tierTone =
+                  c.confidenceTier === 'confirmed DGW'
+                    ? 'bg-[#00FF87] text-[#22002E]'
+                    : c.confidenceTier === 'likely DGW'
+                    ? 'bg-[#04F5FF] text-[#0A1F24]'
+                    : 'bg-white/15 text-white/75'
+                return (
+                  <div
+                    key={c.chip}
+                    className="rounded-2xl bg-[var(--aces-card-bg)] border border-white/15 p-3 flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[13px] font-extrabold flex items-center gap-1.5 flex-wrap">
+                        <span>{c.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold ${
+                            c.available ? 'bg-[#00FF87] text-[#22002E]' : 'bg-white/15 text-white/60'
+                          }`}
+                        >
+                          {c.available ? `GW${c.bestGw}` : 'USED'}
+                        </span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold ${tierTone}`}>
+                        {c.confidenceLabel || 'Speculative'}
                       </span>
                     </div>
-                    <div className="text-[11.5px] text-white/75 mt-0.5">{c.reason}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11.5px] font-extrabold text-[#00FF87] tabular-nums">
+                        {c.available ? `${c.expectedGain >= 0 ? '+' : ''}${c.expectedGain} xP` : 'Unavailable'}
+                        {c.vsNextBest != null && c.chip === '3xc'
+                          ? ` • vs next ${c.vsNextBest >= 0 ? '+' : ''}${c.vsNextBest}`
+                          : ''}
+                        {c.hitsAvoided ? ` • ${c.hitsAvoided} pts hits avoided` : ''}
+                      </span>
+                      {c.available && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                            c.recommendation === 'Play now'
+                              ? 'bg-[#00FF87] text-[#22002E]'
+                              : 'bg-white/10 text-white/80 border border-white/20'
+                          }`}
+                        >
+                          {c.recommendation || 'Hold'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-white/75">{c.reason}</div>
+                    {c.available && c.recommendation === 'Hold' && c.confidenceTier === 'speculative' && (
+                      <div className="text-[10.5px] text-white/55">
+                        Holding: no confirmed Double/Blank fixture swing yet — no early chip push on unconfirmed
+                        fixtures.
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             {chipRoadmap.roadmap.length > 0 && (
