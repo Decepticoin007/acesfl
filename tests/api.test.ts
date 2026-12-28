@@ -556,6 +556,28 @@ describe('fpl proxy handler', () => {
     expect(state.body).toBe(JSON.stringify({ elements: [] }))
   })
 
+  it('forwards supported fixture and standings query parameters only', async () => {
+    const fetchMock = vi.fn(async () => textResponse(JSON.stringify([])))
+    vi.stubGlobal('fetch', fetchMock)
+    const { res, state } = createRes()
+    await fplHandler(
+      {
+        method: 'GET',
+        query: {
+          path: 'fixtures/',
+          event: '18',
+          page_standings: '2',
+          unexpected: 'ignored',
+        },
+      },
+      res
+    )
+    expect(state.status).toBe(200)
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://fantasy.premierleague.com/api/fixtures/?event=18&page_standings=2'
+    )
+  })
+
   it('rejects traversal and non-allowlisted paths', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

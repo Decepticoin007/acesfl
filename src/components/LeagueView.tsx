@@ -14,6 +14,7 @@ interface LeagueViewProps {
   activeLeagueId: string
   onSelectLeague: (id: string) => void
   loadingLeague: boolean
+  leagueError: string | null
   myTeamId: string
   mySquad: any
   mySquadIds: number[]
@@ -34,6 +35,7 @@ export function LeagueView({
   activeLeagueId,
   onSelectLeague,
   loadingLeague,
+  leagueError,
   myTeamId,
   mySquad,
   mySquadIds,
@@ -139,6 +141,12 @@ export function LeagueView({
 
   return (
     <div className="flex flex-col gap-3">
+      {leagueError && (
+        <div role="alert" className="rounded-xl bg-[#FF2882]/15 border border-[#FF2882] px-3 py-2 text-[12px] font-semibold">
+          {leagueError}
+        </div>
+      )}
+
       {/* League Selector + Podium Share */}
       <div className="flex items-center justify-between gap-2">
         <select

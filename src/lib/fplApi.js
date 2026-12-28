@@ -26,6 +26,23 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function chunk(items, size) {
+  const chunks = []
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size))
+  return chunks
+}
+
+export function clearPriorGameweekTransferCost(picks, requestedGw, picksGw) {
+  if (!picks || Number(requestedGw) === Number(picksGw)) return picks
+  return {
+    ...picks,
+    entry_history: {
+      ...picks.entry_history,
+      event_transfers_cost: 0,
+    },
+  }
+}
+
 async function fetchWithTimeout(url, timeoutMs) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -156,6 +173,26 @@ export const fplApi = {
 
   getClassicLeague: (leagueId, page = 1) =>
     getJson(`leagues-classic/${leagueId}/standings/?page_standings=${page}`),
+  async getClassicLeagueAllPages(leagueId) {
+    let firstPage = null
+    const results = []
+    let page = 1
+    let hasNext = true
+
+    while (hasNext) {
+      const data = await getJson(
+        `leagues-classic/${leagueId}/standings/?page_standings=${page}`
+      )
+      if (!firstPage) firstPage = data
+      results.push(...(data?.standings?.results || []))
+      hasNext = Boolean(data?.standings?.has_next)
+      page++
+    }
+
+    return firstPage
+      ? { ...firstPage, standings: { ...firstPage.standings, results, has_next: false } }
+      : null
+  },
   getDreamTeam: (gw) => getJson(`dream-team/${gw}/`),
 
   async getElementSummary(playerId) {
@@ -172,6 +209,15 @@ export const fplApi = {
     getJsonUrl(`${API_ROOT}/predicted-lineups`, { timeoutMs: 12000, retries: 1 }),
 
   async getBatchPicks(teamIds, gw) {
+    const ids = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))]
+    const out = {}
+    for (const batchIds of chunk(ids, 50)) {
+      Object.assign(out, await this.getBatchPicksBatch(batchIds, gw))
+    }
+    return out
+  },
+
+  async getBatchPicksBatch(teamIds, gw) {
     const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
     if (cleanIds.length === 0) return {}
 
@@ -213,6 +259,15 @@ export const fplApi = {
   },
 
   async getBatchHistories(teamIds) {
+    const ids = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))]
+    const out = {}
+    for (const batchIds of chunk(ids, 50)) {
+      Object.assign(out, await this.getBatchHistoriesBatch(batchIds))
+    }
+    return out
+  },
+
+  async getBatchHistoriesBatch(teamIds) {
     const cleanIds = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))].slice(0, 50)
     if (cleanIds.length === 0) return {}
 

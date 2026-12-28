@@ -93,6 +93,49 @@ describe('squad rules', () => {
     stats.set(13, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
     expect(evaluateSquad({ picks }, stats, { players }, {})!.subLog[0].in.element).toBe(14)
   })
+  it('waits for all DGW fixtures before promoting the vice-captain', () => {
+    const { players, picks, stats } = squad()
+    picks[0].is_captain = true
+    picks[0].multiplier = 2
+    picks[1].is_vice_captain = true
+    stats.set(1, { minutes: 0, allFinished: false, livePoints: 0, provBonus: 0 })
+    stats.set(2, { minutes: 90, allFinished: true, livePoints: 2, provBonus: 0 })
+
+    const inProgress = evaluateSquad({ picks }, stats, { players }, {})!
+    expect(inProgress.vicePromoted).toBe(false)
+    expect(inProgress.vice.effectiveMultiplier).toBe(1)
+
+    stats.set(1, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
+    const finished = evaluateSquad({ picks }, stats, { players }, {})!
+    expect(finished.vicePromoted).toBe(true)
+    expect(finished.vice.effectiveMultiplier).toBe(2)
+
+    const tripleCaptain = evaluateSquad(
+      { picks, active_chip: '3xc' },
+      stats,
+      { players },
+      {}
+    )!
+    expect(tripleCaptain.vice.effectiveMultiplier).toBe(3)
+  })
+  it('replaces a non-playing goalkeeper only with the bench goalkeeper', () => {
+    const { players, picks, stats } = squad()
+    stats.set(1, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
+    const evaluated = evaluateSquad({ picks }, stats, { players }, {})!
+    expect(evaluated.subLog).toContainEqual(
+      expect.objectContaining({
+        out: expect.objectContaining({ element: 1 }),
+        in: expect.objectContaining({ element: 12 }),
+      })
+    )
+  })
+  it('does not make an outfield substitution that breaks formation minimums', () => {
+    const { players, picks, stats } = squad()
+    stats.set(2, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
+    stats.set(15, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
+    const evaluated = evaluateSquad({ picks }, stats, { players }, {})!
+    expect(evaluated.subLog.some((sub: any) => sub.out.element === 2)).toBe(false)
+  })
   it('gives no provisional bonus before minute 20', () => {
     const at = (minutes: number) =>
       computeLivePlayerStats(

@@ -11,7 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { checkAndClearStaleSeasonCache, fplApi } from './lib/fplApi'
+import { checkAndClearStaleSeasonCache, clearPriorGameweekTransferCost, fplApi } from './lib/fplApi'
 import { isApkAvailable } from './lib/apk'
 import {
   buildIndex,
@@ -135,12 +135,14 @@ export default function App() {
   const [plan, setPlan] = useState<{ teamId: string; picks: any; gw: number } | null>(null)
   const [calibration, setCalibration] = useState(() => getCalibrationSummary())
   const [now, setNow] = useState(() => Date.now())
+  const [lastSuccessfulLiveUpdate, setLastSuccessfulLiveUpdate] = useState<number | null>(null)
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
   const [leaguePicksMap, setLeaguePicksMap] = useState<Record<string, any>>({})
   const [leagueChipHistories, setLeagueChipHistories] = useState<Record<string, any[]>>({})
   const [loadingLeague, setLoadingLeague] = useState(false)
+  const [leagueError, setLeagueError] = useState<string | null>(null)
 
   const [intelFeed, setIntelFeed] = useState<any>(null)
   const [lineupsData, setLineupsData] = useState<any>(null)
@@ -302,6 +304,7 @@ export default function App() {
       if (gwReqRef.current !== token) return
       setLiveData(live)
       setFixtures(fx || [])
+      setLastSuccessfulLiveUpdate(Date.now())
       setError(null)
     } catch (err: any) {
       if (gwReqRef.current === token && !silent) {
@@ -333,7 +336,7 @@ export default function App() {
         ])
         if (teamReqRef.current !== token) return
         setEntry(ent)
-        setMyPicks(picksRes.picks)
+        setMyPicks(clearPriorGameweekTransferCost(picksRes.picks, gw, picksRes.gw))
         setPicksGw(picksRes.picks ? picksRes.gw : null)
         setEntryHistory(hist)
         setEntryTransfers(Array.isArray(transfers) ? transfers : [])
@@ -400,8 +403,9 @@ export default function App() {
     if (!leagueId || !gw) return
     const reqToken = ++leagueAbortRef.current
     setLoadingLeague(true)
+    setLeagueError(null)
     try {
-      const data = await fplApi.getClassicLeague(leagueId, 1)
+      const data = await fplApi.getClassicLeagueAllPages(leagueId)
       if (leagueAbortRef.current !== reqToken) return
       setLeagueStandings(data)
       const ids = (data?.standings?.results || []).map((r: any) => String(r.entry))
@@ -452,7 +456,9 @@ export default function App() {
         setLeagueChipHistories({})
       }
     } catch {
-      // ignore transient league error
+      if (leagueAbortRef.current === reqToken) {
+        setLeagueError('Could not load mini-league data. Check the league ID or try again.')
+      }
     } finally {
       if (leagueAbortRef.current === reqToken) setLoadingLeague(false)
     }
@@ -947,7 +953,9 @@ export default function App() {
 
               {/* Last updated timestamp */}
               <div className="text-[10px] font-mono text-white/60 tabular-nums">
-                {now > 0 ? `Last update: ${new Date(now).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}` : ''}
+                {lastSuccessfulLiveUpdate
+                  ? `Last successful data: ${new Date(lastSuccessfulLiveUpdate).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+                  : 'Live data not synced'}
               </div>
 
               <div className="justify-self-end flex items-center gap-1">
@@ -1190,6 +1198,7 @@ export default function App() {
                     setActiveLeagueId(id)
                   }}
                   loadingLeague={loadingLeague}
+                  leagueError={leagueError}
                   myTeamId={teamId}
                   mySquad={mySquad}
                   mySquadIds={mySquadIds}
