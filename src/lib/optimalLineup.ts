@@ -206,3 +206,20 @@ export function computeSeasonHindsightSummary(entryHistory: any) {
     worstBenchGw,
   }
 }
+
+export function computeSeasonAverage(entryHistory: any, events: any[]): number | null {
+  const current = Array.isArray(entryHistory?.current) ? entryHistory.current : []
+  const finishedEvents = new Set(
+    (Array.isArray(events) ? events : [])
+      .filter((event: any) => event?.finished)
+      .map((event: any) => Number(event.id))
+  )
+  const finishedRows = current.filter(
+    (row: any) =>
+      finishedEvents.has(Number(row?.event)) &&
+      Number(row?.event) <= 38 &&
+      Number.isFinite(row?.points)
+  )
+  if (!finishedRows.length) return null
+  return finishedRows.reduce((sum: number, row: any) => sum + row.points, 0) / finishedRows.length
+}

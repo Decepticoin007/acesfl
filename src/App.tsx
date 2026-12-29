@@ -28,7 +28,11 @@ import {
   savePreDeadlineSnapshot,
 } from './lib/quantEngine'
 import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
-import { computeSeasonHindsightSummary, solveRetrospectiveHindsight } from './lib/optimalLineup'
+import {
+  computeSeasonAverage,
+  computeSeasonHindsightSummary,
+  solveRetrospectiveHindsight,
+} from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { resolveOfficialRules } from './lib/rulesEngine.js'
 import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
@@ -643,15 +647,7 @@ export default function App() {
   const myBaseHistory = myPicks?.entry_history || {}
   const planPicks = plan && plan.teamId === teamId ? plan.picks : null
   const bankTenths = planPicks?.entry_history?.bank ?? 0
-  // Compute seasonal average from event points (excluding current GW if not finished)
-  const finishedGws = myBaseHistory.points
-    ? myBaseHistory.points.filter((p: any) => p.event != null && p.event <= 38).length
-    : 0
-  const seasonalAvg = finishedGws > 0
-    ? myBaseHistory.points
-        .filter((p: any) => p.event != null && p.event <= 38 && p.points != null)
-        .reduce((sum: number, p: any) => sum + (p.points || 0), 0) / finishedGws
-    : null
+  const seasonalAvg = computeSeasonAverage(entryHistory, eventsList)
   const planSquadIds = useMemo(() => (planPicks?.picks || []).map((p: any) => p.element), [planPicks])
   const planTransfers = useMemo(
     () => permanentTransfers(entryTransfers, entryHistory),
