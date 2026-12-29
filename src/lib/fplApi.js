@@ -21,6 +21,8 @@ const API_ROOT = PROXY_BASE.replace(/\/fpl$/, '')
 const elementSummaryCache = new Map()
 const SEASON_CACHE_KEY = 'acesfl_season_signature'
 const RETRYABLE_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504])
+const SNAPSHOT_PREFIX = 'acesfl_snapshot_'
+const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -41,6 +43,62 @@ export function clearPriorGameweekTransferCost(picks, requestedGw, picksGw) {
       event_transfers_cost: 0,
     },
   }
+}
+
+export function writeLastKnownGoodSnapshot(name, data, savedAt = Date.now()) {
+  try {
+    localStorage.setItem(
+      `${SNAPSHOT_PREFIX}${name}`,
+      JSON.stringify({ savedAt, data })
+    )
+    return true
+  } catch (error) {
+    console.warn('Could not save an offline FPL snapshot', error)
+    return false
+  }
+}
+
+export function readLastKnownGoodSnapshot(name, now = Date.now()) {
+  const key = `${SNAPSHOT_PREFIX}${name}`
+  let raw
+  try {
+    raw = localStorage.getItem(key)
+  } catch (error) {
+    console.warn('Could not read an offline FPL snapshot', error)
+    return null
+  }
+  if (!raw) return null
+
+  let snapshot
+  try {
+    snapshot = JSON.parse(raw)
+  } catch (error) {
+    console.warn('Discarding a malformed offline FPL snapshot', error)
+    try {
+      localStorage.removeItem(key)
+    } catch (storageError) {
+      console.warn('Could not remove a malformed offline FPL snapshot', storageError)
+    }
+    return null
+  }
+
+  const age = now - Number(snapshot?.savedAt)
+  if (
+    !snapshot ||
+    !Number.isFinite(Number(snapshot.savedAt)) ||
+    age < 0 ||
+    age > SNAPSHOT_MAX_AGE_MS ||
+    snapshot.data == null
+  ) {
+    try {
+      localStorage.removeItem(key)
+    } catch (error) {
+      console.warn('Could not remove an expired offline FPL snapshot', error)
+    }
+    return null
+  }
+
+  return { data: snapshot.data, savedAt: Number(snapshot.savedAt) }
 }
 
 async function fetchWithTimeout(url, timeoutMs) {
@@ -124,7 +182,7 @@ export function checkAndClearStaleSeasonCache(bootstrap) {
       const keysToRemove = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
-        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_') || k.startsWith('acesfl_chip_'))) {
+        if (k && (k.startsWith('acesfl_gw_snapshot_') || k.startsWith('acesfl_calib_') || k.startsWith('acesfl_pred_') || k.startsWith('acesfl_poll_') || k.startsWith('acesfl_chip_') || k.startsWith(SNAPSHOT_PREFIX))) {
           keysToRemove.push(k)
         }
       }
