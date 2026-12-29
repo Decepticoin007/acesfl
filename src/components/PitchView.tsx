@@ -286,7 +286,7 @@ export function PitchView({
       {/* Sub-Pill Bar + Bench Regret + Share Brag Card */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          role="tablist"
+          role="group"
           aria-label="Pitch sub-views"
           className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5"
         >
@@ -299,8 +299,7 @@ export function PitchView({
             return (
               <button
                 key={t.id}
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 type="button"
                 onClick={() => {
                   hapticTap()

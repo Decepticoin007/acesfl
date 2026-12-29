@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,6 +25,9 @@ import {
 import { formatPrice } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
 import { hapticTap } from '../lib/capacitorBridge'
+import { useEscapeKey } from '../lib/useEscapeKey'
+
+const EMPTY_ROWS: never[] = []
 
 interface PlannerViewProps {
   subTab: 'transfers' | 'sim' | 'lineups'
@@ -199,27 +202,40 @@ export function PlannerView({
   const [showDoubleMoves, setShowDoubleMoves] = useState(false)
 
   const planGw = optResult?.gws?.[0] || projections?.gws?.[0] || 1
-  const bestLineup = solveProspectiveLineup(mySquadIds, projections, planGw)
-  const capLeverage = computeCaptaincyLeverage(
-    mySquadIds,
-    projections,
-    planGw,
-    eoData?.rows || [],
-    strategyMode
+  const bestLineup = useMemo(
+    () => solveProspectiveLineup(mySquadIds, projections, planGw),
+    [mySquadIds, planGw, projections]
+  )
+  const captaincyRows = eoData?.rows ?? EMPTY_ROWS
+  const capLeverage = useMemo(
+    () => computeCaptaincyLeverage(mySquadIds, projections, planGw, captaincyRows, strategyMode),
+    [captaincyRows, mySquadIds, planGw, projections, strategyMode]
   )
 
   const clubs = lineupsData?.clubs || []
   const activeClub = clubs.find((c: any) => c.id === selectedClubId) || clubs[0] || null
   const netSimDelta = mySquad && baseSquad ? mySquad.netPoints - baseSquad.netPoints : 0
-  const transferSearchGws = (optResult?.gws?.length ? optResult.gws : projections?.gws || []).slice(0, 4)
-  const transferCandidates = (showDoubleMoves ? optResult?.doubleMoves : optResult?.singleMoves) || []
-  const transferMoves = filterActionableTransferMoves(transferCandidates, transferSearchGws)
+  const transferSearchGws = useMemo(
+    () => (optResult?.gws?.length ? optResult.gws : projections?.gws || []).slice(0, 4),
+    [optResult, projections]
+  )
+  const transferCandidates = useMemo(
+    () => (showDoubleMoves ? optResult?.doubleMoves : optResult?.singleMoves) || EMPTY_ROWS,
+    [optResult, showDoubleMoves]
+  )
+  const transferMoves = useMemo(
+    () => filterActionableTransferMoves(transferCandidates, transferSearchGws),
+    [transferCandidates, transferSearchGws]
+  )
+
+  useEscapeKey(() => setShowRoadmapModal(false), showRoadmapModal)
+  useEscapeKey(() => setCompareMove(null), compareMove !== null)
 
   return (
     <div className="flex flex-col gap-3">
       {/* Sub-Pills: Transfers | What-If Sim | Lineups */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Planner sub-views"
         className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
@@ -232,8 +248,7 @@ export function PlannerView({
           return (
             <button
               key={t.id}
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               type="button"
               onClick={() => {
                 hapticTap()
@@ -743,6 +758,7 @@ export function PlannerView({
           onClick={() => setShowRoadmapModal(false)}
           role="dialog"
           aria-modal="true"
+          aria-label="BGW and DGW chip roadmap"
         >
           <div
             className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[85dvh] overflow-y-auto flex flex-col gap-3"
@@ -857,6 +873,7 @@ export function PlannerView({
           onClick={() => setCompareMove(null)}
           role="dialog"
           aria-modal="true"
+          aria-label="Transfer comparison"
         >
           <div
             className="w-full max-w-md glass-sheet rounded-t-3xl p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-white max-h-[85dvh] overflow-y-auto flex flex-col gap-3"

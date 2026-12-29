@@ -50,21 +50,24 @@ export function IntelView({
   const [myTeamsOnly, setMyTeamsOnly] = useState(false)
   const [priceTab, setPriceTab] = useState<'risers' | 'fallers' | 'changed'>('risers')
 
-  const myTeamSet = new Set(mySquadTeamIds)
-  const mySquadSet = new Set(mySquadIds)
-  const fdrRows = (afdrMatrix?.rows || []).filter((r) => !myTeamsOnly || myTeamSet.has(r.teamId))
+  const myTeamSet = useMemo(() => new Set(mySquadTeamIds), [mySquadTeamIds])
+  const mySquadSet = useMemo(() => new Set(mySquadIds), [mySquadIds])
+  const fdrRows = useMemo(
+    () => (afdrMatrix?.rows || []).filter((r) => !myTeamsOnly || myTeamSet.has(r.teamId)),
+    [afdrMatrix, myTeamSet, myTeamsOnly]
+  )
   const squadFixtureOutlook = useMemo(
     () => computeSquadFixtureExposure(afdrMatrix || { gws: [], rows: [] }, mySquadTeamIds),
     [afdrMatrix, mySquadTeamIds]
   )
 
-  const career = computeCareerStats(entryHistory)
+  const career = useMemo(() => computeCareerStats(entryHistory), [entryHistory])
 
   return (
     <div className="flex flex-col gap-3">
       {/* Sub-Pills: aFDR Ticker | Prices | Career & Proof */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Intel sub-views"
         className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
@@ -77,8 +80,7 @@ export function IntelView({
           return (
             <button
               key={t.id}
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               type="button"
               onClick={() => {
                 hapticTap()
@@ -98,11 +100,16 @@ export function IntelView({
       {subTab === 'afdr' && (
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex p-0.5 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)]">
+            <div
+              role="group"
+              aria-label="Fixture difficulty metric"
+              className="inline-flex p-0.5 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)]"
+            >
               {(['overall', 'attack', 'defense'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  aria-pressed={fdrMode === m}
                   onClick={() => {
                     hapticTap()
                     setFdrMode(m)
@@ -118,6 +125,7 @@ export function IntelView({
 
             <button
               type="button"
+              aria-pressed={myTeamsOnly}
               onClick={() => {
                 hapticTap()
                 setMyTeamsOnly((v) => !v)
@@ -253,7 +261,7 @@ export function IntelView({
                           )
                         })}
                         <td className="px-2 py-1.5 text-right font-mono font-extrabold tabular-nums">
-                          {avgVal.toFixed(1)}
+                          {avgVal == null ? '—' : avgVal.toFixed(1)}
                         </td>
                       </tr>
                     )
@@ -268,7 +276,11 @@ export function IntelView({
       {/* MIDNIGHT PRICE CHANGE PREDICTOR */}
       {subTab === 'prices' && (
         <div className="flex flex-col gap-2.5">
-          <div className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1">
+          <div
+            role="group"
+            aria-label="Player price movement"
+            className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
+          >
             {[
               { id: 'risers', label: 'Risers ▲' },
               { id: 'fallers', label: 'Fallers ▼' },
@@ -277,6 +289,7 @@ export function IntelView({
               <button
                 key={pt.id}
                 type="button"
+                aria-pressed={priceTab === pt.id}
                 onClick={() => {
                   hapticTap()
                   setPriceTab(pt.id as any)

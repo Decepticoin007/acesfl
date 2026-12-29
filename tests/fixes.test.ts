@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as Q from '../src/lib/quantEngine'
-import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../src/lib/liveEngine.js'
+import {
+  computeEffectiveOwnership,
+  computeLivePlayerStats,
+  evaluateSquad,
+  getSimDeltaForPlayer,
+} from '../src/lib/liveEngine.js'
 import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
 import { computeSeasonAverage, solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
@@ -218,6 +223,43 @@ describe('squad rules', () => {
     stats.set(15, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
     const evaluated = evaluateSquad({ picks }, stats, { players }, {})!
     expect(evaluated.subLog.some((sub: any) => sub.out.element === 2)).toBe(false)
+  })
+  it('counts all 15 players under Bench Boost without applying automatic substitutions', () => {
+    const { players, picks, stats } = squad()
+    const evaluated = evaluateSquad({ picks, active_chip: 'bboost' }, stats, { players }, {})!
+
+    expect(evaluated.effectiveCount).toBe(15)
+    expect(evaluated.grossPoints).toBe(28)
+    expect(evaluated.subLog).toHaveLength(0)
+  })
+  it('deducts the official transfer cost from net points exactly once', () => {
+    const { players, picks, stats } = squad()
+    const withoutHit = evaluateSquad({ picks }, stats, { players }, {})!
+    const withHit = evaluateSquad(
+      { picks, entry_history: { event_transfers_cost: 8 } },
+      stats,
+      { players },
+      {}
+    )!
+
+    expect(withHit.grossPoints).toBe(withoutHit.grossPoints)
+    expect(withHit.netPoints).toBe(withoutHit.netPoints - 8)
+  })
+  it('weights Triple Captain ownership as 300% and captain share as 100%', () => {
+    const captain = {
+      element: 1,
+      effectiveMultiplier: 3,
+      effectivePoints: 10,
+      is_captain: true,
+      vicePromoted: false,
+    }
+    const sampleSquad = { picks: [captain], netPoints: 30, vicePromoted: false }
+    const index = { players: new Map([[1, { id: 1, web_name: 'Captain' }]]) }
+    const stats = new Map([[1, { livePoints: 10 }]])
+    const ownership = computeEffectiveOwnership([sampleSquad], sampleSquad, stats, index)
+
+    expect(ownership.rows[0]).toMatchObject({ id: 1, eo: 300, ownedPct: 100, capPct: 100 })
+    expect(ownership.captainShares[0]).toMatchObject({ id: 1, pct: 100 })
   })
   it('gives no provisional bonus before minute 20', () => {
     const at = (minutes: number) =>

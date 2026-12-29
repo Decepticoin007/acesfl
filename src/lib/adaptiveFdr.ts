@@ -19,9 +19,9 @@ export interface AdaptiveTeamRow {
   shortName: string
   name: string
   byGw: Record<number, AdaptiveFixtureCell[]>
-  avgOverall: number
-  avgAttack: number
-  avgDefense: number
+  avgOverall: number | null
+  avgAttack: number | null
+  avgDefense: number | null
   blanks: number[]
   doubles: number[]
 }
@@ -116,7 +116,7 @@ export function computeAdaptiveFdrMatrix(
 
     // defenseFdr is how dangerous Away attack is (higher awayAtt = harder CS = higher FDR)
     const hOppAttStrength = aStr ? aStr.awayAtt / avgAtt : 1
-    const hDefenseFdr = normalizeTo1To5(hOppAttStrength, 0.65, 1.45)
+    const hDefenseFdr = normalizeTo1To5(hOppAttStrength, 0.6, 1.4)
 
     const hOverall = Math.round(((hAttackFdr + hDefenseFdr) / 2) * 10) / 10
 
@@ -139,7 +139,7 @@ export function computeAdaptiveFdrMatrix(
     const aOppDefStrength = hStr ? hStr.homeDef / avgDef : 1
     const aAttackFdr = normalizeTo1To5(2 - aOppDefStrength, 0.55, 1.45)
     const aOppAttStrength = hStr ? hStr.homeAtt / avgAtt : 1
-    const aDefenseFdr = normalizeTo1To5(aOppAttStrength, 0.65, 1.45)
+    const aDefenseFdr = normalizeTo1To5(aOppAttStrength, 0.6, 1.4)
     const aOverall = Math.round(((aAttackFdr + aDefenseFdr) / 2) * 10) / 10
 
     const aMap = byTeamGw.get(fx.team_a)
@@ -172,7 +172,7 @@ export function computeAdaptiveFdrMatrix(
     }
 
     const avg = (fn: (c: AdaptiveFixtureCell) => number) =>
-      cells.length ? Math.round((cells.reduce((s, c) => s + fn(c), 0) / cells.length) * 10) / 10 : 3.0
+      cells.length ? Math.round((cells.reduce((s, c) => s + fn(c), 0) / cells.length) * 10) / 10 : null
 
     return {
       teamId: t.id,
@@ -187,7 +187,11 @@ export function computeAdaptiveFdrMatrix(
     }
   })
 
-  rows.sort((a, b) => a.avgOverall - b.avgOverall)
+  rows.sort((a, b) => {
+    if (a.avgOverall == null) return b.avgOverall == null ? 0 : 1
+    if (b.avgOverall == null) return -1
+    return a.avgOverall - b.avgOverall
+  })
   return { gws, rows }
 }
 

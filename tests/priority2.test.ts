@@ -10,7 +10,7 @@ import {
 } from '../src/lib/plannerDecision'
 import { detectFixtureSwing, recommendChips, solveOptimalSquad } from '../src/lib/optimizer.js'
 import { computePanicRoomAlerts, groupPanicAlerts } from '../src/lib/panicRoom'
-import { computeSquadFixtureExposure } from '../src/lib/adaptiveFdr'
+import { computeAdaptiveFdrMatrix, computeSquadFixtureExposure } from '../src/lib/adaptiveFdr'
 
 function mkRow(
   id: number,
@@ -115,6 +115,52 @@ function mkPicks(rows: any[]) {
 }
 
 describe('personalized squad fixture exposure', () => {
+  it('maps neutral opponent strengths to a symmetric 3.0 baseline and leaves blanks unavailable', () => {
+    const strength = (teamId: number) => ({
+      teamId,
+      shortName: `T${teamId}`,
+      homeAtt: 1,
+      awayAtt: 1,
+      homeDef: 1,
+      awayDef: 1,
+      rollingXg90: 1,
+      rollingXgc90: 1,
+      seasonXg90: 1,
+      seasonXgc90: 1,
+      xgc90: 1,
+    })
+    const matrix = computeAdaptiveFdrMatrix(
+      {
+        teams: [
+          { id: 1, short_name: 'AAA', name: 'Alpha' },
+          { id: 2, short_name: 'BBB', name: 'Beta' },
+          { id: 3, short_name: 'CCC', name: 'Gamma' },
+        ],
+      },
+      [{ id: 10, event: 18, team_h: 1, team_a: 2 }],
+      new Map([[1, strength(1)], [2, strength(2)], [3, strength(3)]]),
+      18,
+      1
+    )
+
+    expect(matrix.rows.find((row) => row.teamId === 1)).toMatchObject({
+      avgOverall: 3,
+      avgAttack: 3,
+      avgDefense: 3,
+    })
+    expect(matrix.rows.find((row) => row.teamId === 2)).toMatchObject({
+      avgOverall: 3,
+      avgAttack: 3,
+      avgDefense: 3,
+    })
+    expect(matrix.rows.find((row) => row.teamId === 3)).toMatchObject({
+      avgOverall: null,
+      avgAttack: null,
+      avgDefense: null,
+    })
+    expect(matrix.rows.at(-1)?.teamId).toBe(3)
+  })
+
   it('weights double-gameweek fixtures individually and counts blank gameweeks', () => {
     const cell = (fixtureId: number, overallFdr: number) => ({
       fixtureId,

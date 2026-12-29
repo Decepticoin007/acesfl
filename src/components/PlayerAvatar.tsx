@@ -62,10 +62,9 @@ export function PlayerAvatar({
           src={photoUrl}
           alt={player.web_name || 'Player portrait'}
           draggable={false}
-          loading="lazy"
           decoding="async"
           onError={() => setFailedSrc(photoUrl)}
-          className="w-full h-full object-cover object-top"
+          className="w-full h-full object-cover object-center"
         />
       </div>
     )
@@ -79,7 +78,7 @@ export function PlayerAvatar({
       } ${className}`}
     >
       <div className="w-full h-full flex items-center justify-center bg-[var(--aces-header-start)]/90 p-1.5">
-        <JerseyIcon shortName={teamShort} isGk={isGk} />
+        <JerseyIcon shortName={teamShort} isGk={isGk} className="w-full h-full" />
       </div>
     </div>
   )
