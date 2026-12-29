@@ -26,6 +26,40 @@ export interface AdaptiveTeamRow {
   doubles: number[]
 }
 
+export interface SquadFixtureExposure {
+  teamId: number
+  shortName: string
+  players: number
+  avgFdr: number | null
+  blankGws: number
+}
+
+export function computeSquadFixtureExposure(
+  matrix: { gws: number[]; rows: AdaptiveTeamRow[] },
+  squadTeamIds: number[]
+): SquadFixtureExposure[] {
+  const ownedByTeam = new Map<number, number>()
+  for (const teamId of squadTeamIds) {
+    ownedByTeam.set(teamId, (ownedByTeam.get(teamId) || 0) + 1)
+  }
+
+  return matrix.rows
+    .filter((row) => ownedByTeam.has(row.teamId))
+    .map((row) => {
+      const fixtures = matrix.gws.flatMap((gw) => row.byGw[gw] || [])
+      return {
+        teamId: row.teamId,
+        shortName: row.shortName,
+        players: ownedByTeam.get(row.teamId) || 0,
+        avgFdr: fixtures.length
+          ? fixtures.reduce((sum, fixture) => sum + fixture.overallFdr, 0) / fixtures.length
+          : null,
+        blankGws: matrix.gws.filter((gw) => (row.byGw[gw] || []).length === 0).length,
+      }
+    })
+    .sort((a, b) => b.players - a.players || (b.avgFdr || 0) - (a.avgFdr || 0))
+}
+
 export interface ChipRoadmapEvent {
   gw: number
   type: 'BGW' | 'DGW' | 'NORMAL'

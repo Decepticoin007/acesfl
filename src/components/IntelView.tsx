@@ -1,8 +1,12 @@
 import type { CalibrationLog, PositionCalibrationRow } from '../lib/quantEngine'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Award, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
 import { computeCareerStats } from '../lib/careerStats'
-import type { AdaptiveTeamRow, FdrMetricMode } from '../lib/adaptiveFdr'
+import {
+  computeSquadFixtureExposure,
+  type AdaptiveTeamRow,
+  type FdrMetricMode,
+} from '../lib/adaptiveFdr'
 import { formatPrice, formatRank } from '../utils/clubColors'
 import { hapticTap } from '../lib/capacitorBridge'
 
@@ -49,6 +53,10 @@ export function IntelView({
   const myTeamSet = new Set(mySquadTeamIds)
   const mySquadSet = new Set(mySquadIds)
   const fdrRows = (afdrMatrix?.rows || []).filter((r) => !myTeamsOnly || myTeamSet.has(r.teamId))
+  const squadFixtureOutlook = useMemo(
+    () => computeSquadFixtureExposure(afdrMatrix || { gws: [], rows: [] }, mySquadTeamIds),
+    [afdrMatrix, mySquadTeamIds]
+  )
 
   const career = computeCareerStats(entryHistory)
 
@@ -123,6 +131,53 @@ export function IntelView({
               {myTeamsOnly ? 'My Squad Teams ✓' : 'My Squad Teams Only'}
             </button>
           </div>
+
+          <section className="rounded-2xl aces-surface-card p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[12.5px] font-extrabold">Your squad fixture exposure</h2>
+              <span className="text-[10px] font-mono font-bold opacity-65">
+                Next {afdrMatrix?.gws?.length || 0} GWs
+              </span>
+            </div>
+            {squadFixtureOutlook.length === 0 ? (
+              <p className="text-[11px] opacity-70">Load your squad to see its fixture difficulty by club.</p>
+            ) : (
+              <>
+                <p className="text-[10.5px] opacity-70">
+                  Average opponent difficulty is fixture-weighted across players you own; higher aFDR is harder.
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {squadFixtureOutlook.slice(0, 6).map((team) => (
+                    <div
+                      key={team.teamId}
+                      className="rounded-xl bg-[var(--aces-pill-bg)] px-2.5 py-2 flex items-center justify-between gap-1.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-extrabold">
+                          {team.shortName} <span className="opacity-60">×{team.players}</span>
+                        </div>
+                        <div className="text-[9.5px] opacity-65">
+                          {team.blankGws} blank{team.blankGws === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
+                          team.avgFdr == null
+                            ? 'bg-black/10 opacity-60'
+                            : getFdrBg(team.avgFdr)
+                        }`}
+                        aria-label={`${team.shortName} average fixture difficulty ${
+                          team.avgFdr == null ? 'unavailable' : team.avgFdr.toFixed(1)
+                        }`}
+                      >
+                        {team.avgFdr == null ? '—' : team.avgFdr.toFixed(1)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
 
           <section className="rounded-2xl aces-surface-card overflow-hidden">
             <div className="px-3 py-2 bg-[var(--aces-header-start)] text-white flex items-center justify-between text-[11.5px] font-extrabold">

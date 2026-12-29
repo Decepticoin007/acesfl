@@ -5,10 +5,12 @@ import {
   computeBenchAutosubRisk,
   computeBreakEvenGw,
   evaluateHitHurdle,
+  filterActionableTransferMoves,
   rangeOverWindow,
 } from '../src/lib/plannerDecision'
 import { detectFixtureSwing, recommendChips, solveOptimalSquad } from '../src/lib/optimizer.js'
 import { computePanicRoomAlerts, groupPanicAlerts } from '../src/lib/panicRoom'
+import { computeSquadFixtureExposure } from '../src/lib/adaptiveFdr'
 
 function mkRow(
   id: number,
@@ -111,6 +113,75 @@ function mkPicks(rows: any[]) {
     entry_history: { value: 1000, bank: 5 },
   }
 }
+
+describe('personalized squad fixture exposure', () => {
+  it('weights double-gameweek fixtures individually and counts blank gameweeks', () => {
+    const cell = (fixtureId: number, overallFdr: number) => ({
+      fixtureId,
+      gw: 18,
+      oppId: 1,
+      oppShort: 'OPP',
+      isHome: true,
+      attackFdr: overallFdr,
+      defenseFdr: overallFdr,
+      overallFdr,
+    })
+    const matrix = {
+      gws: [18, 19],
+      rows: [
+        {
+          teamId: 1,
+          shortName: 'AAA',
+          name: 'AAA',
+          byGw: { 18: [cell(1, 2), cell(2, 4)], 19: [] },
+          avgOverall: 3,
+          avgAttack: 3,
+          avgDefense: 3,
+          blanks: [19],
+          doubles: [18],
+        },
+        {
+          teamId: 2,
+          shortName: 'BBB',
+          name: 'BBB',
+          byGw: { 18: [cell(3, 1.5)], 19: [cell(4, 1.5)] },
+          avgOverall: 1.5,
+          avgAttack: 1.5,
+          avgDefense: 1.5,
+          blanks: [],
+          doubles: [],
+        },
+      ],
+    }
+
+    expect(computeSquadFixtureExposure(matrix, [1, 1, 2, 99])).toEqual([
+      { teamId: 1, shortName: 'AAA', players: 2, avgFdr: 3, blankGws: 1 },
+      { teamId: 2, shortName: 'BBB', players: 1, avgFdr: 1.5, blankGws: 0 },
+    ])
+  })
+
+  it('reports an unavailable average when an owned club has no scheduled fixtures', () => {
+    const matrix = {
+      gws: [18],
+      rows: [{
+        teamId: 1,
+        shortName: 'AAA',
+        name: 'AAA',
+        byGw: { 18: [] },
+        avgOverall: 0,
+        avgAttack: 0,
+        avgDefense: 0,
+        blanks: [18],
+        doubles: [],
+      }],
+    }
+    expect(computeSquadFixtureExposure(matrix, [1])[0]).toMatchObject({
+      players: 1,
+      avgFdr: null,
+      blankGws: 1,
+    })
+  })
+})
 
 describe('price change probability', () => {
   it('is monotonic in transfer velocity and uses an ownership tiebreaker', () => {
@@ -326,6 +397,18 @@ describe('planner decision cards', () => {
     rollValueXp: 2.0,
   }
 
+  it('shows only positive swaps and hits that clear the uncertainty-adjusted hurdle', () => {
+    const eligibleHit = { ...baseMove, hit: 4, grossGain4Gw: 14, netGain4Gw: 10 }
+    const rejectedHit = { ...baseMove, hit: 4, grossGain4Gw: 5.5, netGain4Gw: 1.5 }
+    const negativeFreeMove = { ...baseMove, grossGain4Gw: -1, netGain4Gw: -1 }
+    expect(
+      filterActionableTransferMoves(
+        [baseMove, eligibleHit, rejectedHit, negativeFreeMove],
+        [18, 19, 20, 21]
+      )
+    ).toEqual([baseMove, eligibleHit])
+  })
+
   it('returns Do now for a clear free move with break-even and price risk', () => {
     const priceData = {
       all: [
@@ -351,7 +434,9 @@ describe('planner decision cards', () => {
     expect(primary.priceRisk?.outDropProb).toBe(55)
     expect(primary.priceRisk?.inRiseProb).toBe(30)
     expect(decision.cards.some((c) => c.verdict === 'Roll FT')).toBe(true)
-    expect(decision.cards.some((c) => c.verdict === 'Wait')).toBe(true)
+    expect(decision.cards.some((c) => c.verdict === 'Wait')).toBe(false)
+    expect(primary.reasons.some((reason) => reason.includes('Player-level projected change'))).toBe(true)
+    expect(primary.teamNewsRisk).toHaveLength(0)
   })
 
   it('rolls the FT when no move clears the action threshold', () => {
@@ -367,6 +452,9 @@ describe('planner decision cards', () => {
     expect(decision.verdict).toBe('Roll FT')
     expect(decision.cards[0].verdict).toBe('Roll FT')
     expect(decision.cards[0].headline).toContain('2 → 3')
+    expect(decision.cards[0].reasons.join(' ')).toContain('+0.3 xP')
+    expect(decision.cards[0].reasons.join(' ')).not.toContain('press conferences')
+    expect(decision.cards.some((card) => card.kind === 'transfer' && card.verdict === 'Wait')).toBe(true)
   })
 
   it('waits instead of banking when already at 5 FTs', () => {

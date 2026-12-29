@@ -17,7 +17,11 @@ import {
 import { solveProspectiveLineup } from '../lib/optimalLineup'
 import { computeCaptaincyLeverage, type StrategyMode, type TransferMoveOption } from '../lib/transferEngine'
 import type { ChipRoadmapEvent } from '../lib/adaptiveFdr'
-import type { PlannerActionCard, PlannerDecision } from '../lib/plannerDecision'
+import {
+  filterActionableTransferMoves,
+  type PlannerActionCard,
+  type PlannerDecision,
+} from '../lib/plannerDecision'
 import { formatPrice } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
 import { hapticTap } from '../lib/capacitorBridge'
@@ -207,6 +211,9 @@ export function PlannerView({
   const clubs = lineupsData?.clubs || []
   const activeClub = clubs.find((c: any) => c.id === selectedClubId) || clubs[0] || null
   const netSimDelta = mySquad && baseSquad ? mySquad.netPoints - baseSquad.netPoints : 0
+  const transferSearchGws = (optResult?.gws?.length ? optResult.gws : projections?.gws || []).slice(0, 4)
+  const transferCandidates = (showDoubleMoves ? optResult?.doubleMoves : optResult?.singleMoves) || []
+  const transferMoves = filterActionableTransferMoves(transferCandidates, transferSearchGws)
 
   return (
     <div className="flex flex-col gap-3">
@@ -459,8 +466,18 @@ export function PlannerView({
               </button>
             </div>
 
-            {((showDoubleMoves ? optResult?.doubleMoves : optResult?.singleMoves) || []).slice(0, 5).map(
-              (mv: TransferMoveOption, idx: number) => (
+            {transferMoves.length === 0 ? (
+              <div className="rounded-2xl aces-surface-card p-3.5 text-[11.5px] opacity-75">
+                No {showDoubleMoves ? 'two-transfer' : 'one-transfer'} option currently improves your projected XI
+                after transfer costs and the hit-uncertainty hurdle ({transferCandidates.length} candidates screened
+                across {transferSearchGws.length} GWs).
+              </div>
+            ) : (
+              transferMoves.slice(0, 5).map((mv: TransferMoveOption, idx: number) => {
+                const outgoingXp = mv.outs.reduce((sum, row) => sum + row.fourGwXp, 0)
+                const incomingXp = mv.ins.reduce((sum, row) => sum + row.fourGwXp, 0)
+                const playerXpDelta = incomingXp - outgoingXp
+                return (
                 <article
                   key={idx}
                   className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2.5"
@@ -494,6 +511,10 @@ export function PlannerView({
 
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1">
+                      <span className="px-2 py-0.5 rounded-full bg-[#00FF87]/15 text-[#006D36] dark:text-[#00FF87] font-mono text-[10.5px] font-bold tabular-nums">
+                        Player xP {outgoingXp.toFixed(1)} → {incomingXp.toFixed(1)} ({playerXpDelta >= 0 ? '+' : ''}
+                        {playerXpDelta.toFixed(1)})
+                      </span>
                       <span className="px-2 py-0.5 rounded-full bg-[#04F5FF]/15 text-[#00696E] dark:text-[#04F5FF] font-mono text-[10.5px] font-bold tabular-nums">
                         {mv.ins[0].fourGwXgi.toFixed(2)} 4GW xGI
                       </span>
@@ -515,7 +536,8 @@ export function PlannerView({
                     )}
                   </div>
                 </article>
-              )
+                )
+              })
             )}
           </section>
         </>
