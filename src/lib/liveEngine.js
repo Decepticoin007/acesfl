@@ -252,7 +252,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
       simDelta,
       effectiveMinutes,
       effectivePoints,
-      effectiveMultiplier: pick.multiplier,
+      effectiveMultiplier: isBenchBoost && pick.position > 11 ? 1 : pick.multiplier,
       autoSubIn: false,
       autoSubOut: false,
       vicePromoted: false,

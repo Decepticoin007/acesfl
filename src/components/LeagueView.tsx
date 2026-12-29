@@ -176,7 +176,7 @@ export function LeagueView({
 
       {/* Sub-Pills: Standings | Rival Spy | Captain Poll */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Leagues sub-views"
         className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
@@ -189,8 +189,7 @@ export function LeagueView({
           return (
             <button
               key={t.id}
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               type="button"
               onClick={() => {
                 hapticTap()
@@ -276,6 +275,7 @@ export function LeagueView({
           >
             <input
               type="text"
+              aria-label="Classic League ID"
               inputMode="numeric"
               placeholder="Jump to any Classic League ID…"
               value={customLeagueId}

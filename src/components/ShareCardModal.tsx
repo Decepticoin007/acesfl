@@ -4,6 +4,7 @@ import { Award, Download, Share2, Trophy, X } from 'lucide-react'
 import { shareGeneratedImage, hapticSuccess, hapticTap } from '../lib/capacitorBridge'
 import { formatRank } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
+import { useEscapeKey } from '../lib/useEscapeKey'
 
 export type ShareCardVariant = 'brag' | 'hindsight' | 'career' | 'podium'
 
@@ -45,6 +46,8 @@ export function ShareCardModal({
   const [exporting, setExporting] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
+
+  useEscapeKey(onClose, open)
 
   if (!open) return null
 
@@ -107,7 +110,7 @@ export function ShareCardModal({
         </header>
 
         {/* Variant Switcher */}
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-white/10">
+        <div role="group" aria-label="Share card format" className="grid grid-cols-4 gap-1 p-1 rounded-full bg-white/10">
           {[
             { id: 'brag', label: 'GW Brag' },
             { id: 'hindsight', label: 'Hindsight' },
@@ -117,6 +120,7 @@ export function ShareCardModal({
             <button
               key={v.id}
               type="button"
+              aria-pressed={variant === v.id}
               onClick={() => {
                 hapticTap()
                 setVariant(v.id as ShareCardVariant)
