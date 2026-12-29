@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { getPlayerPhotoUrls } from '../lib/playerPhoto'
 import { JerseyIcon } from './JerseyIcon'
 
 interface PlayerAvatarProps {
@@ -19,14 +20,6 @@ interface PlayerAvatarProps {
  * FPL bootstrap elements expose `photo` as a bare file name (e.g. "154561.jpg"),
  * while the actual headshot lives at .../players/110x140/p154561.png.
  */
-function playerPhotoUrl(photo?: string, code?: number): string | null {
-  if (photo && /^https?:\/\//i.test(photo)) return photo
-  const raw = photo ? photo.replace(/\.[a-z0-9]+$/i, '') : code != null ? String(code) : ''
-  const id = raw.replace(/^p/i, '')
-  if (!id) return null
-  return `https://resources.premierleague.com/premierleague/photos/players/110x140/p${id}.png`
-}
-
 export function PlayerAvatar({
   player,
   size = 46,
@@ -37,7 +30,9 @@ export function PlayerAvatar({
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const teamShort = player?.teamObj?.short_name || '—'
   const isGk = player?.element_type === 1
-  const photoUrl = playerPhotoUrl(player?.photo, player?.code)
+  const photoUrls = getPlayerPhotoUrls(player?.photo, player?.code)
+  const failedUrlIndex = failedSrc ? photoUrls.indexOf(failedSrc) : -1
+  const photoUrl = photoUrls[failedUrlIndex + 1] || (failedUrlIndex === -1 ? photoUrls[0] : null)
 
   const ringClass =
     ringState === 'mint'
@@ -77,8 +72,8 @@ export function PlayerAvatar({
         pulse ? 'goal-pulse-ring' : ''
       } ${className}`}
     >
-      <div className="w-full h-full flex items-center justify-center bg-[var(--aces-header-start)]/90 p-1.5">
-        <JerseyIcon shortName={teamShort} isGk={isGk} className="w-full h-full" />
+      <div className="w-full h-full flex items-center justify-center bg-[var(--aces-header-start)]/90 p-0.5">
+        <JerseyIcon shortName={teamShort} isGk={isGk} className="w-full h-full scale-110" />
       </div>
     </div>
   )
