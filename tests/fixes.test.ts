@@ -146,6 +146,48 @@ describe('squad rules', () => {
     )!
     expect(tripleCaptain.vice.effectiveMultiplier).toBe(3)
   })
+  it('does not autosub a no-show before a delayed second DGW fixture finishes', () => {
+    const { players: sourcePlayers, picks } = squad()
+    picks[4].is_captain = true
+    picks[4].multiplier = 2
+    picks[5].is_vice_captain = true
+    const players = new Map(
+      [...sourcePlayers].map(([id, player]) => [id, { ...player, team: 1 }])
+    )
+    const liveElements = picks.map((pick) => ({
+      id: pick.element,
+      stats: { minutes: pick.element === 5 ? 0 : 90, total_points: 2 },
+      explain: [],
+    }))
+    const fixtures = [
+      { id: 71, event: 18, team_h: 1, team_a: 2, started: true, finished: true },
+      {
+        id: 72,
+        event: 18,
+        team_h: 3,
+        team_a: 1,
+        kickoff_time: null,
+        provisional_start_time: true,
+        started: false,
+        finished: false,
+      },
+    ]
+    const stats = computeLivePlayerStats({ elements: liveElements }, fixtures, { players }).statsMap
+
+    const beforeSecondFixtureFinishes = evaluateSquad({ picks }, stats, { players }, {})!
+    expect(beforeSecondFixtureFinishes.subLog).toHaveLength(0)
+    expect(beforeSecondFixtureFinishes.vicePromoted).toBe(false)
+
+    fixtures[1].finished = true
+    const afterSecondFixtureFinishes = evaluateSquad(
+      { picks },
+      computeLivePlayerStats({ elements: liveElements }, fixtures, { players }).statsMap,
+      { players },
+      {}
+    )!
+    expect(afterSecondFixtureFinishes.subLog[0].out.element).toBe(5)
+    expect(afterSecondFixtureFinishes.vicePromoted).toBe(true)
+  })
   it('replaces a non-playing goalkeeper only with the bench goalkeeper', () => {
     const { players, picks, stats } = squad()
     stats.set(1, { minutes: 0, allFinished: true, livePoints: 0, provBonus: 0 })
@@ -174,6 +216,45 @@ describe('squad rules', () => {
     const bonus = (m: number) => [...(at(m).provBonusByFixture.values())].length
     expect(bonus(19)).toBe(0)
     expect(bonus(20)).toBe(1)
+  })
+  it('uses finalized official bonus instead of adding provisional BPS points', () => {
+    const live = computeLivePlayerStats(
+      { elements: [
+        {
+          id: 1,
+          stats: { minutes: 90, total_points: 8, bonus: 3, bps: 40 },
+          explain: [{ fixture: 7, stats: [{ identifier: 'bonus', points: 3 }] }],
+        },
+        { id: 2, stats: { minutes: 90, total_points: 5, bonus: 0, bps: 30 }, explain: [] },
+      ] },
+      [
+        {
+          id: 7,
+          team_h: 1,
+          team_a: 2,
+          started: true,
+          finished: true,
+          minutes: 90,
+          stats: [
+            {
+              identifier: 'bps',
+              h: [{ element: 1, value: 40 }],
+              a: [{ element: 2, value: 30 }],
+            },
+          ],
+        },
+      ],
+      {
+        players: new Map([
+          [1, { id: 1, team: 1, element_type: 2 }],
+          [2, { id: 2, team: 2, element_type: 3 }],
+        ]),
+      }
+    )
+
+    expect(live.officialBonusFixtures.has(7)).toBe(true)
+    expect(live.statsMap.get(1)).toMatchObject({ bonus: 3, provBonus: 0, totalBonus: 3, livePoints: 8 })
+    expect(live.statsMap.get(2)).toMatchObject({ bonus: 0, provBonus: 0, totalBonus: 0, livePoints: 5 })
   })
   it('does not let What-If add an award twice', () => {
     const stat = { totalFixtures: 1, cleanSheets: 1, defconAwarded: true, minutes: 90 }
