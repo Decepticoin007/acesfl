@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, Share2, Trophy } from 'lucide-react'
+import { ArrowLeftRight, Share2, Star, Trophy } from 'lucide-react'
 import { solveRetrospectiveHindsight, computeSeasonHindsightSummary } from '../lib/optimalLineup'
 import type { PlayerProjection } from '../lib/quantEngine'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -67,7 +67,8 @@ function PitchNode({
   const dcPercent = stat.defconThreshold
     ? Math.min(100, Math.round((stat.defcon / stat.defconThreshold) * 100))
     : 0
-  const showDc = Boolean(stat.defconThreshold && stat.defcon > 0)
+  const showDc = Boolean(stat.defconThreshold)
+  const isStarPerformer = effectivePoints >= 6
 
   return (
     <button
@@ -167,11 +168,18 @@ function PitchNode({
           }`}
         >
           <p
-            className={`font-mono text-[12px] font-extrabold tabular-nums leading-none ${
+            className={`font-mono text-[12px] font-extrabold tabular-nums leading-none flex items-center gap-0.5 ${
               stat.livePoints >= 6 ? 'text-[#00FF87]' : 'text-white'
             }`}
           >
-            {displayPts}
+            {isStarPerformer && (
+              <Star
+                size={10}
+                aria-label="Star performer (6+ pts)"
+                className="fill-[#F59E0B] text-[#F59E0B] shrink-0"
+              />
+            )}
+            <span>{displayPts}</span>
           </p>
         </div>
         {showDc && (
@@ -549,6 +557,13 @@ export function PitchView({
                         <div className="min-w-0">
                           <div className="text-[13px] font-bold break-words flex items-center gap-1.5">
                             <span>{pick.player.web_name}</span>
+                            {pick.effectivePoints >= 6 && (
+                              <Star
+                                size={12}
+                                aria-label="Star performer (6+ pts)"
+                                className="fill-[#F59E0B] text-[#F59E0B] shrink-0"
+                              />
+                            )}
                             {pick.is_captain && <span className="px-1.5 rounded bg-[#F59E0B] text-[#22002E] text-[10px] font-black">C</span>}
                             {pick.autoSubIn && <span className="px-1.5 rounded bg-[#00FF87] text-[#22002E] text-[9.5px] font-black">IN</span>}
                           </div>

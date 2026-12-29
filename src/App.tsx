@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bell,
   Calendar,
   LineChart,
   RefreshCw,
@@ -80,6 +81,7 @@ const LazyLeagueView = lazy(() => import('./components/LeagueView').then((mod) =
 const LazyPlannerView = lazy(() => import('./components/PlannerView').then((mod) => ({ default: mod.PlannerView })))
 const LazyIntelView = lazy(() => import('./components/IntelView').then((mod) => ({ default: mod.IntelView })))
 const LazyPlayerModal = lazy(() => import('./components/PlayerModal').then((mod) => ({ default: mod.PlayerModal })))
+import type { NotificationFeedItem } from './components/PanicRoomModal'
 const LazyPanicRoomModal = lazy(() => import('./components/PanicRoomModal').then((mod) => ({ default: mod.PanicRoomModal })))
 const LazyNotificationPrefsModal = lazy(() =>
   import('./components/NotificationPrefsModal').then((mod) => ({ default: mod.NotificationPrefsModal }))
@@ -139,6 +141,7 @@ export default function App() {
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>('prompt')
   const [inAppNotification, setInAppNotification] = useState<NotificationEvent | null>(null)
+  const [notificationFeed, setNotificationFeed] = useState<NotificationFeedItem[]>([])
   const [inspectRivalId, setInspectRivalId] = useState<string | null>(null)
   const [coreReloadKey, setCoreReloadKey] = useState(0)
   const [planRefreshKey, setPlanRefreshKey] = useState(0)
@@ -210,6 +213,7 @@ export default function App() {
     if (notifiedKeysRef.current.size > 400) notifiedKeysRef.current.clear()
     notifiedKeysRef.current.add(event.key)
     setInAppNotification(event)
+    setNotificationFeed((prev) => [{ ...event, timestamp: Date.now() }, ...prev].slice(0, 25))
     void deliverNotification(event)
     if (notifTimerRef.current) clearTimeout(notifTimerRef.current)
     notifTimerRef.current = setTimeout(() => setInAppNotification(null), 8000)
@@ -1156,15 +1160,30 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     hapticTap()
+                    setShowPanicModal(true)
+                  }}
+                  aria-label={`Open Notifications (${activePanicAlerts.length} panic alerts)`}
+                  className="relative w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                >
+                  <Bell size={14} />
+                  {(activePanicAlerts.length > 0 || notificationFeed.length > 0) && (
+                    <span
+                      className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+                        activePanicAlerts.length > 0 ? 'bg-[#EF4444]' : 'bg-[#00FF87]'
+                      }`}
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap()
                     setShowSettingsModal(true)
                   }}
                   aria-label="Open Settings"
-                  className="relative w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
                 >
                   <Settings size={14} />
-                  {activePanicAlerts.length > 0 && (
-                    <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00FF87]" />
-                  )}
                 </button>
               </div>
             </div>
@@ -1217,13 +1236,23 @@ export default function App() {
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
-                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Safety</div>
+                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">
+                      {activeLeagueId === '314' ? 'vs Top 50' : 'vs League'}
+                    </div>
                     <div
                       className={`font-mono text-[17px] font-extrabold tabular-nums leading-tight ${
-                        safetyDelta >= 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'
+                        eoData?.sampleSize > 0
+                          ? safetyDelta >= 0
+                            ? 'text-[#00FF87]'
+                            : 'text-[#FF2882]'
+                          : 'text-white/60'
                       }`}
                     >
-                      {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
+                      {eoData?.sampleSize > 0
+                        ? safetyDelta >= 0
+                          ? `+${safetyDelta.toFixed(1)}`
+                          : safetyDelta.toFixed(1)
+                        : '—'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
@@ -1557,9 +1586,12 @@ export default function App() {
           <LazyPanicRoomModal
             open
             alerts={panicAlerts}
+            feedItems={notificationFeed}
             minutesToDeadline={minutesToDeadline}
             dismissedIds={dismissedPanicIds}
             onDismissAlert={(id) => setDismissedPanicIds((prev) => new Set([...prev, id]))}
+            onClearFeed={() => setNotificationFeed([])}
+            onOpenSettings={() => setShowSettingsModal(true)}
             onClose={() => setShowPanicModal(false)}
             onNavigate={(target) => {
               if (target === 'planner') {
