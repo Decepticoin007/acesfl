@@ -4,6 +4,7 @@ import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../
 import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
 import { computeSeasonAverage, solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
+import { formatLiveUpdateStatus } from '../src/lib/liveUpdateStatus'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -12,6 +13,18 @@ globalThis.localStorage = {
   removeItem: (k: string) => void store.delete(k),
 } as any
 beforeEach(() => store.clear())
+
+describe('live update status', () => {
+  it('reports when live data has never synced successfully', () => {
+    expect(formatLiveUpdateStatus(null, false)).toBe('Live data not synced')
+    expect(formatLiveUpdateStatus(null, true)).toBe('Live data unavailable · No successful sync yet')
+  })
+
+  it('keeps the last successful update visible when a refresh fails', () => {
+    const status = formatLiveUpdateStatus(Date.parse('2026-12-29T04:00:00Z'), true)
+    expect(status).toMatch(/^Live data unavailable · Last successful data: \d{2}:\d{2}$/)
+  })
+})
 
 describe('season average', () => {
   it('averages completed gameweeks from entry history and ignores the live gameweek', () => {
