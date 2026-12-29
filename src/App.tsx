@@ -53,6 +53,7 @@ import {
 import { computePanicRoomAlerts } from './lib/panicRoom'
 import { buildPlannerDecision } from './lib/plannerDecision'
 import { computeCareerStats } from './lib/careerStats'
+import { formatLiveUpdateStatus } from './lib/liveUpdateStatus'
 import {
   deliverNotification,
   getNotificationPermission,
@@ -145,6 +146,7 @@ export default function App() {
   const [calibration, setCalibration] = useState(() => getCalibrationSummary())
   const [now, setNow] = useState(() => Date.now())
   const [lastSuccessfulLiveUpdate, setLastSuccessfulLiveUpdate] = useState<number | null>(null)
+  const [liveUpdateFailed, setLiveUpdateFailed] = useState(false)
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
@@ -314,10 +316,14 @@ export default function App() {
       setLiveData(live)
       setFixtures(fx || [])
       setLastSuccessfulLiveUpdate(Date.now())
+      setLiveUpdateFailed(false)
       setError(null)
     } catch (err: any) {
-      if (gwReqRef.current === token && !silent) {
-        setError(`Live data error for GW${gw}: ${err?.message || 'network error'}`)
+      if (gwReqRef.current === token) {
+        setLiveUpdateFailed(true)
+        if (!silent) {
+          setError(`Live data error for GW${gw}: ${err?.message || 'network error'}`)
+        }
       }
     } finally {
       if (gwReqRef.current === token && !silent) setRefreshing(false)
@@ -953,10 +959,14 @@ export default function App() {
               </div>
 
               {/* Last updated timestamp */}
-              <div className="text-[10px] font-mono text-white/60 tabular-nums">
-                {lastSuccessfulLiveUpdate
-                  ? `Last successful data: ${new Date(lastSuccessfulLiveUpdate).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-                  : 'Live data not synced'}
+              <div
+                role={liveUpdateFailed ? 'alert' : 'status'}
+                aria-live="polite"
+                className={`text-[10px] font-mono tabular-nums ${
+                  liveUpdateFailed ? 'text-[#FF8EAD]' : 'text-white/60'
+                }`}
+              >
+                {formatLiveUpdateStatus(lastSuccessfulLiveUpdate, liveUpdateFailed)}
               </div>
 
               <div className="justify-self-end flex items-center gap-1">
