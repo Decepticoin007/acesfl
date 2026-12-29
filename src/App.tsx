@@ -1,5 +1,4 @@
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar,
   LineChart,
@@ -67,17 +66,23 @@ import {
 import { formatChip, formatRank } from './utils/clubColors'
 import { AcesLogo } from './components/AcesLogo'
 import { OnboardingView, type SeasonTargetType } from './components/OnboardingView'
-import { PanicRoomModal } from './components/PanicRoomModal'
-import { NotificationPrefsModal } from './components/NotificationPrefsModal'
-import { ShareCardModal, type ShareCardVariant } from './components/ShareCardModal'
-import { PlayerModal } from './components/PlayerModal'
 import { PitchView } from './components/PitchView'
-import { Suspense } from 'react'
+import type { ShareCardVariant } from './components/ShareCardModal'
 
 const LazyLeagueView = lazy(() => import('./components/LeagueView').then((mod) => ({ default: mod.LeagueView })))
 const LazyPlannerView = lazy(() => import('./components/PlannerView').then((mod) => ({ default: mod.PlannerView })))
 const LazyIntelView = lazy(() => import('./components/IntelView').then((mod) => ({ default: mod.IntelView })))
-import { CopilotDrawer } from './components/CopilotDrawer'
+const LazyPlayerModal = lazy(() => import('./components/PlayerModal').then((mod) => ({ default: mod.PlayerModal })))
+const LazyPanicRoomModal = lazy(() => import('./components/PanicRoomModal').then((mod) => ({ default: mod.PanicRoomModal })))
+const LazyNotificationPrefsModal = lazy(() =>
+  import('./components/NotificationPrefsModal').then((mod) => ({ default: mod.NotificationPrefsModal }))
+)
+const LazyShareCardModal = lazy(() =>
+  import('./components/ShareCardModal').then((mod) => ({ default: mod.ShareCardModal }))
+)
+const LazyCopilotDrawer = lazy(() =>
+  import('./components/CopilotDrawer').then((mod) => ({ default: mod.CopilotDrawer }))
+)
 
 const STORAGE_TEAM_KEY = 'fpl_command_team_id'
 const STORAGE_LEAGUE_KEY = 'fpl_command_league_id'
@@ -1317,16 +1322,11 @@ export default function App() {
                   setActiveTab(tab.id as any)
                 }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
-                  active ? 'text-[#00FF87]' : 'text-[var(--aces-text-muted)]'
+                  active
+                    ? 'text-[#00FF87] bg-[var(--aces-header-start)] shadow-sm'
+                    : 'text-[var(--aces-text-muted)]'
                 }`}
               >
-                {active && (
-                  <motion.div
-                    layoutId="acesfl-nav-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[var(--aces-header-start)] shadow-sm -z-10"
-                  />
-                )}
                 <Icon size={16} />
                 <span className="text-[11px] font-bold">{tab.label}</span>
               </button>
@@ -1337,75 +1337,85 @@ export default function App() {
       )}
 
       {/* MODALS & DRAWERS */}
-      <PlayerModal
-        pick={selectedPlayer}
-        projection={selectedPlayer ? projections.byPlayer.get(selectedPlayer.element) : null}
-        gwProjection={selectedPlayer ? liveProjections.byPlayer.get(selectedPlayer.element) : null}
-        gw={selectedGw || 1}
-        index={index}
-        onClose={() => setSelectedPlayer(null)}
-        onOpenSim={() => {
-          setActiveTab('planner')
-          setPlannerSubTab('sim')
-        }}
-      />
+      <Suspense fallback={null}>
+        {selectedPlayer && (
+          <LazyPlayerModal
+            pick={selectedPlayer}
+            projection={projections.byPlayer.get(selectedPlayer.element)}
+            gwProjection={liveProjections.byPlayer.get(selectedPlayer.element)}
+            gw={selectedGw || 1}
+            index={index}
+            onClose={() => setSelectedPlayer(null)}
+            onOpenSim={() => {
+              setActiveTab('planner')
+              setPlannerSubTab('sim')
+            }}
+          />
+        )}
 
-      <PanicRoomModal
-        open={showPanicModal}
-        alerts={panicAlerts}
-        minutesToDeadline={minutesToDeadline}
-        dismissedIds={dismissedPanicIds}
-        onDismissAlert={(id) => setDismissedPanicIds((prev) => new Set([...prev, id]))}
-        onClose={() => setShowPanicModal(false)}
-        onNavigate={(target) => {
-          if (target === 'planner') {
-            setActiveTab('planner')
-            setPlannerSubTab('transfers')
-          } else if (target === 'lineups') {
-            setActiveTab('planner')
-            setPlannerSubTab('lineups')
-          } else if (target === 'prices') {
-            setActiveTab('intel')
-          } else if (target === 'leagues') {
-            setActiveTab('leagues')
-          }
-        }}
-      />
+        {showPanicModal && (
+          <LazyPanicRoomModal
+            open
+            alerts={panicAlerts}
+            minutesToDeadline={minutesToDeadline}
+            dismissedIds={dismissedPanicIds}
+            onDismissAlert={(id) => setDismissedPanicIds((prev) => new Set([...prev, id]))}
+            onClose={() => setShowPanicModal(false)}
+            onNavigate={(target) => {
+              if (target === 'planner') {
+                setActiveTab('planner')
+                setPlannerSubTab('transfers')
+              } else if (target === 'lineups') {
+                setActiveTab('planner')
+                setPlannerSubTab('lineups')
+              } else if (target === 'prices') {
+                setActiveTab('intel')
+              } else if (target === 'leagues') {
+                setActiveTab('leagues')
+              }
+            }}
+          />
+        )}
 
-      <NotificationPrefsModal
-        open={showSettingsModal}
-        apkAvailable={apkAvailable}
-        onClose={() => setShowSettingsModal(false)}
-        themeMode={themeMode}
-        onChangeThemeMode={setThemeMode}
-        prefs={notifPrefs}
-        onChangePrefs={updateNotifPrefs}
-        seasonTarget={seasonTarget}
-        onChangeSeasonTarget={(t) => {
-          setSeasonTarget(t)
-          localStorage.setItem(STORAGE_TARGET_KEY, t)
-        }}
-        notificationPermission={notificationPermission}
-        onRequestNotificationPermission={() => {
-          void handleRequestNotificationPermission()
-        }}
-        onSwitchTeam={() => setShowOnboarding(true)}
-      />
+        {showSettingsModal && (
+          <LazyNotificationPrefsModal
+            open
+            apkAvailable={apkAvailable}
+            onClose={() => setShowSettingsModal(false)}
+            themeMode={themeMode}
+            onChangeThemeMode={setThemeMode}
+            prefs={notifPrefs}
+            onChangePrefs={updateNotifPrefs}
+            seasonTarget={seasonTarget}
+            onChangeSeasonTarget={(t) => {
+              setSeasonTarget(t)
+              localStorage.setItem(STORAGE_TARGET_KEY, t)
+            }}
+            notificationPermission={notificationPermission}
+            onRequestNotificationPermission={() => {
+              void handleRequestNotificationPermission()
+            }}
+            onSwitchTeam={() => setShowOnboarding(true)}
+          />
+        )}
 
-      <ShareCardModal
-        open={shareModalState.open}
-        initialVariant={shareModalState.variant}
-        onClose={() => setShareModalState((s) => ({ ...s, open: false }))}
-        entry={entry}
-        gw={selectedGw || 1}
-        mySquad={mySquad}
-        safetyDelta={safetyDelta}
-        hindsight={hindsight}
-        seasonHindsight={seasonHindsight}
-        careerStats={careerStats}
-        leagueName={leagueName}
-        leagueRows={leagueRows}
-      />
+        {shareModalState.open && (
+          <LazyShareCardModal
+            open
+            initialVariant={shareModalState.variant}
+            onClose={() => setShareModalState((s) => ({ ...s, open: false }))}
+            entry={entry}
+            gw={selectedGw || 1}
+            mySquad={mySquad}
+            safetyDelta={safetyDelta}
+            hindsight={hindsight}
+            seasonHindsight={seasonHindsight}
+            careerStats={careerStats}
+            leagueName={leagueName}
+            leagueRows={leagueRows}
+          />
+        )}
+      </Suspense>
 
       {inspectRivalId && (
         <div
@@ -1461,28 +1471,32 @@ export default function App() {
         </div>
       )}
 
-      <CopilotDrawer
-        open={showCopilot}
-        onClose={() => setShowCopilot(false)}
-        strategyMode={strategyMode}
-        onChangeStrategyMode={(m) => {
-          setStrategyMode(m)
-          localStorage.setItem(STORAGE_MODE_KEY, m)
-        }}
-        buzzChips={intelFeed?.buzzChips ?? []}
-        showBuzz={!!intelFeed}
-        ctx={{
-          gw: selectedGw || 1,
-          mySquad,
-          mySquadIds: planSquadIds,
-          projections,
-          optResult,
-          chipRecs,
-          freeTransfers,
-          bankTenths,
-          eoData,
-        }}
-      />
+      {showCopilot && (
+        <Suspense fallback={null}>
+          <LazyCopilotDrawer
+            open
+            onClose={() => setShowCopilot(false)}
+            strategyMode={strategyMode}
+            onChangeStrategyMode={(m) => {
+              setStrategyMode(m)
+              localStorage.setItem(STORAGE_MODE_KEY, m)
+            }}
+            buzzChips={intelFeed?.buzzChips ?? []}
+            showBuzz={!!intelFeed}
+            ctx={{
+              gw: selectedGw || 1,
+              mySquad,
+              mySquadIds: planSquadIds,
+              projections,
+              optResult,
+              chipRecs,
+              freeTransfers,
+              bankTenths,
+              eoData,
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }
