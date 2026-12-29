@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { priceChangeProbability, computePricePredictions, computeChipStatus } from '../src/lib/xpEngine.js'
+import { priceChangeProbability, computePricePredictions } from '../src/lib/xpEngine.js'
 import {
   buildPlannerDecision,
   computeBenchAutosubRisk,
@@ -175,7 +175,7 @@ describe('hit hurdle and break-even', () => {
     return { rows, projections }
   }
   it('requires a hit to clear cost, premium and uncertainty', () => {
-    const { rows, projections } = ctxRules()
+    const { projections } = ctxRules()
     const outs = [projections.byPlayer.get(12)!]
     const ins = [projections.byPlayer.get(13)!]
     const gws = [18, 19, 20, 21]

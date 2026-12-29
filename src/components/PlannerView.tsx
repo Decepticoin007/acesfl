@@ -34,7 +34,6 @@ interface PlannerViewProps {
   chipRecs: any[]
   chipRoadmap: { unscheduledCount: number; roadmap: ChipRoadmapEvent[] }
   plannerDecision: PlannerDecision | null
-  priceData: any
   freeTransfers: number
   onChangeFreeTransfers: (n: number) => void
   bankTenths: number
@@ -177,7 +176,6 @@ export function PlannerView({
   chipRecs,
   chipRoadmap,
   plannerDecision,
-  priceData,
   freeTransfers,
   onChangeFreeTransfers,
   bankTenths,

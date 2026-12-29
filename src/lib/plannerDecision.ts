@@ -254,7 +254,6 @@ export function computeBenchAutosubRisk(params: {
     // Only surface genuine risk rows, not every rotation-priced defender.
     if (pStart >= 0.75 && !(lp && (lp.startProb < 75 || lp.clubFatigueRisk))) continue
 
-    const slot = Number(pk.position)
     const starterXp = Number(proj?.gwScores?.[gw] ?? 0)
     const replacement =
       pl.element_type === 1 ? benchGk : benchOutfield[0] || null
