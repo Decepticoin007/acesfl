@@ -12,6 +12,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 }
+const inFlightRequests = new Map()
 
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
@@ -121,10 +122,57 @@ async function route(request) {
   return jsonResponse(404, { error: 'Not found' })
 }
 
+function cacheTtl(response) {
+  if (!response.ok) return 0
+  const directives = response.headers.get('Cache-Control') || ''
+  if (!directives.includes('public') || directives.includes('no-store')) return 0
+  const match = directives.match(/(?:s-maxage|max-age)=(\d+)/i)
+  return match ? Number(match[1]) : 0
+}
+
+async function fetchWithEdgeCache(request) {
+  if (request.method !== 'GET') return route(request)
+
+  const cache = globalThis.caches?.default
+  if (cache) {
+    const cached = await cache.match(request)
+    if (cached) return cached
+  }
+
+  const key = request.url
+  let pending = inFlightRequests.get(key)
+  if (!pending) {
+    pending = (async () => {
+      const response = await route(request)
+      const ttl = cacheTtl(response)
+      if (cache && ttl > 0) {
+        const headers = new Headers(response.headers)
+        headers.set('Cache-Control', `public, max-age=${ttl}`)
+        await cache.put(
+          request,
+          new Response(response.clone().body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          })
+        )
+      }
+      return response
+    })()
+    inFlightRequests.set(key, pending)
+  }
+
+  try {
+    return (await pending).clone()
+  } finally {
+    if (inFlightRequests.get(key) === pending) inFlightRequests.delete(key)
+  }
+}
+
 export default {
   async fetch(request) {
     try {
-      return await route(request)
+      return await fetchWithEdgeCache(request)
     } catch {
       return jsonResponse(502, { error: 'Upstream service unavailable' })
     }
