@@ -166,6 +166,23 @@ export function evaluateHitHurdle(params: {
   }
 }
 
+export function filterActionableTransferMoves(
+  moves: TransferMoveOption[],
+  gws: number[]
+): TransferMoveOption[] {
+  return moves.filter((move) => {
+    if (move.netGain4Gw <= 0) return false
+    if (move.hit <= 0) return true
+    return evaluateHitHurdle({
+      grossGain: move.grossGain4Gw,
+      hit: move.hit,
+      outs: move.outs,
+      ins: move.ins,
+      gws,
+    }).clears
+  })
+}
+
 /** First GW in the window where the move's cumulative gain has repaid any hit. */
 export function computeBreakEvenGw(params: {
   baseIds: number[]
@@ -345,14 +362,11 @@ function priceRiskForMove(
   return {
     outDropProb: outDrop,
     inRiseProb: inRise,
-    note:
-      notes.length > 0
-        ? notes.join(' • ')
-        : 'No imminent price moves flagged for this deal.',
+    note: notes.join(' • '),
   }
 }
 
-function newsRiskForMove(move: TransferMoveOption, benchRisk: BenchAutosubRisk): string[] {
+function newsRiskForMove(move: TransferMoveOption): string[] {
   const out: string[] = []
   for (const row of move.outs) {
     const p = row.player || {}
@@ -373,9 +387,6 @@ function newsRiskForMove(move: TransferMoveOption, benchRisk: BenchAutosubRisk):
         `${p.web_name} arrives flagged (${chance != null && chance !== '' ? `${chance}% chance` : 'unavailable'}) — check team news before locking.`
       )
     }
-  }
-  for (const br of benchRisk.rows.slice(0, 2)) {
-    out.push(`${br.starterName}: ${br.reason}${br.replacementId ? ` (cover: ${br.replacementName})` : ' (no cover)'}`)
   }
   return out
 }
@@ -398,16 +409,20 @@ function enrichTransferCard(params: {
     hit: move.hit,
   })
   const priceRisk = priceRiskForMove(move, ctx.priceData)
-  const teamNewsRisk = newsRiskForMove(move, ctx.benchRisk)
+  const teamNewsRisk = newsRiskForMove(move)
   const outNames = move.outs.map((o) => o.player.web_name).join(' + ')
   const inNames = move.ins.map((i) => i.player.web_name).join(' + ')
   const hitLabel = move.hit > 0 ? `-${move.hit} hit` : 'Free transfer'
+  const outgoingXp = move.outs.reduce((sum, row) => sum + Number(row.fourGwXp || 0), 0)
+  const incomingXp = move.ins.reduce((sum, row) => sum + Number(row.fourGwXp || 0), 0)
+  const playerDelta = round1(incomingXp - outgoingXp)
   const detail =
     move.hit > 0
       ? hitHurdle.note
-      : `${move.grossGain4Gw >= 0 ? '+' : ''}${move.grossGain4Gw.toFixed(1)} gross over ${ctx.gws.length} GWs, no hit.`
+      : `Your projected XI gains ${move.netGain4Gw >= 0 ? '+' : ''}${move.netGain4Gw.toFixed(1)} xP over ${ctx.gws.length} GWs after this no-hit swap.`
   const reasons: string[] = [
-    `${hitLabel}: ${outNames} → ${inNames} for ${move.netGain4Gw >= 0 ? '+' : ''}${move.netGain4Gw.toFixed(1)} net xP over GW${ctx.gws[0]}–GW${ctx.gws[ctx.gws.length - 1]}.`,
+    `${hitLabel}: ${outNames} → ${inNames}; squad XI swing ${move.netGain4Gw >= 0 ? '+' : ''}${move.netGain4Gw.toFixed(1)} xP over GW${ctx.gws[0]}–GW${ctx.gws[ctx.gws.length - 1]}.`,
+    `Player-level projected change: ${outgoingXp.toFixed(1)} → ${incomingXp.toFixed(1)} xP (${playerDelta >= 0 ? '+' : ''}${playerDelta}) across the same window.`,
     breakEvenGw != null
       ? `Break-even in GW${breakEvenGw}.`
       : `Does not break even inside the ${ctx.gws.length}-GW window.`,
@@ -426,7 +441,9 @@ function enrichTransferCard(params: {
     verdict,
     kind: 'transfer',
     headline:
-      move.hit > 0
+      verdict === 'Wait'
+        ? `Hold: ${outNames} → ${inNames} projects ${move.netGain4Gw >= 0 ? '+' : ''}${move.netGain4Gw.toFixed(1)} xP`
+        : move.hit > 0
         ? `Take the hit: ${outNames} → ${inNames}`
         : `Make the move: ${outNames} → ${inNames}`,
     detail,
@@ -531,6 +548,23 @@ export function buildPlannerDecision(params: {
 
   const bestFree = freeMoves[0] || null
   const bestHit = hitMoves[0] || null
+  const bestNoHitCandidate =
+    rawMoves
+      .filter((move) => move.hit === 0)
+      .sort((a, b) => b.netGain4Gw - a.netGain4Gw)[0] || null
+  const bestNoHitHurdle = bestNoHitCandidate
+    ? evaluateHitHurdle({
+        grossGain: bestNoHitCandidate.grossGain4Gw,
+        hit: 0,
+        outs: bestNoHitCandidate.outs,
+        ins: bestNoHitCandidate.ins,
+        gws,
+      })
+    : null
+  const bestCandidate =
+    bestFree || (bestNoHitCandidate && bestNoHitHurdle
+      ? { move: bestNoHitCandidate, hurdle: bestNoHitHurdle }
+      : null)
   const rollValue = round1(Number(optResult?.rollValueXp ?? 2.0))
   const canBankFt = freeTransfers < 5
   const nextFt = Math.min(5, freeTransfers + 1)
@@ -563,8 +597,8 @@ export function buildPlannerDecision(params: {
         ? { move: bestFree.move, hurdle: bestFree.hurdle, verdict: 'Do now' as PlannerVerdict }
         : bestHit
         ? { move: bestHit.move, hurdle: bestHit.hurdle, verdict: 'Do now' as PlannerVerdict }
-        : bestFree
-        ? { move: bestFree.move, hurdle: bestFree.hurdle, verdict: 'Do now' as PlannerVerdict }
+        : bestCandidate
+        ? { move: bestCandidate.move, hurdle: bestCandidate.hurdle, verdict: 'Do now' as PlannerVerdict }
         : null
       : bestFree
       ? {
@@ -574,6 +608,8 @@ export function buildPlannerDecision(params: {
         }
       : bestHit
       ? { move: bestHit.move, hurdle: bestHit.hurdle, verdict: 'Wait' as PlannerVerdict }
+      : bestCandidate
+      ? { move: bestCandidate.move, hurdle: bestCandidate.hurdle, verdict: 'Wait' as PlannerVerdict }
       : null
 
   if (moveEligible) {
@@ -588,13 +624,26 @@ export function buildPlannerDecision(params: {
     )
   }
 
+  const rejectedHitCount = rawMoves.filter((move) => move.hit > 0).length - hitMoves.length
   const rollReasons: string[] = []
   if (canBankFt) {
-    rollReasons.push(`Banking the FT moves you to ${nextFt} FT (worth about ${rollValue.toFixed(1)} xP in flexibility).`)
-    rollReasons.push('No free move clears the +0.8 xP action threshold right now.')
+    rollReasons.push(`Banking moves your ${freeTransfers} FT to ${nextFt} FT; modeled flexibility value is +${rollValue.toFixed(1)} xP.`)
+    if (bestFree) {
+      rollReasons.push(
+        `Best legal no-hit swap projects +${bestFree.move.netGain4Gw.toFixed(1)} xP over ${gws.length} GWs; the action threshold is +0.8 xP.`
+      )
+    } else if (bestNoHitCandidate) {
+      rollReasons.push(
+        `Best no-hit candidate projects ${bestNoHitCandidate.netGain4Gw >= 0 ? '+' : ''}${bestNoHitCandidate.netGain4Gw.toFixed(1)} xP over ${gws.length} GWs; it is below the +0.4 xP candidate floor.`
+      )
+    } else {
+      rollReasons.push(`No eligible no-hit swap among ${rawMoves.length} modeled transfer candidates.`)
+    }
   } else {
-    rollReasons.push('You are already at the 5-FT cap, so rolling has no banking value.')
-    rollReasons.push('Hold unless a move clears the hurdle or team news forces your hand.')
+    rollReasons.push(`You have ${freeTransfers} FTs, the five-transfer cap; rolling adds 0 FTs and 0 xP of modeled flexibility.`)
+    if (bestNoHitCandidate) {
+      rollReasons.push(`Best no-hit candidate projects ${bestNoHitCandidate.netGain4Gw >= 0 ? '+' : ''}${bestNoHitCandidate.netGain4Gw.toFixed(1)} xP over ${gws.length} GWs.`)
+    }
   }
   if (bestHit) {
     rollReasons.push(
@@ -603,7 +652,11 @@ export function buildPlannerDecision(params: {
         .join(' + ')}) nets ${bestHit.move.netGain4Gw >= 0 ? '+' : ''}${bestHit.move.netGain4Gw.toFixed(1)} xP — ${bestHit.hurdle.note}`
     )
   } else {
-    rollReasons.push('No hit clears the uncertainty-adjusted hurdle.')
+    rollReasons.push(
+      rejectedHitCount > 0
+        ? `${rejectedHitCount} hit candidate${rejectedHitCount === 1 ? '' : 's'} failed the uncertainty-adjusted hurdle.`
+        : `No hit candidate cleared the uncertainty-adjusted hurdle (${rawMoves.filter((move) => move.hit > 0).length} evaluated).`
+    )
   }
   if (benchRisk.atRiskCount > 0) rollReasons.push(benchRisk.summary)
   if (bestFree && bestFree.move.netGain4Gw < 0.8) {
@@ -617,52 +670,64 @@ export function buildPlannerDecision(params: {
     verdict: 'Roll FT',
     kind: 'roll',
     headline: canBankFt
-      ? `Roll your FT (${freeTransfers} → ${nextFt})`
-      : `Hold at ${freeTransfers} FTs`,
+      ? `Bank ${freeTransfers} → ${nextFt} FTs`
+      : `Hold at the ${freeTransfers}-FT cap`,
     detail: canBankFt
-      ? `Keep the transfer and bank +${rollValue.toFixed(1)} xP of flexibility instead of forcing a marginal move.`
-      : 'Already at the 5-FT cap — no extra banking value from rolling.',
+      ? `Modeled flexibility value: +${rollValue.toFixed(1)} xP.`
+      : `Rolling adds 0 FTs and 0 xP of modeled flexibility.`,
     move: null,
     hit: 0,
     grossGain: 0,
     netGain: 0,
     breakEvenGw: null,
     priceRisk: null,
-    teamNewsRisk: benchRisk.rows.slice(0, 2).map((r) => `${r.starterName}: ${r.reason}`),
+    teamNewsRisk: [],
     reasons: rollReasons,
-    confidence: bestFree || bestHit ? 'Medium' : 'High',
+    confidence: bestFree || bestHit || bestNoHitCandidate ? 'Medium' : 'High',
     horizonLabel,
     hitHurdle: null,
   }
 
-  const waitReasons: string[] = [
-    'Wait for the next press conferences and predicted lineups before committing.',
-  ]
-  if (priceData?.all?.length) {
-    waitReasons.push('Watch overnight price moves: a rise can make a target £0.1m dearer, a drop can make a sale cheaper.')
+  const waitReasons: string[] = []
+  if (bestCandidate) {
+    waitReasons.push(
+      `Best no-hit move is ${bestCandidate.move.outs.map((o) => o.player.web_name).join(' + ')} → ${bestCandidate.move.ins.map((i) => i.player.web_name).join(' + ')} for ${bestCandidate.move.netGain4Gw >= 0 ? '+' : ''}${bestCandidate.move.netGain4Gw.toFixed(1)} xP over ${gws.length} GWs.`
+    )
+    waitReasons.push(
+      bestCandidate.move.netGain4Gw > 0
+        ? `This is ${Math.max(0, round1(0.8 - bestCandidate.move.netGain4Gw)).toFixed(1)} xP below the +0.8 xP action threshold.`
+        : `The projected net gain is not positive; keeping the transfer costs 0 xP.`
+    )
   }
-  if (benchRisk.rows.length > 0) {
-    waitReasons.push(benchRisk.summary)
+  if (bestHit) {
+    waitReasons.push(`Best hit option projects ${bestHit.move.netGain4Gw >= 0 ? '+' : ''}${bestHit.move.netGain4Gw.toFixed(1)} net xP and clears its uncertainty hurdle.`)
+  } else if (rejectedHitCount > 0) {
+    waitReasons.push(`${rejectedHitCount} modeled hit candidate${rejectedHitCount === 1 ? '' : 's'} failed the uncertainty-adjusted hurdle.`)
   }
-  if (!bestFree && !bestHit) {
-    waitReasons.push('No transfer currently improves the projected XI over the next 4 GWs.')
+  if (!bestCandidate && !bestHit && rejectedHitCount === 0) {
+    waitReasons.push(`No eligible swap found among ${rawMoves.length} modeled transfer candidates for GW${gws[0]}–GW${gws[gws.length - 1]}.`)
   }
   const waitCard: PlannerActionCard = {
     id: 'wait',
     verdict: 'Wait',
     kind: 'wait',
-    headline: 'Wait for team news & price moves',
-    detail:
-      benchRisk.atRiskCount > 0
-        ? 'Monitor the flagged starters and keep bench cover ready before the deadline.'
-        : 'No forced decision yet — reassess after team news lands.',
+    headline: bestCandidate
+      ? `Below threshold: ${bestCandidate.move.outs.map((o) => o.player.web_name).join(' + ')} → ${bestCandidate.move.ins.map((i) => i.player.web_name).join(' + ')}`
+      : bestHit
+      ? `Hit option: ${bestHit.move.outs.map((o) => o.player.web_name).join(' + ')} → ${bestHit.move.ins.map((i) => i.player.web_name).join(' + ')}`
+      : `No eligible transfer in ${rawMoves.length} candidates`,
+    detail: bestCandidate
+      ? `This move changes your projected XI by ${bestCandidate.move.netGain4Gw >= 0 ? '+' : ''}${bestCandidate.move.netGain4Gw.toFixed(1)} xP over ${gws.length} GWs; the action threshold is +0.8 xP.`
+      : bestHit
+      ? `The best hit candidate projects ${bestHit.move.netGain4Gw >= 0 ? '+' : ''}${bestHit.move.netGain4Gw.toFixed(1)} net xP over ${gws.length} GWs.`
+      : `The optimizer found no eligible move in its ${gws.length}-GW search window.`,
     move: null,
     hit: 0,
     grossGain: 0,
     netGain: 0,
     breakEvenGw: null,
     priceRisk: null,
-    teamNewsRisk: benchRisk.rows.slice(0, 2).map((r) => `${r.starterName}: ${r.reason}`),
+    teamNewsRisk: [],
     reasons: waitReasons,
     confidence: 'Medium',
     horizonLabel,
@@ -678,23 +743,20 @@ export function buildPlannerDecision(params: {
   if (verdict === 'Do now') {
     push(primary)
     push(rollCard)
-    push(waitCard)
   } else if (verdict === 'Roll FT') {
     push(rollCard)
-    push(waitCard)
     push(primary)
   } else {
-    push(waitCard)
-    push(rollCard)
     push(primary)
+    if (!primary) push(waitCard)
   }
 
   const note =
     verdict === 'Do now'
       ? primary?.detail || 'A move clears the action threshold.'
       : verdict === 'Roll FT'
-      ? `Banking the FT to ${nextFt} is the best value; no free move clears the threshold.`
-      : 'Nothing forces a move yet — wait for confirmed team news.'
+      ? `Bank ${freeTransfers} to ${nextFt} FTs; the modeled flexibility value is +${rollValue.toFixed(1)} xP.`
+      : primary?.detail || `No eligible transfer was found in ${rawMoves.length} modeled candidates.`
 
-  return { verdict, cards: ordered.slice(0, 3), benchRisk, gw, gws, note }
+  return { verdict, cards: ordered.slice(0, 2), benchRisk, gw, gws, note }
 }

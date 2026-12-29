@@ -1119,8 +1119,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Next gameweek countdown */}
-        {nextEventObj?.deadline_time && (
+        {/* Keep the pitch focused; show the deadline reminder on analysis tabs. */}
+        {activeTab !== 'pitch' && nextEventObj?.deadline_time && (
           <div className="rounded-xl aces-surface-card px-3 py-2 flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--aces-text-muted)]">
             <Calendar size={14} className="shrink-0" />
             <span>

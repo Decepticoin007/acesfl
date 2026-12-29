@@ -112,7 +112,7 @@ function PitchNode({
       <div className="relative z-10">
         <PlayerAvatar
           player={player}
-          size={46}
+          size={40}
           ringState={ringState}
           pulse={hasLiveReturn}
         />
@@ -146,9 +146,9 @@ function PitchNode({
         )}
       </div>
 
-      {/* Two-Tier Nameplate (White Name over Kit-Colour Score Box) — names wrap, never truncate */}
+      {/* Theme-aware nameplate with wrapped names and a high-contrast score strip */}
       <div
-        className={`w-full rounded-[6px] shadow-md bg-white text-center border ${
+        className={`w-full rounded-[6px] shadow-md bg-[var(--aces-card-bg)] text-center border ${
           highlightOptimal || autoSubIn
             ? 'border-2 border-[#00FF87]'
             : simDelta !== 0
@@ -156,7 +156,7 @@ function PitchNode({
             : 'border-[#320042]/15'
         }`}
       >
-        <div className="px-0.5 py-1 bg-white rounded-t-[5px] min-h-[30px] flex items-center justify-center">
+        <div className="px-0.5 py-1 rounded-t-[5px] min-h-[30px] flex items-center justify-center">
           <p className="text-[9.5px] font-bold text-[var(--aces-text)] leading-[1.15] break-words w-full">
             {player.web_name}
           </p>
@@ -210,7 +210,7 @@ function PitchRow({
 }) {
   if (players.length === 0) return null
   return (
-    <div className="flex justify-center items-start gap-1.5">
+    <div className="flex justify-center items-start gap-1">
       {players.map((p: any) => (
         <div key={p.element} className="pitch-card-slot">
           <PitchNode pick={p} index={index} onSelect={onSelect} highlightOptimal={highlightOptimal} />
@@ -403,7 +403,7 @@ export function PitchView({
           </div>
 
           {/* Formation Rows */}
-          <div className="relative z-10 px-2.5 pt-3 pb-3 flex flex-col gap-3">
+          <div className="relative z-10 px-2 pt-2 pb-2 flex flex-col gap-2">
             <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
             <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
             <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
@@ -411,8 +411,8 @@ export function PitchView({
           </div>
 
           {/* Frosted Bench Strip */}
-          <div className="relative z-10 frosted-bench rounded-b-2xl border-t border-white/20 px-2.5 py-2.5">
-            <div className="flex items-center justify-between text-[10.5px] font-extrabold uppercase tracking-wider text-white/85 mb-2 px-0.5">
+          <div className="relative z-10 frosted-bench rounded-b-2xl border-t border-white/20 px-2 py-2">
+            <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-white/85 mb-1.5 px-0.5">
               <span>
                 {isOptimal
                   ? `Optimal Bench • ${displayBench.length} Players`
@@ -424,7 +424,7 @@ export function PitchView({
                 </span>
               )}
             </div>
-            <div className="flex justify-center items-start gap-1.5">
+            <div className="flex justify-center items-start gap-1">
               {displayBench.map((p: any, i: number) => (
                 <div key={p.element} className="pitch-card-slot flex flex-col items-center">
                   <span className="text-[9px] font-mono font-bold text-white/70 mb-0.5">
