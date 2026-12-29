@@ -3,7 +3,7 @@ import * as Q from '../src/lib/quantEngine'
 import { computeLivePlayerStats, evaluateSquad, getSimDeltaForPlayer } from '../src/lib/liveEngine.js'
 import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
-import { solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
+import { computeSeasonAverage, solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -12,6 +12,34 @@ globalThis.localStorage = {
   removeItem: (k: string) => void store.delete(k),
 } as any
 beforeEach(() => store.clear())
+
+describe('season average', () => {
+  it('averages completed gameweeks from entry history and ignores the live gameweek', () => {
+    const history = {
+      current: [
+        { event: 1, points: 62 },
+        { event: 2, points: 48 },
+        { event: 3, points: 91 },
+      ],
+    }
+    const events = [
+      { id: 1, finished: true },
+      { id: 2, finished: true },
+      { id: 3, finished: false },
+    ]
+
+    expect(computeSeasonAverage(history, events)).toBe(55)
+  })
+
+  it('returns null for the picks entry_history shape, whose points field is a number', () => {
+    expect(
+      computeSeasonAverage(
+        { points: 62 },
+        [{ id: 1, finished: true }]
+      )
+    ).toBeNull()
+  })
+})
 
 describe('prediction record', () => {
   const projections = { byPlayer: new Map([[1, { gwScores: { 5: 6 } }]]) } as any
