@@ -418,6 +418,7 @@ describe('fpl batch picks handler', () => {
     expect(state.body.picks['2'].picks[0].element).toBe(1)
     expect(state.body.picks['1']).toBeUndefined()
     expect(state.body.unavailable).toEqual([])
+    expect(state.body.missing).toEqual(['1'])
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(state.headers['cache-control']).toContain('s-maxage=45')
   })
@@ -447,8 +448,9 @@ describe('fpl batch picks handler', () => {
     expect(state.body.count).toBe(1)
     expect(state.body.picks['1'].picks[0].element).toBe(5)
     expect(state.body.unavailable).toEqual(['2'])
+    expect(state.body.missing).toEqual(['3'])
     const result = await fetchPicksBatch(['3'], 17)
-    expect(result).toEqual({ picks: {}, unavailable: [] })
+    expect(result).toEqual({ picks: {}, unavailable: [], missing: ['3'] })
   })
 
   it('returns 502 when every upstream request fails at transport level', async () => {
@@ -517,6 +519,7 @@ describe('fpl batch history handler', () => {
     expect(state.body.histories['1'].chips[0].name).toBe('wildcard')
     expect(state.body.histories['2']).toBeUndefined()
     expect(state.body.unavailable).toEqual(['3'])
+    expect(state.body.missing).toEqual(['2'])
     expect(fetchMock).toHaveBeenCalledTimes(3)
 
     vi.stubGlobal(
@@ -653,6 +656,8 @@ describe('cloudflare worker parity', () => {
     const options = await worker.fetch(new Request('https://worker.test/api/fpl/entry/1/', { method: 'OPTIONS' }))
     expect(options.status).toBe(204)
     expect(options.headers.get('access-control-allow-origin')).toBe('*')
+    expect(options.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(options.headers.get('x-frame-options')).toBe('DENY')
 
     const post = await worker.fetch(new Request('https://worker.test/api/fpl/entry/1/', { method: 'POST' }))
     expect(post.status).toBe(405)
@@ -676,6 +681,7 @@ describe('cloudflare worker parity', () => {
     const fplRes = await worker.fetch(new Request('https://worker.test/api/fpl/bootstrap-static/'))
     expect(fplRes.status).toBe(200)
     expect(fplRes.headers.get('content-type')).toContain('application/json')
+    expect(fplRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
     expect(await fplRes.json()).toEqual({ events: [{ id: 18, is_next: true }] })
 
     const batchRes = await worker.fetch(

@@ -15,7 +15,7 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 - **Intel feed** — official FPL flags plus r/FantasyPL and FFScout news with HTML/CDATA cleanup.
 - **Price tracker** — price predictions and owned-player price changes.
 - **Notifications** — in-app and system notifications (web Notification API or native Android local notifications) for live goals/assists/bonus, auto-subs, price changes and 90/30-minute deadline reminders. Preferences are managed in Settings.
-- **AI Copilot** — local quantitative answers work offline; bring your own Gemini or Groq API key for LLM answers (key stored only on your device).
+- **AI Copilot** — local quantitative answers work offline; bring your own Gemini or Groq API key for LLM answers (key held in memory for the current session).
 - **Share cards** — brag/hindsight/career/podium cards via native share sheet or PNG download.
 
 ## Architecture
@@ -116,7 +116,7 @@ Then build the frontend with `VITE_FPL_PROXY_BASE=https://<your-worker>.workers.
 
 - Public FPL data only; no FPL login or password. Team ID is read from the URL of your FPL points page.
 - Rival inspection is strictly read-only and never changes your saved Team ID.
-- AI keys (if used) are sent directly from your device to the chosen provider and are never uploaded to AcesFL.
+- AI keys (if used) are held in memory for the current session and sent directly from your device to the chosen provider; newly entered keys are not persisted or uploaded to AcesFL. Any key saved by an older version is removed when Copilot opens.
 - Notifications are scheduled locally on your device; there is no push server.
 
 ## Disclaimer

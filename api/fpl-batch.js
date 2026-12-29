@@ -12,6 +12,7 @@ export async function fetchPicksBatch(
   const deadline = Date.now() + deadlineMs
   const picks = {}
   const unavailable = new Set()
+  const missing = new Set()
   let answered = 0
   let cursor = 0
 
@@ -34,6 +35,7 @@ export async function fetchPicksBatch(
         } else if (upstream.status === 404) {
           // 404 simply means that team has no picks for this gameweek yet.
           answered++
+          missing.add(id)
         } else {
           // Auth/rate-limit/upstream failures are reported back so the client can retry them.
           unavailable.add(id)
@@ -50,7 +52,7 @@ export async function fetchPicksBatch(
   if (answered === 0) {
     throw new Error('Batch picks upstream unavailable')
   }
-  return { picks, unavailable: [...unavailable] }
+  return { picks, unavailable: [...unavailable], missing: [...missing] }
 }
 
 export default async function handler(req, res) {
@@ -77,9 +79,9 @@ export default async function handler(req, res) {
 
   const gw = Number(gwRaw)
   try {
-    const { picks, unavailable } = await fetchPicksBatch(ids, gw)
+    const { picks, unavailable, missing } = await fetchPicksBatch(ids, gw)
     res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=90')
-    return res.status(200).json({ gw, count: Object.keys(picks).length, picks, unavailable })
+    return res.status(200).json({ gw, count: Object.keys(picks).length, picks, unavailable, missing })
   } catch {
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'Batch picks unavailable' })

@@ -23,6 +23,7 @@ const SEASON_CACHE_KEY = 'acesfl_season_signature'
 const RETRYABLE_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504])
 const SNAPSHOT_PREFIX = 'acesfl_snapshot_'
 const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+const MAX_STANDINGS_PAGES = 500
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -234,16 +235,29 @@ export const fplApi = {
   async getClassicLeagueAllPages(leagueId) {
     let firstPage = null
     const results = []
+    const seenPages = new Set()
     let page = 1
     let hasNext = true
 
     while (hasNext) {
+      if (page > MAX_STANDINGS_PAGES) {
+        throw new Error(`Mini-league standings exceeded ${MAX_STANDINGS_PAGES} pages`)
+      }
       const data = await getJson(
         `leagues-classic/${leagueId}/standings/?page_standings=${page}`
       )
       if (!firstPage) firstPage = data
-      results.push(...(data?.standings?.results || []))
+      const pageResults = data?.standings?.results || []
+      const signature = JSON.stringify(pageResults.map((row) => row.entry))
+      if (seenPages.has(signature)) {
+        throw new Error(`Mini-league standings repeated page ${page}`)
+      }
+      seenPages.add(signature)
+      results.push(...pageResults)
       hasNext = Boolean(data?.standings?.has_next)
+      if (hasNext && page === MAX_STANDINGS_PAGES) {
+        throw new Error(`Mini-league standings exceeded ${MAX_STANDINGS_PAGES} pages`)
+      }
       page++
     }
 
