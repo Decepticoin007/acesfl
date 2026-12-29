@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bell,
   Calendar,
   LineChart,
   RefreshCw,
@@ -80,6 +81,7 @@ const LazyLeagueView = lazy(() => import('./components/LeagueView').then((mod) =
 const LazyPlannerView = lazy(() => import('./components/PlannerView').then((mod) => ({ default: mod.PlannerView })))
 const LazyIntelView = lazy(() => import('./components/IntelView').then((mod) => ({ default: mod.IntelView })))
 const LazyPlayerModal = lazy(() => import('./components/PlayerModal').then((mod) => ({ default: mod.PlayerModal })))
+import type { NotificationFeedItem } from './components/PanicRoomModal'
 const LazyPanicRoomModal = lazy(() => import('./components/PanicRoomModal').then((mod) => ({ default: mod.PanicRoomModal })))
 const LazyNotificationPrefsModal = lazy(() =>
   import('./components/NotificationPrefsModal').then((mod) => ({ default: mod.NotificationPrefsModal }))
@@ -139,6 +141,7 @@ export default function App() {
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>('prompt')
   const [inAppNotification, setInAppNotification] = useState<NotificationEvent | null>(null)
+  const [notificationFeed, setNotificationFeed] = useState<NotificationFeedItem[]>([])
   const [inspectRivalId, setInspectRivalId] = useState<string | null>(null)
   const [coreReloadKey, setCoreReloadKey] = useState(0)
   const [planRefreshKey, setPlanRefreshKey] = useState(0)
@@ -210,6 +213,7 @@ export default function App() {
     if (notifiedKeysRef.current.size > 400) notifiedKeysRef.current.clear()
     notifiedKeysRef.current.add(event.key)
     setInAppNotification(event)
+    setNotificationFeed((prev) => [{ ...event, timestamp: Date.now() }, ...prev].slice(0, 25))
     void deliverNotification(event)
     if (notifTimerRef.current) clearTimeout(notifTimerRef.current)
     notifTimerRef.current = setTimeout(() => setInAppNotification(null), 8000)
@@ -1087,60 +1091,59 @@ export default function App() {
   const selectedGwEnded = Boolean(selectedGwEvent?.finished)
 
   return (
-    <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-24">
+    <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-[calc(6.75rem+env(safe-area-inset-bottom))]">
       {activeTab === 'pitch' && (
-        <header className="sticky top-0 z-30 px-2.5 pt-2 pb-2 bg-[var(--aces-page-bg)]">
-          <div className="rounded-2xl aces-hero-card text-white p-3 shadow-xl border border-white/15 flex flex-col gap-2.5">
-            {/* Utility row: centered GW pill · refresh / settings */}
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div aria-hidden="true" />
-
-              <div className="justify-self-center inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-white/10 border border-white/15">
-                <span
-                  aria-hidden="true"
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    selectedGwEnded
-                      ? 'bg-[#F59E0B]'
-                      : selectedGwLive
-                      ? 'bg-[#00FF87] animate-pulse'
-                      : 'bg-[#04F5FF]'
-                  }`}
-                />
-                {eventsList.length > 0 && selectedGw ? (
-                  <select
-                    aria-label="Select Gameweek"
-                    value={selectedGw}
-                    onChange={(e) => setSelectedGw(Number(e.target.value))}
-                    className={`bg-transparent text-[11.5px] font-mono font-extrabold outline-none cursor-pointer ${
-                      selectedGwEnded ? 'text-[#F59E0B]' : 'text-white'
+        <header className="sticky top-0 z-30 px-2.5 pt-2 pb-1.5 bg-[var(--aces-page-bg)]/95 backdrop-blur-md">
+          <div className="rounded-2xl aces-hero-card text-white px-3 py-2.5 shadow-xl border border-white/15 flex flex-col gap-2">
+            {/* Top Bar: GW selector + sync status on left, action icons on right */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-white/10 border border-white/15 shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      selectedGwEnded
+                        ? 'bg-[#F59E0B]'
+                        : selectedGwLive
+                        ? 'bg-[#00FF87] animate-pulse'
+                        : 'bg-[#04F5FF]'
                     }`}
-                  >
-                    {eventsList
-                      .filter((ev: any) => ev.id <= gwOptionMaxId)
-                      .reverse()
-                      .map((ev: any) => (
-                        <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
-                          {gwOptionLabel(ev)}
-                        </option>
-                      ))}
-                  </select>
-                ) : (
-                  <span className="font-mono text-[11.5px] font-extrabold">GW{selectedGw}</span>
-                )}
+                  />
+                  {eventsList.length > 0 && selectedGw ? (
+                    <select
+                      aria-label="Select Gameweek"
+                      value={selectedGw}
+                      onChange={(e) => setSelectedGw(Number(e.target.value))}
+                      className={`bg-transparent text-[11px] font-mono font-extrabold outline-none cursor-pointer ${
+                        selectedGwEnded ? 'text-[#F59E0B]' : 'text-white'
+                      }`}
+                    >
+                      {eventsList
+                        .filter((ev: any) => ev.id <= gwOptionMaxId)
+                        .reverse()
+                        .map((ev: any) => (
+                          <option key={ev.id} value={ev.id} className="text-[var(--aces-text)]">
+                            {gwOptionLabel(ev)}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <span className="font-mono text-[11px] font-extrabold">GW{selectedGw}</span>
+                  )}
+                </div>
+
+                <div
+                  role={liveUpdateFailed ? 'alert' : 'status'}
+                  aria-live="polite"
+                  className={`text-[10px] font-mono tabular-nums truncate ${
+                    liveUpdateFailed ? 'text-[#FF8EAD]' : 'text-white/55'
+                  }`}
+                >
+                  {formatLiveUpdateStatus(lastSuccessfulLiveUpdate, liveUpdateFailed)}
+                </div>
               </div>
 
-              {/* Last updated timestamp */}
-              <div
-                role={liveUpdateFailed ? 'alert' : 'status'}
-                aria-live="polite"
-                className={`text-[10px] font-mono tabular-nums ${
-                  liveUpdateFailed ? 'text-[#FF8EAD]' : 'text-white/60'
-                }`}
-              >
-                {formatLiveUpdateStatus(lastSuccessfulLiveUpdate, liveUpdateFailed)}
-              </div>
-
-              <div className="justify-self-end flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1148,9 +1151,27 @@ export default function App() {
                     void refreshAll()
                   }}
                   aria-label="Refresh live data"
-                  className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors"
                 >
                   <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap()
+                    setShowPanicModal(true)
+                  }}
+                  aria-label={`Open Notifications (${activePanicAlerts.length} panic alerts)`}
+                  className="relative w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors"
+                >
+                  <Bell size={13} />
+                  {(activePanicAlerts.length > 0 || notificationFeed.length > 0) && (
+                    <span
+                      className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
+                        activePanicAlerts.length > 0 ? 'bg-[#EF4444]' : 'bg-[#00FF87]'
+                      }`}
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1159,81 +1180,89 @@ export default function App() {
                     setShowSettingsModal(true)
                   }}
                   aria-label="Open Settings"
-                  className="relative w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center cursor-pointer hover:bg-white/15 transition-colors"
                 >
-                  <Settings size={14} />
-                  {activePanicAlerts.length > 0 && (
-                    <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00FF87]" />
-                  )}
+                  <Settings size={13} />
                 </button>
               </div>
             </div>
 
-            {/* Centered team identity */}
-            <div className="flex flex-col items-center text-center gap-1">
-              <div className="flex items-center justify-center gap-2 min-w-0 max-w-full">
-                <AcesLogo size={32} className="shrink-0" />
-                <h1 className="text-[17px] font-extrabold tracking-tight leading-tight truncate">
-                  {entry?.name || `Team #${teamId}`}
-                </h1>
-                {mySquad?.activeChip && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[9.5px] font-black uppercase shrink-0">
-                    {formatChip(mySquad.activeChip)}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <span className="font-mono text-[10.5px] font-bold text-white/70 tabular-nums">
-                  OR {formatRank(entry?.summary_overall_rank)} •{' '}
-                  {mySquad ? `${mySquad.playedCount}/${mySquad.effectiveCount} Played` : '—'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap()
-                    setShowPanicModal(true)
-                  }}
-                  aria-label={`Open Panic Room (${activePanicAlerts.length} alerts)`}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold border cursor-pointer ${
-                    activePanicAlerts.length > 0
-                      ? 'bg-gradient-to-r from-[#FFDAD6] to-[#FEF3C7] text-[#93000A] border-[#EF4444]'
-                      : 'bg-white/10 text-[#00FF87] border-[#00FF87]/40'
-                  }`}
-                >
-                  <ShieldAlert size={11} />
-                  <span>PANIC ROOM ({activePanicAlerts.length})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Centered telemetry */}
-            {mySquad && (
-              <>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
-                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Live Pts</div>
-                    <div className="font-mono text-[18px] font-extrabold tabular-nums leading-tight">
-                      {mySquad.netPoints}
-                    </div>
+            {/* Identity & Panic status row */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AcesLogo size={34} className="shrink-0" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h1 className="text-[16px] font-extrabold tracking-tight leading-tight truncate">
+                      {entry?.name || `Team #${teamId}`}
+                    </h1>
+                    {mySquad?.activeChip && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#F59E0B] text-[#22002E] font-mono text-[9px] font-black uppercase shrink-0">
+                        {formatChip(mySquad.activeChip)}
+                      </span>
+                    )}
                   </div>
-                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
-                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Safety</div>
-                    <div
-                      className={`font-mono text-[17px] font-extrabold tabular-nums leading-tight ${
-                        safetyDelta >= 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'
-                      }`}
-                    >
-                      {safetyDelta >= 0 ? `+${safetyDelta.toFixed(1)}` : safetyDelta.toFixed(1)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white/10 border border-white/15 px-1 py-1.5 text-center">
-                    <div className="text-[9px] font-bold uppercase tracking-wide text-white/65">Total</div>
-                    <div className="font-mono text-[15px] font-extrabold tabular-nums leading-tight">
-                      {formatRank(provOverallTotal)}
-                    </div>
+                  <div className="font-mono text-[10.5px] font-bold text-white/65 tabular-nums truncate">
+                    OR {formatRank(entry?.summary_overall_rank)} •{' '}
+                    {mySquad ? `${mySquad.playedCount}/${mySquad.effectiveCount} Played` : '—'}
                   </div>
                 </div>
-              </>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap()
+                  setShowPanicModal(true)
+                }}
+                aria-label={`Open Panic Room (${activePanicAlerts.length} alerts)`}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold border shrink-0 cursor-pointer transition-transform active:scale-95 ${
+                  activePanicAlerts.length > 0
+                    ? 'bg-gradient-to-r from-[#FFDAD6] to-[#FEF3C7] text-[#93000A] border-[#EF4444]'
+                    : 'bg-white/10 text-[#00FF87] border-[#00FF87]/40'
+                }`}
+              >
+                <ShieldAlert size={11} />
+                <span>{activePanicAlerts.length > 0 ? `PANIC (${activePanicAlerts.length})` : 'ALL CLEAR'}</span>
+              </button>
+            </div>
+
+            {/* Sleek 3-column telemetry bar */}
+            {mySquad && (
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="rounded-xl bg-white/[0.08] border border-white/10 px-1.5 py-1.5 text-center">
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-white/60">Live Pts</div>
+                  <div className="font-mono text-[17px] font-extrabold tabular-nums leading-tight">
+                    {mySquad.netPoints}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.08] border border-white/10 px-1.5 py-1.5 text-center">
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-white/60">
+                    {activeLeagueId === '314' ? 'vs Top 50' : 'vs League'}
+                  </div>
+                  <div
+                    className={`font-mono text-[16px] font-extrabold tabular-nums leading-tight ${
+                      eoData?.sampleSize > 0
+                        ? safetyDelta >= 0
+                          ? 'text-[#00FF87]'
+                          : 'text-[#FF2882]'
+                        : 'text-white/60'
+                    }`}
+                  >
+                    {eoData?.sampleSize > 0
+                      ? safetyDelta >= 0
+                        ? `+${safetyDelta.toFixed(1)}`
+                        : safetyDelta.toFixed(1)
+                      : '—'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.08] border border-white/10 px-1.5 py-1.5 text-center">
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-white/60">Total</div>
+                  <div className="font-mono text-[15px] font-extrabold tabular-nums leading-tight">
+                    {formatRank(provOverallTotal)}
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </header>
@@ -1492,7 +1521,7 @@ export default function App() {
             setShowCopilot(true)
           }}
           aria-label="Open AcesFL AI Copilot"
-          className="copilot-orb fixed bottom-20 right-4 z-40 w-12 h-12 rounded-full flex items-center justify-center text-[#00FF87] border-2 border-white/80 cursor-pointer transition-transform active:scale-95"
+          className="copilot-orb fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 w-12 h-12 rounded-full flex items-center justify-center text-[#00FF87] border-2 border-white/80 cursor-pointer transition-transform active:scale-95"
         >
           <Sparkles size={21} />
         </button>
@@ -1557,9 +1586,12 @@ export default function App() {
           <LazyPanicRoomModal
             open
             alerts={panicAlerts}
+            feedItems={notificationFeed}
             minutesToDeadline={minutesToDeadline}
             dismissedIds={dismissedPanicIds}
             onDismissAlert={(id) => setDismissedPanicIds((prev) => new Set([...prev, id]))}
+            onClearFeed={() => setNotificationFeed([])}
+            onOpenSettings={() => setShowSettingsModal(true)}
             onClose={() => setShowPanicModal(false)}
             onNavigate={(target) => {
               if (target === 'planner') {
