@@ -6,6 +6,8 @@ interface AppErrorBoundaryProps {
 
 interface AppErrorBoundaryState {
   hasError: boolean
+  errorMessage: string | null
+  componentStack: string | null
   repairing: boolean
   recoveryError: string | null
 }
@@ -13,16 +15,22 @@ interface AppErrorBoundaryState {
 export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
   state: AppErrorBoundaryState = {
     hasError: false,
+    errorMessage: null,
+    componentStack: null,
     repairing: false,
     recoveryError: null,
   }
 
-  static getDerivedStateFromError(): Partial<AppErrorBoundaryState> {
-    return { hasError: true }
+  static getDerivedStateFromError(error: Error): Partial<AppErrorBoundaryState> {
+    return {
+      hasError: true,
+      errorMessage: `${error.name}: ${error.message}`,
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('AcesFL failed to render', error, info.componentStack)
+    this.setState({ componentStack: info.componentStack })
   }
 
   private repairAndReload = async () => {
@@ -72,6 +80,14 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             A page error stopped the app from rendering. You can retry, or reset AcesFL’s saved data
             and cached app files. Resetting removes your saved Team ID and preferences.
           </p>
+          {(this.state.errorMessage || this.state.componentStack) && (
+            <details className="mt-4 rounded-lg border border-white/15 p-3 text-left">
+              <summary className="cursor-pointer text-sm font-semibold">Error details</summary>
+              <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-[#FF8EAD]">
+                {[this.state.errorMessage, this.state.componentStack].filter(Boolean).join('\n')}
+              </pre>
+            </details>
+          )}
           {this.state.recoveryError && (
             <p className="mt-3 text-sm text-[#FF8EAD]" role="status">
               Reset failed: {this.state.recoveryError}
