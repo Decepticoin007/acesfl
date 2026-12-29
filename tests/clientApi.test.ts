@@ -8,6 +8,8 @@ import {
   fplApi,
   checkAndClearStaleSeasonCache,
   clearPriorGameweekTransferCost,
+  readLastKnownGoodSnapshot,
+  writeLastKnownGoodSnapshot,
 } from '../src/lib/fplApi'
 
 const store = new Map<string, string>()
@@ -33,6 +35,23 @@ function json(body: any, status = 200) {
 }
 
 describe('fplApi picks helpers', () => {
+  it('stores a last-known-good snapshot and expires it after seven days', () => {
+    const savedAt = Date.parse('2026-12-29T00:00:00Z')
+    expect(writeLastKnownGoodSnapshot('test_v1', { events: [{ id: 18 }] }, savedAt)).toBe(true)
+    expect(readLastKnownGoodSnapshot('test_v1', savedAt + 60_000)).toEqual({
+      data: { events: [{ id: 18 }] },
+      savedAt,
+    })
+    expect(readLastKnownGoodSnapshot('test_v1', savedAt + 8 * 24 * 60 * 60 * 1000)).toBeNull()
+    expect(store.has('acesfl_snapshot_test_v1')).toBe(false)
+  })
+
+  it('discards malformed last-known-good snapshots', () => {
+    store.set('acesfl_snapshot_broken_v1', '{')
+    expect(readLastKnownGoodSnapshot('broken_v1')).toBeNull()
+    expect(store.has('acesfl_snapshot_broken_v1')).toBe(false)
+  })
+
   it('getEntryPicksSafe walks back across 404s to the latest available GW', async () => {
     const calls: string[] = []
     vi.stubGlobal(
@@ -228,6 +247,7 @@ describe('fplApi picks helpers', () => {
     store.set('acesfl_gw_snapshot_17', 'x')
     store.set('acesfl_calib_17', 'y')
     store.set('acesfl_chip_cache_v1', 'z')
+    store.set('acesfl_snapshot_team_123_v1', 'saved')
     store.set('unrelated_key', 'keep')
     const bootstrap = {
       events: [{ deadline_time: '2026-08-21T17:30:00Z' }],
@@ -242,6 +262,7 @@ describe('fplApi picks helpers', () => {
     expect(store.has('acesfl_gw_snapshot_17')).toBe(false)
     expect(store.has('acesfl_calib_17')).toBe(false)
     expect(store.has('acesfl_chip_cache_v1')).toBe(false)
+    expect(store.has('acesfl_snapshot_team_123_v1')).toBe(false)
     expect(store.get('unrelated_key')).toBe('keep')
   })
 })

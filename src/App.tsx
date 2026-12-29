@@ -10,7 +10,13 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { checkAndClearStaleSeasonCache, clearPriorGameweekTransferCost, fplApi } from './lib/fplApi'
+import {
+  checkAndClearStaleSeasonCache,
+  clearPriorGameweekTransferCost,
+  fplApi,
+  readLastKnownGoodSnapshot,
+  writeLastKnownGoodSnapshot,
+} from './lib/fplApi'
 import { isApkAvailable } from './lib/apk'
 import {
   buildIndex,
@@ -93,6 +99,15 @@ const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
 const CHIP_CACHE_KEY = 'acesfl_chip_cache_v1'
 const CHIP_CACHE_TTL_MS = 15 * 60_000
 
+function formatSnapshotTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function gwOptionLabel(ev: any): string {
   if (ev.finished) return `GW${ev.id} (Ended)`
   if (ev.is_current) return `GW${ev.id} (Live)`
@@ -147,6 +162,11 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now())
   const [lastSuccessfulLiveUpdate, setLastSuccessfulLiveUpdate] = useState<number | null>(null)
   const [liveUpdateFailed, setLiveUpdateFailed] = useState(false)
+  const [coreSnapshotAt, setCoreSnapshotAt] = useState<number | null>(null)
+  const [teamSnapshotStatus, setTeamSnapshotStatus] = useState<{
+    savedAt: number | null
+    picksGw: number | null
+  } | null>(null)
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
@@ -265,24 +285,68 @@ export default function App() {
     }
   }, [anyOverlayOpen])
 
-  // Fetch core bootstrap, all fixtures, intel feed & predicted lineups
+  // Fetch core bootstrap, all fixtures, intel feed & predicted lineups.
   useEffect(() => {
     let active = true
     async function init() {
-      try {
-        const [bs, allFx] = await Promise.all([fplApi.getBootstrap(), fplApi.getFixtures()])
-        if (!active) return
-        checkAndClearStaleSeasonCache(bs)
-        setBootstrap(bs)
-        setAllFixtures(allFx || [])
-        const cur = resolveDisplayGw(bs.events)
-        if (cur) setSelectedGw(cur.id)
-        setError(null)
-      } catch (err: any) {
-        if (active) setError(`Could not reach official FPL API: ${err?.message || 'network error'}`)
-      } finally {
-        if (active) setLoadingCore(false)
+      const [bootstrapResult, fixturesResult] = await Promise.allSettled([
+        fplApi.getBootstrap(),
+        fplApi.getFixtures(),
+      ])
+      if (!active) return
+
+      const freshBootstrap =
+        bootstrapResult.status === 'fulfilled' &&
+        Array.isArray(bootstrapResult.value?.events) &&
+        Array.isArray(bootstrapResult.value?.elements)
+          ? bootstrapResult.value
+          : null
+      const freshFixtures =
+        fixturesResult.status === 'fulfilled' && Array.isArray(fixturesResult.value)
+          ? fixturesResult.value
+          : null
+      if (freshBootstrap) {
+        checkAndClearStaleSeasonCache(freshBootstrap)
+        writeLastKnownGoodSnapshot('bootstrap_v1', freshBootstrap)
       }
+      if (freshFixtures) writeLastKnownGoodSnapshot('fixtures_all_v1', freshFixtures)
+
+      const cachedBootstrap = freshBootstrap
+        ? null
+        : readLastKnownGoodSnapshot('bootstrap_v1')
+      const cachedFixtures = freshFixtures
+        ? null
+        : readLastKnownGoodSnapshot('fixtures_all_v1')
+      const bootstrap = freshBootstrap || cachedBootstrap?.data || null
+      const allFixtures = freshFixtures || cachedFixtures?.data || null
+
+      if (bootstrap) {
+        setBootstrap(bootstrap)
+        const cur = resolveDisplayGw(bootstrap.events)
+        if (cur) setSelectedGw(cur.id)
+      }
+      if (Array.isArray(allFixtures)) setAllFixtures(allFixtures)
+
+      const usedSnapshotTimes = [
+        !freshBootstrap ? cachedBootstrap?.savedAt : null,
+        !freshFixtures ? cachedFixtures?.savedAt : null,
+      ].filter((timestamp): timestamp is number => timestamp != null)
+      setCoreSnapshotAt(usedSnapshotTimes.length ? Math.min(...usedSnapshotTimes) : null)
+
+      const failedSources = [
+        !freshBootstrap && `bootstrap${cachedBootstrap ? '' : ' (no saved copy)'}`,
+        !freshFixtures && `fixtures${cachedFixtures ? '' : ' (no saved copy)'}`,
+      ].filter(Boolean)
+      if (failedSources.length) {
+        setError(
+          `Could not refresh FPL ${failedSources.join(' and ')}. ${
+            usedSnapshotTimes.length ? 'Showing saved data where available.' : 'Retry when the service is available.'
+          }`
+        )
+      } else {
+        setError(null)
+      }
+      setLoadingCore(false)
     }
     init()
 
@@ -311,18 +375,58 @@ export default function App() {
     const token = ++gwReqRef.current
     if (!silent) setRefreshing(true)
     try {
-      const [live, fx] = await Promise.all([fplApi.getLive(gw), fplApi.getFixtures(gw)])
+      const [liveResult, fixturesResult] = await Promise.allSettled([
+        fplApi.getLive(gw),
+        fplApi.getFixtures(gw),
+      ])
       if (gwReqRef.current !== token) return
-      setLiveData(live)
-      setFixtures(fx || [])
-      setLastSuccessfulLiveUpdate(Date.now())
-      setLiveUpdateFailed(false)
-      setError(null)
-    } catch (err: any) {
-      if (gwReqRef.current === token) {
+
+      const freshLive =
+        liveResult.status === 'fulfilled' && Array.isArray(liveResult.value?.elements)
+          ? liveResult.value
+          : null
+      const freshFixtures =
+        fixturesResult.status === 'fulfilled' && Array.isArray(fixturesResult.value)
+          ? fixturesResult.value
+          : null
+
+      if (freshLive && freshFixtures) {
+        const updatedAt = Date.now()
+        setLiveData(freshLive)
+        setFixtures(freshFixtures)
+        writeLastKnownGoodSnapshot(
+          `live_gw_${gw}_v1`,
+          { live: freshLive, fixtures: freshFixtures },
+          updatedAt
+        )
+        setLastSuccessfulLiveUpdate(updatedAt)
+        setLiveUpdateFailed(false)
+        setError(null)
+      } else {
+        const cached = readLastKnownGoodSnapshot(`live_gw_${gw}_v1`)
+        const cachedLive = cached?.data?.live
+        const cachedFixtures = cached?.data?.fixtures
+        const hasCachedLive = Array.isArray(cachedLive?.elements) && Array.isArray(cachedFixtures)
+        if (hasCachedLive) {
+          setLiveData(cachedLive)
+          setFixtures(cachedFixtures)
+          setLastSuccessfulLiveUpdate(cached.savedAt)
+        }
         setLiveUpdateFailed(true)
+        const failure =
+          liveResult.status === 'rejected'
+            ? liveResult.reason
+            : fixturesResult.status === 'rejected'
+            ? fixturesResult.reason
+            : new Error('FPL returned an invalid live-data response')
         if (!silent) {
-          setError(`Live data error for GW${gw}: ${err?.message || 'network error'}`)
+          setError(
+            `Live data error for GW${gw}: ${failure?.message || 'network error'}${
+              hasCachedLive
+                ? ` · Showing saved GW${gw} data from ${formatSnapshotTime(cached.savedAt)}.`
+                : ''
+            }`
+          )
         }
       }
     } finally {
@@ -341,31 +445,98 @@ export default function App() {
       if (!id || !gw) return
       const token = ++teamReqRef.current
       setLoadingTeam(true)
+      setTeamSnapshotStatus(null)
       try {
         // Entry must exist, but picks can 404 before a gameweek opens (pre-season/future GW).
-        const [ent, picksRes, hist, transfers] = await Promise.all([
+        const [entryResult, picksResult, historyResult, transfersResult] = await Promise.allSettled([
           fplApi.getEntry(id),
-          fplApi.getEntryPicksSafe(id, gw).catch(() => ({ picks: null, gw })),
-          fplApi.getEntryHistory(id).catch(() => null),
-          fplApi.getEntryTransfers(id).catch(() => []),
+          fplApi.getEntryPicksSafe(id, gw),
+          fplApi.getEntryHistory(id),
+          fplApi.getEntryTransfers(id),
         ])
         if (teamReqRef.current !== token) return
-        setEntry(ent)
+        if (entryResult.status === 'rejected' && entryResult.reason?.status === 404) {
+          throw entryResult.reason
+        }
+
+        const snapshotName = `team_${id}_v1`
+        const cached = readLastKnownGoodSnapshot(snapshotName)
+        const cachedTeam = cached?.data
+        const entry = entryResult.status === 'fulfilled' ? entryResult.value : cachedTeam?.entry
+        if (!entry) {
+          throw entryResult.status === 'rejected'
+            ? entryResult.reason
+            : new Error(`No valid team data is available for ID ${id}.`)
+        }
+
+        let usedSnapshot = entryResult.status === 'rejected'
+        const freshPicks = picksResult.status === 'fulfilled' ? picksResult.value : null
+        const cachedPicks = cachedTeam?.picksRes
+        const picksRes =
+          freshPicks?.picks || !cachedPicks?.picks
+            ? freshPicks || cachedPicks || { picks: null, gw }
+            : cachedPicks
+        if (
+          picksResult.status === 'rejected' ||
+          (!freshPicks?.picks && Boolean(cachedPicks?.picks))
+        ) {
+          usedSnapshot = true
+        }
+
+        const history =
+          historyResult.status === 'fulfilled' && historyResult.value
+            ? historyResult.value
+            : cachedTeam?.history ?? null
+        const transfers =
+          transfersResult.status === 'fulfilled' && Array.isArray(transfersResult.value)
+            ? transfersResult.value
+            : cachedTeam?.transfers ?? []
+        if (
+          (historyResult.status !== 'fulfilled' || !historyResult.value) ||
+          transfersResult.status !== 'fulfilled'
+        ) {
+          usedSnapshot = true
+        }
+
+        if (
+          !usedSnapshot &&
+          entryResult.status === 'fulfilled' &&
+          picksResult.status === 'fulfilled' &&
+          historyResult.status === 'fulfilled' &&
+          transfersResult.status === 'fulfilled' &&
+          historyResult.value &&
+          Array.isArray(transfersResult.value)
+        ) {
+          writeLastKnownGoodSnapshot(snapshotName, {
+            entry,
+            picksRes: freshPicks,
+            history: historyResult.value,
+            transfers: transfersResult.value,
+          })
+        }
+
+        setTeamSnapshotStatus(
+          usedSnapshot
+            ? { savedAt: cached?.savedAt ?? null, picksGw: picksRes?.gw ?? cachedPicks?.gw ?? null }
+            : null
+        )
+        setEntry(entry)
         setMyPicks(clearPriorGameweekTransferCost(picksRes.picks, gw, picksRes.gw))
         setPicksGw(picksRes.picks ? picksRes.gw : null)
-        setEntryHistory(hist)
+        setEntryHistory(history)
         setEntryTransfers(Array.isArray(transfers) ? transfers : [])
         const nextPlanGw = nextGwId || gw
-        setFreeTransfers(estimateFreeTransfers(hist, nextPlanGw))
+        setFreeTransfers(estimateFreeTransfers(history, nextPlanGw))
         setSimOverrides({})
         setError(null)
 
         const storedLeague = localStorage.getItem(STORAGE_LEAGUE_KEY)
         if (!storedLeague) {
-          setActiveLeagueId(pickDefaultLeagueId(ent))
+          setActiveLeagueId(pickDefaultLeagueId(entry))
         }
       } catch (err: any) {
         if (teamReqRef.current !== token) return
+        setTeamSnapshotStatus(null)
         setEntry(null)
         setMyPicks(null)
         setPicksGw(null)
@@ -1070,11 +1241,31 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="px-2.5 pt-2 flex-1 flex flex-col gap-3">
+        {coreSnapshotAt != null && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/50 px-3 py-2 text-[11px] font-semibold"
+          >
+            Offline snapshot: reference data was saved {formatSnapshotTime(coreSnapshotAt)}. Fixtures and player data may be stale.
+          </div>
+        )}
+        {teamSnapshotStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/50 px-3 py-2 text-[11px] font-semibold"
+          >
+            {teamSnapshotStatus.savedAt
+              ? `Showing saved manager data from ${formatSnapshotTime(teamSnapshotStatus.savedAt)}${teamSnapshotStatus.picksGw ? `; picks are from GW${teamSnapshotStatus.picksGw}` : ''}.`
+              : 'Some manager data could not be refreshed; no saved copy was available for those fields.'}
+          </div>
+        )}
         {error && (
           <div className="rounded-2xl bg-[#FF2882]/15 border border-[#FF2882] px-3 py-2 text-[12px] font-bold flex items-center justify-between gap-2">
             <span>{error}</span>
             <span className="flex items-center gap-2 shrink-0">
-              {(!bootstrap || !entry) && (
+              {(!bootstrap || !entry || coreSnapshotAt != null || teamSnapshotStatus != null) && (
                 <button
                   type="button"
                   onClick={() => {
