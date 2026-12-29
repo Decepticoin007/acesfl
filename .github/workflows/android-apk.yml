@@ -55,12 +55,13 @@ jobs:
         run: npx cap sync android
 
       - name: Restore release keystore (optional)
-        if: ${{ secrets.ACESFL_KEYSTORE_BASE64 != '' }}
         env:
           ACESFL_KEYSTORE_BASE64: ${{ secrets.ACESFL_KEYSTORE_BASE64 }}
         run: |
-          echo "$ACESFL_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/acesfl-release.jks"
-          echo "ACESFL_KEYSTORE_FILE=$RUNNER_TEMP/acesfl-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$ACESFL_KEYSTORE_BASE64" ]; then
+            echo "$ACESFL_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/acesfl-release.jks"
+            echo "ACESFL_KEYSTORE_FILE=$RUNNER_TEMP/acesfl-release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Build APK
         env:
