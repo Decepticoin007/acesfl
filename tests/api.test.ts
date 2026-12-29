@@ -607,6 +607,25 @@ describe('fpl proxy handler', () => {
     expect(state.body).toBe(JSON.stringify({ events: [] }))
   })
 
+  it('coalesces identical concurrent upstream requests', async () => {
+    const fetchMock = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      return textResponse(JSON.stringify({ entry: 123 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const first = createRes()
+    const second = createRes()
+
+    await Promise.all([
+      fplHandler({ method: 'GET', query: { path: 'entry/123/' } }, first.res),
+      fplHandler({ method: 'GET', query: { path: 'entry/123/' } }, second.res),
+    ])
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(first.state.body).toBe(JSON.stringify({ entry: 123 }))
+    expect(second.state.body).toBe(JSON.stringify({ entry: 123 }))
+  })
+
   it('returns upstream status with no-store cache when retries are exhausted', async () => {
     vi.stubGlobal(
       'fetch',
@@ -666,6 +685,30 @@ describe('cloudflare worker parity', () => {
     const batchBody: any = await batchRes.json()
     expect(batchBody.count).toBe(1)
     expect(batchBody.picks['7'].picks[0].element).toBe(9)
+  })
+
+  it('caches successful public responses at the edge and reuses them', async () => {
+    const cacheStore = new Map<string, Response>()
+    const edgeCache = {
+      match: vi.fn(async (request: Request) => cacheStore.get(request.url)?.clone()),
+      put: vi.fn(async (request: Request, response: Response) => {
+        cacheStore.set(request.url, response.clone())
+      }),
+    }
+    vi.stubGlobal('caches', { default: edgeCache })
+    const fetchMock = vi.fn(async () => jsonResponse({ events: [{ id: 18 }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const url = 'https://worker.test/api/fpl/bootstrap-static/'
+
+    const first = await worker.fetch(new Request(url))
+    expect(first.headers.get('cache-control')).toContain('s-maxage=120')
+    expect(await first.json()).toEqual({ events: [{ id: 18 }] })
+
+    const second = await worker.fetch(new Request(url))
+    expect(await second.json()).toEqual({ events: [{ id: 18 }] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(edgeCache.put).toHaveBeenCalledTimes(1)
+    expect(cacheStore.get(url)?.headers.get('cache-control')).toBe('public, max-age=120')
   })
 
   it('returns 502 instead of crashing when a handler throws', async () => {

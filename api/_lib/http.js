@@ -44,13 +44,14 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
 }
 
 const RETRYABLE_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504])
+const inFlightFplRequests = new Map()
 
 /**
  * Fetches a path under the public FPL API with bounded timeouts and retries for
  * transient upstream responses (FPL occasionally returns 403 to datacenter IPs).
  * Returns the last upstream Response; throws only if every attempt threw.
  */
-export async function fetchFplWithRetry(subPath, options = {}) {
+async function fetchFplWithRetryUnshared(subPath, options) {
   const {
     timeoutMs = 3500,
     retries = 1,
@@ -86,4 +87,29 @@ export async function fetchFplWithRetry(subPath, options = {}) {
 
   if (lastResponse) return lastResponse
   throw lastError || new Error('FPL upstream unavailable')
+}
+
+export async function fetchFplWithRetry(subPath, options = {}) {
+  if (options.deadline) return fetchFplWithRetryUnshared(subPath, options)
+
+  const headers = options.headers || FPL_HEADERS
+  const headerEntries = [...new Headers(headers).entries()].sort(([a], [b]) => a.localeCompare(b))
+  const key = JSON.stringify([
+    subPath,
+    options.timeoutMs ?? 3500,
+    options.retries ?? 1,
+    options.retryDelayMs ?? 250,
+    headerEntries,
+  ])
+  let request = inFlightFplRequests.get(key)
+  if (!request) {
+    request = fetchFplWithRetryUnshared(subPath, options)
+    inFlightFplRequests.set(key, request)
+  }
+
+  try {
+    return (await request).clone()
+  } finally {
+    if (inFlightFplRequests.get(key) === request) inFlightFplRequests.delete(key)
+  }
 }
