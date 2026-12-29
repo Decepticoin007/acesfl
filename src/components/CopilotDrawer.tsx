@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bot, Send, Settings, Shield, Sparkles, Swords, X } from 'lucide-react'
 import { computeCaptaincyLeverage, type StrategyMode } from '../lib/transferEngine'
 import { formatPrice } from '../utils/clubColors'
@@ -90,10 +90,10 @@ async function askByoLlm(question: string, ctx: any, mode: StrategyMode, provide
   const sys = `You are AcesFL Copilot (${mode.toUpperCase()} mode). Answer strictly using this live quantitative JSON:\n${JSON.stringify(payload)}`
   if (provider === 'gemini') {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `${sys}\n\nUser: ${question}` }] }] }),
       }
     )
@@ -153,8 +153,16 @@ export function CopilotDrawer({
   ])
   const [showKeyBox, setShowKeyBox] = useState(false)
   const [provider, setProvider] = useState(() => localStorage.getItem(STORAGE_AI_PROVIDER) || 'local')
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem(STORAGE_AI_KEY) || '')
+  const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem(STORAGE_AI_KEY)
+    } catch (error) {
+      console.warn('Could not remove a previously saved AI key', error)
+    }
+  }, [])
 
   useEscapeKey(onClose, open)
   if (!open) return null
@@ -277,11 +285,10 @@ export function CopilotDrawer({
               {provider !== 'local' && (
                 <input
                   type="password"
-                  placeholder="Paste API key (stored locally)"
+                  placeholder="Paste API key (kept for this session)"
                   value={apiKey}
                   onChange={(e) => {
                     setApiKey(e.target.value)
-                    localStorage.setItem(STORAGE_AI_KEY, e.target.value)
                   }}
                   className="rounded-lg border border-[var(--aces-card-border)] bg-transparent px-2.5 py-1.5 font-mono"
                 />

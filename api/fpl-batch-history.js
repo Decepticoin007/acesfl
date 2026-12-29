@@ -33,6 +33,7 @@ export async function fetchHistoriesBatch(
   const deadline = Date.now() + deadlineMs
   const histories = {}
   const unavailable = new Set()
+  const missing = new Set()
   let answered = 0
   let cursor = 0
 
@@ -55,6 +56,7 @@ export async function fetchHistoriesBatch(
         } else if (upstream.status === 404) {
           // Unknown manager; nothing to show for this entry.
           answered++
+          missing.add(id)
         } else {
           unavailable.add(id)
         }
@@ -67,7 +69,7 @@ export async function fetchHistoriesBatch(
   if (answered === 0) {
     throw new Error('Batch history upstream unavailable')
   }
-  return { histories, unavailable: [...unavailable] }
+  return { histories, unavailable: [...unavailable], missing: [...missing] }
 }
 
 export default async function handler(req, res) {
@@ -88,12 +90,13 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { histories, unavailable } = await fetchHistoriesBatch(ids)
+    const { histories, unavailable, missing } = await fetchHistoriesBatch(ids)
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
     return res.status(200).json({
       count: Object.keys(histories).length,
       histories,
       unavailable,
+      missing,
     })
   } catch {
     res.setHeader('Cache-Control', 'no-store')

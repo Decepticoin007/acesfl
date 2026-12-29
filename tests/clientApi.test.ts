@@ -193,6 +193,28 @@ describe('fplApi picks helpers', () => {
     ])
   })
 
+  it('stops pagination when FPL repeats the same page while reporting more results', async () => {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url)
+        return json({
+          league: { id: 42 },
+          standings: {
+            has_next: true,
+            results: [{ entry: 50 }],
+          },
+        })
+      })
+    )
+
+    await expect(fplApi.getClassicLeagueAllPages('42')).rejects.toThrow(
+      'Mini-league standings repeated page 2'
+    )
+    expect(calls).toHaveLength(2)
+  })
+
   it('chunks more than 50 manager picks into complete batches', async () => {
     const calls: string[] = []
     vi.stubGlobal(

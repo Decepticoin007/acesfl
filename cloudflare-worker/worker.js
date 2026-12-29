@@ -12,12 +12,22 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 }
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+}
 const inFlightRequests = new Map()
 
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+    },
   })
 }
 
@@ -35,7 +45,7 @@ function buildQuery(url) {
 
 function createAdapterRes() {
   let statusCode = 200
-  const headers = new Headers()
+  const headers = new Headers({ ...CORS_HEADERS, ...SECURITY_HEADERS })
   const respond = (body) => {
     const nullBody = statusCode === 204 || statusCode === 205 || statusCode === 304
     return new Response(nullBody ? null : body ?? '', { status: statusCode, headers })
@@ -73,7 +83,11 @@ async function route(request) {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
-      headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' },
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Access-Control-Max-Age': '86400',
+      },
     })
   }
   if (request.method !== 'GET') {
