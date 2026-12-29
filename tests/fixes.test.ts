@@ -10,6 +10,7 @@ import { estimateFreeTransfers } from '../src/lib/xpEngine.js'
 import { fetchPermanentPicks, permanentTransfers } from '../src/lib/planSquad'
 import { computeSeasonAverage, solveRetrospectiveHindsight } from '../src/lib/optimalLineup'
 import { formatLiveUpdateStatus } from '../src/lib/liveUpdateStatus'
+import { getPlayerPhotoUrls } from '../src/lib/playerPhoto'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -18,6 +19,22 @@ globalThis.localStorage = {
   removeItem: (k: string) => void store.delete(k),
 } as any
 beforeEach(() => store.clear())
+
+describe('player portrait sources', () => {
+  it('tries standard and high-resolution official portraits for FPL photo IDs', () => {
+    expect(getPlayerPhotoUrls('122106.jpg')).toEqual([
+      'https://resources.premierleague.com/premierleague/photos/players/110x140/p122106.png',
+      'https://resources.premierleague.com/premierleague/photos/players/250x250/p122106.png',
+    ])
+  })
+
+  it('uses an absolute photo URL first and does not invent a URL from malformed photo data', () => {
+    expect(getPlayerPhotoUrls('https://images.example/player.png', 123)).toEqual([
+      'https://images.example/player.png',
+    ])
+    expect(getPlayerPhotoUrls('unknown.jpg')).toEqual([])
+  })
+})
 
 describe('live update status', () => {
   it('reports when live data has never synced successfully', () => {
