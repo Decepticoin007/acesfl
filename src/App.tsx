@@ -1233,7 +1233,6 @@ export default function App() {
                   chipRecs={chipRecs}
                   chipRoadmap={chipRoadmap}
                   plannerDecision={plannerDecision}
-                  priceData={priceData}
                   freeTransfers={freeTransfers}
                   onChangeFreeTransfers={setFreeTransfers}
                   bankTenths={bankTenths}
