@@ -614,7 +614,7 @@ jobs:
 # Optional. Leave empty to use the same-origin /api/fpl proxy.
 VITE_FPL_PROXY_BASE=
 # Used by native (Capacitor) builds to reach the hosted proxy.
-VITE_REMOTE_API_ORIGIN=https://fpl-command-e9w6.vercel.app
+VITE_REMOTE_API_ORIGIN=https://acesfl.vercel.app
 ```
 
 3. **React error boundary.** Wrap `<App />` in `src/main.jsx` with a small class component that shows "Something went wrong. Reload" instead of a blank screen. Do not add a dependency.
@@ -746,8 +746,8 @@ PATCHES = [
     (
         "L-01",
         "src/lib/fplApi.js",
-        "const REMOTE_API_ORIGIN = 'https://fpl-command-e9w6.vercel.app'",
-        "const REMOTE_API_ORIGIN = import.meta.env.VITE_REMOTE_API_ORIGIN || 'https://fpl-command-e9w6.vercel.app'",
+        "const REMOTE_API_ORIGIN = 'https://acesfl.vercel.app'",
+        "const REMOTE_API_ORIGIN = import.meta.env.VITE_REMOTE_API_ORIGIN || 'https://acesfl.vercel.app'",
     ),
 ]
 # M-01 (Copilot key) is deliberately NOT here: removing ?key= without adding the header

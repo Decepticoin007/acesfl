@@ -1,7 +1,7 @@
 // Client for the official public FPL API + AcesFL zero-cost serverless routes.
 import { Capacitor } from '@capacitor/core'
 
-const REMOTE_API_ORIGIN = 'https://fpl-command-e9w6.vercel.app'
+const REMOTE_API_ORIGIN = 'https://acesfl.vercel.app'
 
 function isNativeApp() {
   try {

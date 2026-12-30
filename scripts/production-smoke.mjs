@@ -1,6 +1,6 @@
 const endpoint =
   process.env.FPL_SMOKE_URL ||
-  'https://fpl-command-e9w6.vercel.app/api/fpl/bootstrap-static/'
+  'https://acesfl.vercel.app/api/fpl/bootstrap-static/'
 
 const controller = new AbortController()
 const timeout = setTimeout(() => controller.abort(), 15_000)
