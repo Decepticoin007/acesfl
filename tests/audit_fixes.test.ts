@@ -1,9 +1,10 @@
 // AUDIT ACESFL-AUDIT-2026-12-30 regression tests. Each test names the finding it guards.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { evaluateSquad, buildIndex, computeEffectiveOwnership } from '../src/lib/liveEngine'
 import { computeLiveCsWipeoutRisk } from '../src/lib/quantEngine'
 import { analyzeNewsSignals } from '../api/predicted-lineups'
 import { squadSellingBudget } from '../src/lib/optimizer'
+import { computeSellPrice } from '../src/lib/transferEngine'
 
 function squadFixture({ omitFromLive = [], omitFromIndex = [], dnp = [], bench = null } = {}) {
   const elements = [
@@ -147,5 +148,42 @@ describe('F-EO-01 effective ownership is pre-deadline and counts benched owners'
     const vice = eo.rows.find((r) => r.id === 402)
     expect(vice.ownedPct).toBeCloseTo(100, 5) // owned by both, including the benched manager
     expect(vice.eo).toBeCloseTo(50, 5)        // (1 + 0) / 2
+  })
+})
+
+describe('F-TEST-01 computeSellPrice', () => {
+  it('gives half the profit when the price rose', () => {
+    expect(computeSellPrice({ purchase_price: 50 }, { id: 1, now_cost: 60 }, [])).toBe(55)
+  })
+  it('never loses value when the price fell', () => {
+    expect(computeSellPrice({ purchase_price: 50 }, { id: 1, now_cost: 45 }, [])).toBe(45)
+  })
+  it('falls back to the current price when purchase price is unavailable', () => {
+    expect(computeSellPrice({}, { id: 1, now_cost: 45 }, [])).toBe(45)
+  })
+  it('uses selling_price from the picks payload when supplied', () => {
+    expect(computeSellPrice({ selling_price: 57, purchase_price: 50 }, { id: 1, now_cost: 60 }, [])).toBe(57)
+  })
+})
+
+describe('F-TEST-01 shareGeneratedImage web fallback', () => {
+  it('falls back to a direct PNG download when navigator.share is missing', async () => {
+    const click = vi.fn()
+    const anchor: any = { href: '', download: '', click, remove: vi.fn() }
+    vi.stubGlobal('document', {
+      createElement: () => anchor,
+      body: { appendChild: vi.fn() },
+    })
+    vi.stubGlobal('navigator', { canShare: undefined, share: undefined })
+    vi.stubGlobal('fetch', vi.fn(async () => ({ blob: async () => new Blob(['x'], { type: 'image/png' }) })))
+    try {
+      const { shareGeneratedImage } = await import('../src/lib/capacitorBridge')
+      const result = await shareGeneratedImage('data:image/png;base64,iVBOR', 'Card', 'text')
+      expect(result).toBe('download')
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(anchor.download).toMatch(/^acesfl-.*\.png$/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

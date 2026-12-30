@@ -1,3 +1,4 @@
+// @ts-check
 // Real-Time Live Auto-Sub Engine + 70th-Minute Clean Sheet Wipeout Risk Enrichment
 import { evaluateSquad } from './liveEngine.js'
 import { computeLiveCsWipeoutRisk, type MatchProbabilities } from './quantEngine'

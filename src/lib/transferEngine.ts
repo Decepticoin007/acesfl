@@ -42,7 +42,7 @@ export interface CaptainLeverageRow {
  * Exact 50% FPL sell-on price calculation:
  * purchase_price + floor((now_cost - purchase_price) / 2) when now_cost > purchase_price, else now_cost
  */
-function computeSellPrice(
+export function computeSellPrice(
   pick: any,
   player: any,
   transfersList: any[] = []

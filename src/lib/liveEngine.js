@@ -1,3 +1,4 @@
+// @ts-check
 // Pure FPL 2026/27 Live Scoring, Provisional Bonus, DEFCON, Auto-Sub & EO Engine
 // All point values come from the shared official rules engine (game_config).
 import {

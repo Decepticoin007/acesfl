@@ -261,6 +261,35 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): 
   return { strengths, leagueAvgGoals }
 }
 
+// F-PROJ-02: wide sanity bound with visible logging instead of silent hard clamps.
+let cleanSheetClampHits = 0
+
+export function getCleanSheetClampHits(): number {
+  return cleanSheetClampHits
+}
+
+function clampCleanSheetProbability(value: number): number {
+  if (value < 0.01 || value > 0.9) {
+    cleanSheetClampHits += 1
+    const bounded = Math.max(0.01, Math.min(0.9, value))
+    console.warn(
+      `[F-PROJ-02] clean-sheet probability ${value.toFixed(4)} outside [0.01, 0.9]; clamped to ${bounded} (hit #${cleanSheetClampHits})`
+    )
+    // Record the clamp hit in the calibration log so it is never silent.
+    try {
+      const raw = readJson('acesfl_calib_v4') || {}
+      localStorage.setItem(
+        'acesfl_calib_v4',
+        JSON.stringify({ ...raw, clampHits: Number(raw.clampHits || 0) + 1 })
+      )
+    } catch {
+      // storage unavailable; the console warning above still records the hit
+    }
+    return bounded
+  }
+  return value
+}
+
 /**
  * Derives exact Dixon-Coles match scoreline & clean sheet probabilities for a fixture.
  */
@@ -310,8 +339,8 @@ export function computeMatchProbabilities(
     teamA: fixture.team_a,
     lambdaH: Math.round(lambdaH * 100) / 100,
     lambdaA: Math.round(lambdaA * 100) / 100,
-    pCsH: Math.max(0.05, Math.min(0.68, pCsH * inv)),
-    pCsA: Math.max(0.05, Math.min(0.65, pCsA * inv)),
+    pCsH: clampCleanSheetProbability(pCsH * inv),
+    pCsA: clampCleanSheetProbability(pCsA * inv),
     pHomeWin: pHomeWin * inv,
     pDraw: pDraw * inv,
     pAwayWin: pAwayWin * inv,

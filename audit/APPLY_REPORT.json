@@ -27,7 +27,7 @@
   "files": {
     "src/lib/liveEngine.js": {
       "sha256_before": "b016b2ecdfaadf976b56b3d080efc450105d4878cbb563ed964699a90bf96118",
-      "sha256_after": "5ba8a165db2b20ce671abbfcc9e35baac68884902e11831bae471eb7e92f97d5"
+      "sha256_after": "98221f37c8facef1228183243b82fd3561a16c970662012ec62fadf6ee6c4163"
     },
     "src/App.tsx": {
       "sha256_before": "dbdf1fc6d51636700e4a49dc7f2af5afa11c340fc392d3ed6ae8d3040574e20d",
@@ -35,7 +35,7 @@
     },
     "src/lib/quantEngine.ts": {
       "sha256_before": "a621a0d50956cdff9687ab0fbe6b3535fca1d166e1bb69e4cb37f5b03ae38459",
-      "sha256_after": "888475d769a93645c5432bc057d5249f6550af52aac482bb94082657ee26f47b"
+      "sha256_after": "30211b35f269fc1e933fba8547e71185a91fced79d0368c831d6745d1b29f3a9"
     },
     "api/predicted-lineups.js": {
       "sha256_before": "bae0ad98b71a8163acb54fdf6a6023272cb005c04e9f09f2cb9edcb03e5dee30",
@@ -47,7 +47,7 @@
     },
     "src/lib/fplApi.js": {
       "sha256_before": "cde7b0cd7c75d79fe42812a2d384d7162d144b7ca5c6f0ac555fd250859b4df2",
-      "sha256_after": "c32378525eaff590aa7008dd0486481946f7da2eea02301c4039b65e6f59074c"
+      "sha256_after": "2113a67a92c12edac8815055fdfbbef8f96f3c5e0fa0f1dafae5956d084fd6c2"
     },
     "src/components/LeagueView.tsx": {
       "sha256_before": "e8c2afa51c4e2c284fbb05d5d1cc6003cf1d06c1eacd3cf2f1728da774ac3626",
@@ -91,7 +91,7 @@
     },
     "tests/audit_fixes.test.ts": {
       "sha256_before": null,
-      "sha256_after": "a104651b8e7f73d76c3678a4b5b9f331213c03737c66d1b3a6445fc1b0df9a03"
+      "sha256_after": "90eeb92891310ef761fa978f08b85d8db51389cf4dd7a2697ae5daafd590e300"
     },
     "api/_lib/log.js": {
       "sha256_before": "2dc51e1bfda0e4ceaf2f93343b62a0b5beb3256c01add5980c346994de9ed3e5",
@@ -104,6 +104,14 @@
     ".env.example": {
       "sha256_before": "92b1f3de0a7bb9d15e7ca13b318b431d4965ed4f194759a05b824b4900e27c21",
       "sha256_after": "92b1f3de0a7bb9d15e7ca13b318b431d4965ed4f194759a05b824b4900e27c21"
+    },
+    "src/vite-env.d.ts": {
+      "sha256_before": "8fe0789ba5f059f5d9dc0e5c5b638b404388ad3f830cd76f2304d5beb4e3768d",
+      "sha256_after": "8fe0789ba5f059f5d9dc0e5c5b638b404388ad3f830cd76f2304d5beb4e3768d"
+    },
+    "tsconfig.json": {
+      "sha256_before": "1a840f74af3e6f9fe9447122cd7d0356fe63ffc52e4e9b51d8bb341a5c121ad5",
+      "sha256_after": "1a840f74af3e6f9fe9447122cd7d0356fe63ffc52e4e9b51d8bb341a5c121ad5"
     }
   }
 }

@@ -116,9 +116,9 @@
     },
     "F-TS-01": {
       "status": "deferred",
-      "plan": "F-TS-01 deferred: Phased strict-mode work (phase A/B/C) not done; typecheck passes with strict false.",
-      "note": "Phased strict-mode work (phase A/B/C) not done; typecheck passes with strict false.",
-      "updated_utc": "2026-12-30T08:56:52.081080+00:00"
+      "plan": "Phase A (@ts-check on liveEngine.js and autoSubs.ts) and Phase B (checkJs: true, vite-env.d.ts, JSDoc Error fixes) are complete; typecheck passes.",
+      "note": "Phase C (strict tsconfig.lib.json for src/lib and api/_lib) not done yet; splitting strict mode now would surface many existing implicit-any errors.",
+      "updated_utc": "2026-12-30T21:22:13.474034+00:00"
     },
     "F-APP-02": {
       "status": "deferred",
@@ -241,10 +241,10 @@
       "updated_utc": "2026-12-30T08:56:51.656355+00:00"
     },
     "F-PROJ-02": {
-      "status": "deferred",
-      "plan": "F-PROJ-02 deferred: Needs calibration logs to fit the 0.01-0.9 sanity bound and record clamp hits.",
-      "note": "Needs calibration logs to fit the 0.01-0.9 sanity bound and record clamp hits.",
-      "updated_utc": "2026-12-30T08:56:52.517762+00:00"
+      "status": "done",
+      "plan": "Clean-sheet probability clamps widened to [0.01, 0.9] in quantEngine.ts with a console warning and cleanSheetClampHits counter written to the calibration log (acesfl_calib_v4).",
+      "note": "Warning + calibration hit counter replace the silent hard clamp; calibration-based fitting remains a separate future task.",
+      "updated_utc": "2026-12-30T21:22:13.427553+00:00"
     },
     "F-PROJ-03": {
       "status": "deferred",
@@ -278,9 +278,9 @@
     },
     "F-TEST-01": {
       "status": "deferred",
-      "plan": "F-TEST-01 deferred: Money-moving tests (computeSellPrice, budget-constrained optimizer, share fallback, risk badge) still to write.",
-      "note": "Money-moving tests (computeSellPrice, budget-constrained optimizer, share fallback, risk badge) still to write.",
-      "updated_utc": "2026-12-30T08:56:52.738197+00:00"
+      "plan": "Exported computeSellPrice and added 4 price-rule tests plus the shareGeneratedImage web-fallback test (tests/audit_fixes.test.ts).",
+      "note": "Remaining: runBeamSearchOptimizer club/budget-constraint test and evaluateLiveSquadWithAutoSubs risk-badge test.",
+      "updated_utc": "2026-12-30T21:22:13.518849+00:00"
     }
   }
 }

@@ -112,7 +112,10 @@ async function fetchWithTimeout(url, timeoutMs) {
     })
   } catch (err) {
     const timedOut = err?.name === 'AbortError'
-    const failure = new Error(timedOut ? 'Request timed out' : 'Network error — check your connection')
+    /** @type {any} */
+    const failure = new Error(
+      timedOut ? 'Request timed out' : 'Network error — check your connection'
+    )
     failure.code = timedOut ? 'TIMEOUT' : 'NETWORK'
     throw failure
   } finally {
@@ -153,6 +156,7 @@ async function getJsonUrl(url, { timeoutMs = 12000, retries = 1, retryDelayMs = 
     if (res.ok) return res.json()
 
     const message = await readErrorMessage(res)
+    /** @type {any} */
     const err = new Error(message)
     err.status = res.status
     lastError = err
