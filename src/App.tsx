@@ -1091,7 +1091,8 @@ export default function App() {
   const selectedGwEnded = Boolean(selectedGwEvent?.finished)
 
   return (
-    <div className="min-h-screen w-full max-w-md mx-auto flex flex-col relative pb-[calc(6.75rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen min-h-dvh w-full flex flex-col relative">
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
       {activeTab === 'pitch' && (
         <header className="sticky top-0 z-30 px-2.5 pt-2 pb-1.5 bg-[var(--aces-page-bg)]/95 backdrop-blur-md">
           <div className="rounded-2xl aces-hero-card text-white px-3 py-2.5 shadow-xl border border-white/15 flex flex-col gap-2">
@@ -1269,7 +1270,7 @@ export default function App() {
       )}
 
       {/* MAIN CONTENT */}
-      <main className="px-2.5 pt-2 flex-1 flex flex-col gap-3">
+      <main className="px-2.5 pt-2 pb-16 flex-1 flex flex-col gap-3">
         {coreSnapshotAt != null && (
           <div
             role="status"
@@ -1511,6 +1512,7 @@ export default function App() {
           )}
         </footer>
       </main>
+      </div>
 
       {/* FLOATING ACESFL COPILOT ORB (bottom-20 right-4) */}
       {!inspectRivalId && (
@@ -1527,11 +1529,11 @@ export default function App() {
         </button>
       )}
 
-      {/* FIXED 4-TAB BOTTOM NAVIGATION WITH FRAMER MOTION SPRING PILL */}
+      {/* STICKY 4-TAB BOTTOM NAVIGATION (in-flow so it can never cover the bench or footer) */}
       {!inspectRivalId && (
       <nav
         aria-label="Primary navigation"
-        className="fixed bottom-0 left-0 right-0 z-50 pb-[env(safe-area-inset-bottom)] aces-nav-bar shadow-2xl"
+        className="sticky bottom-0 left-0 right-0 z-50 w-full mt-auto pb-[env(safe-area-inset-bottom)] aces-nav-bar shadow-2xl"
       >
         <div className="max-w-md mx-auto grid grid-cols-4 gap-1 px-2 py-1.5">
           {[
