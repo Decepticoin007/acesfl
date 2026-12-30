@@ -84,14 +84,14 @@ export function ShareCardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Share AcesFL Card"
     >
       <div
-        className="w-full max-w-md glass-sheet rounded-3xl border border-white/15 p-4 text-white max-h-[92dvh] overflow-y-auto flex flex-col gap-3"
+        className="w-full max-w-md glass-sheet rounded-3xl border border-white/15 p-4 text-white max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between">

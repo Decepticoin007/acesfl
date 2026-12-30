@@ -1094,7 +1094,7 @@ export default function App() {
     <div className="min-h-screen min-h-dvh w-full flex flex-col relative">
       <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
       {activeTab === 'pitch' && (
-        <header className="sticky top-0 z-30 px-2.5 pt-2 pb-1.5 bg-[var(--aces-page-bg)]/95 backdrop-blur-md">
+        <header className="sticky top-0 z-30 px-2.5 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-1.5 bg-[var(--aces-header-end)]">
           <div className="rounded-2xl aces-hero-card text-white px-3 py-2.5 shadow-xl border border-white/15 flex flex-col gap-2">
             {/* Top Bar: GW selector + sync status on left, action icons on right */}
             <div className="flex items-center justify-between gap-2">
@@ -1267,6 +1267,14 @@ export default function App() {
             )}
           </div>
         </header>
+      )}
+
+      {/* Keep non-pitch tabs clear of the Android status bar / notch under edge-to-edge */}
+      {activeTab !== 'pitch' && (
+        <div
+          aria-hidden="true"
+          className="sticky top-0 z-30 h-[env(safe-area-inset-top)] shrink-0 bg-[var(--aces-header-end)]"
+        />
       )}
 
       {/* MAIN CONTENT */}
@@ -1660,10 +1668,10 @@ export default function App() {
           onClick={() => setInspectRivalId(null)}
         >
           <div
-            className="min-h-full w-full max-w-md mx-auto bg-[var(--aces-bg)] p-2.5 pb-10 flex flex-col gap-3"
+            className="min-h-full w-full max-w-md mx-auto bg-[var(--aces-page-bg)] px-2.5 pb-10 flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="sticky top-0 z-10 rounded-2xl bg-[var(--aces-header-start)] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-lg">
+            <header className="sticky top-0 z-10 rounded-2xl bg-[var(--aces-header-start)] text-white px-3.5 pt-[calc(env(safe-area-inset-top)+0.625rem)] pb-2.5 flex items-center justify-between gap-2 shadow-lg">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#04F5FF]">
                   Rival Scouting • Read-only

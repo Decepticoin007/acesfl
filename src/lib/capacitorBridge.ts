@@ -23,7 +23,7 @@ export const isNativePlatform = () => {
 }
 
 export async function syncThemeChrome(resolvedTheme: 'light' | 'dark') {
-  const hex = resolvedTheme === 'dark' ? '#1E0022' : '#320042'
+  const hex = resolvedTheme === 'dark' ? '#140018' : '#22002E'
   try {
     const meta = document.getElementById('theme-color-meta')
     if (meta) meta.setAttribute('content', hex)

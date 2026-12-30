@@ -229,7 +229,7 @@ export function NotificationPrefsModal({
               <LogOut size={14} /> Switch FPL Team ID
             </button>
             <div className="px-3 py-2.5 rounded-full border border-[var(--aces-card-border)] text-[11px] font-mono font-bold flex items-center gap-1 opacity-75">
-              <Smartphone size={13} /> v2.1.0
+              <Smartphone size={13} /> v2.1.1
             </div>
           </div>
 

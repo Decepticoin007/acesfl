@@ -5,10 +5,13 @@ const config: CapacitorConfig = {
   appName: 'AcesFL',
   webDir: 'dist',
   plugins: {
+    SystemBars: {
+      initialViewportFitValueHint: 'cover',
+    },
     StatusBar: {
       overlaysWebView: false,
       style: 'DARK',
-      backgroundColor: '#320042',
+      backgroundColor: '#22002E',
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_acesfl',

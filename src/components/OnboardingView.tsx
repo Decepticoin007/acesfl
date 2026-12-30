@@ -109,7 +109,7 @@ export function OnboardingView({
   }
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-b from-[#320042] via-[#22002E] to-[#0D0A12] text-white flex flex-col justify-between px-4 py-6">
+    <div className="min-h-screen w-full bg-gradient-to-b from-[#320042] via-[#22002E] to-[#0D0A12] text-white flex flex-col justify-between px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
       <div className="w-full max-w-md mx-auto flex flex-col gap-5">
         {/* Brand Hero */}
         <header className="flex flex-col items-center text-center gap-2 pt-2">

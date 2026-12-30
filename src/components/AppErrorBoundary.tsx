@@ -72,7 +72,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     return (
       <main
         role="alert"
-        className="min-h-screen bg-[#0D0A12] px-5 py-12 text-white flex items-center justify-center"
+        className="min-h-screen bg-[#0D0A12] px-5 pt-[calc(env(safe-area-inset-top)+3rem)] pb-[calc(env(safe-area-inset-bottom)+3rem)] text-white flex items-center justify-center"
       >
         <section className="w-full max-w-md rounded-2xl border border-white/15 bg-white/5 p-6 text-center">
           <h1 className="text-xl font-extrabold">AcesFL couldn’t load</h1>
