@@ -2,7 +2,124 @@
 import { solveProspectiveLineup } from './optimalLineup'
 import type { PlayerProjection } from './quantEngine'
 
-export type StrategyMode = 'shield' | 'sword'
+export type StrategyMode = 'shield' | 'balanced' | 'sword'
+
+// ---- Auto Shield & Sword decision engine -------------------------------------
+
+export interface AutoStrategyDecision {
+  mode: StrategyMode
+  /** Points behind the target manager (1st place); 0 or negative when leading. */
+  gapToTarget: number
+  /** Required catch-up pace in pts/GW across the remaining gameweeks. */
+  pace: number
+  currentGw: number
+  gwsRemaining: number
+  reason: string
+}
+
+export const HIT_TOLERANCE: Record<StrategyMode, number> = {
+  // Shield: strict — a -4 hit must clear a 3-4 GW net gain of +6.0 xP.
+  shield: 6.0,
+  // Balanced: middle ground.
+  balanced: 4.5,
+  // Sword: aggressive — chasing allows hits from +3.5 xP net.
+  sword: 3.5,
+}
+
+export function hitToleranceFor(mode: StrategyMode): number {
+  return HIT_TOLERANCE[mode] ?? HIT_TOLERANCE.shield
+}
+
+/**
+ * Template Score (0-100%): how much of your starting XI is shared with the
+ * mini-league. Template% = (1/11) * Σ min(EO_p, 1) over your XI, where EO_p is
+ * the league's pre-deadline effective ownership of player p (captain-weighted,
+ * capped at 1 so double-captains do not distort the score).
+ */
+export function computeTemplateScore(
+  xiIds: number[],
+  eoRows: Array<{ id: number; eo: number }> = []
+): number | null {
+  if (!xiIds?.length) return null
+  const eoMap = new Map<number, number>(eoRows.map((r) => [r.id, r.eo]))
+  let known = 0
+  let sum = 0
+  for (const id of xiIds) {
+    const eo = eoMap.get(id)
+    if (eo == null) continue
+    known += 1
+    sum += Math.min(eo / 100, 1)
+  }
+  if (known === 0) return null
+  // Normalise over the XI size so a partial sample still reflects the full XI.
+  return Math.round((sum / xiIds.length) * 1000) / 10
+}
+
+/**
+ * Template warnings by mode:
+ * - Shield: too little overlap is risky while defending.
+ * - Sword: too much overlap makes the leader impossible to catch.
+ */
+export function templateWarningFor(mode: StrategyMode, templateScore: number | null): string | null {
+  if (templateScore == null) return null
+  if (mode === 'shield' && templateScore < 60) {
+    return `Template ${templateScore}% < 60% — too risky for defending. Mirror the league template.`
+  }
+  if (mode === 'sword' && templateScore > 80) {
+    return `Template ${templateScore}% > 80% — too similar to 1st place, hard to catch up. Find differentials.`
+  }
+  if (mode === 'balanced' && (templateScore < 50 || templateScore > 85)) {
+    return `Template ${templateScore}% is outside the balanced 50–85% band — tilt your squad toward or away from the template.`
+  }
+  return null
+}
+
+/**
+ * Automatic mode selection from the pinned target mini-league gap and the
+ * games remaining:
+ * - Shield (Defending): leading / within 15 pts, or Pace < 2.5 pts/GW.
+ * - Balanced (Hybrid): 15–25 pts behind, or 2.5 ≤ Pace ≤ 4.0 pts/GW.
+ * - Sword (Chasing): 25+ pts behind, or Pace > 4.0 pts/GW.
+ */
+export function computeAutoStrategyMode(params: {
+  gapToTarget: number | null
+  currentGw: number | null
+  myRank?: number | null
+}): AutoStrategyDecision | null {
+  const gap = params.gapToTarget
+  const gw = params.currentGw
+  if (gap == null || !gw || gw < 1) return null
+
+  const gwsRemaining = Math.max(38 - gw, 1)
+  const pace = Math.round((Math.max(0, gap) / gwsRemaining) * 100) / 100
+  const leading = gap <= 0 || (params.myRank != null && params.myRank === 1)
+
+  // Gap band and pace band can disagree (e.g. 20 pts behind early = Balanced
+  // by gap but Shield by pace). Take the more aggressive trigger so a big gap
+  // late in the season — or a brutal required pace — always escalates.
+  const severity: StrategyMode[] = ['shield', 'balanced', 'sword']
+  const byGap: StrategyMode = gap > 25 ? 'sword' : gap > 15 ? 'balanced' : 'shield'
+  const byPace: StrategyMode = pace > 4.0 ? 'sword' : pace >= 2.5 ? 'balanced' : 'shield'
+  const escalated = severity.indexOf(byGap) >= severity.indexOf(byPace) ? byGap : byPace
+
+  let mode: StrategyMode
+  let reason: string
+  if (leading) {
+    mode = 'shield'
+    reason = 'You are 1st — defend the lead with the template.'
+  } else if (escalated === 'sword') {
+    mode = 'sword'
+    reason = `${gap} pts behind (pace ${pace} pts/GW over ${gwsRemaining} GWs) — Sword differentials required.`
+  } else if (escalated === 'balanced') {
+    mode = 'balanced'
+    reason = `${gap} pts behind (pace ${pace} pts/GW) — Balanced keeps touch while hunting differentials.`
+  } else {
+    mode = 'shield'
+    reason = `Only ${gap} pts behind at a comfortable ${pace} pts/GW pace — Shield holds the gap closed.`
+  }
+
+  return { mode, gapToTarget: gap, pace, currentGw: gw, gwsRemaining, reason }
+}
 
 export interface TransferMoveOption {
   outs: PlayerProjection[]
@@ -36,6 +153,8 @@ export interface CaptainLeverageRow {
   leverageScore: number
   shieldScore: number
   swordScore: number
+  /** Sword ceiling μ + 1.5σ from the GW range, for differential hunting. */
+  swordCeiling: number
 }
 
 /**
@@ -100,7 +219,8 @@ function evaluateSquadHorizonWithBench(
  * Transfer search over GW+1..GW+4.
  * - Values each saved FT at ~2.0 xP flexibility
  * - Applies 50% sell-on prices & max-3-per-club constraint
- * - Recommends -4 hits strictly when Net 4-GW Gain > +6.0 xP
+ * - Recommends -4 hits when Net 4-GW Gain clears the mode's hit tolerance
+ *   (+6.0 Shield / +4.5 Balanced / +3.5 Sword)
  */
 export function runBeamSearchOptimizer(params: {
   myPicks: any
@@ -109,8 +229,19 @@ export function runBeamSearchOptimizer(params: {
   projections: { byPlayer: Map<number, PlayerProjection>; list: PlayerProjection[]; gws: number[] }
   entryTransfers?: any[]
   benchBoostGw?: number | null
+  strategyMode?: StrategyMode
 }) {
-  const { myPicks, bankTenths, freeTransfers, projections, entryTransfers = [], benchBoostGw = null } = params
+  const {
+    myPicks,
+    bankTenths,
+    freeTransfers,
+    projections,
+    entryTransfers = [],
+    benchBoostGw = null,
+    strategyMode = 'shield',
+  } = params
+  // Mode-aware hit tolerance: Shield demands +6.0, Balanced +4.5, Sword +3.5.
+  const hitHurdle = hitToleranceFor(strategyMode)
   const squadPicks = myPicks?.picks || []
   const squadIds = squadPicks.map((p: any) => p.element)
 
@@ -193,7 +324,7 @@ export function runBeamSearchOptimizer(params: {
           outs: [outRow],
           ins: [inRow],
           hit: hit1,
-          hitRecommended: hit1 === 0 || netGain4Gw > 6.0,
+          hitRecommended: hit1 === 0 || netGain4Gw > hitHurdle,
           costDiff: inRow.player.now_cost - sellPrice,
           remainingBank: budget - inRow.player.now_cost,
           grossGain4Gw,
@@ -247,7 +378,7 @@ export function runBeamSearchOptimizer(params: {
           const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw)
           const grossGain4Gw = Math.round((newXp - base4GwXp) * 100) / 100
           const netGain4Gw = Math.round((grossGain4Gw - hit2) * 100) / 100
-          const hitRecommended = hit2 === 0 || netGain4Gw > 6.0
+          const hitRecommended = hit2 === 0 || netGain4Gw > hitHurdle
 
           if (netGain4Gw > 0.5) {
             doubleMoves.push({
@@ -346,7 +477,7 @@ export function runBeamSearchOptimizer(params: {
   }
 
   const topDouble = doubleMoves[0]
-  if (topDouble && (topDouble.hit === 0 || topDouble.netGain4Gw > 6.0)) {
+  if (topDouble && (topDouble.hit === 0 || topDouble.netGain4Gw > hitHurdle)) {
     beamPaths.push(
       path(
         `Two moves in GW${gws4[0]}`,
@@ -436,7 +567,14 @@ export function computeCaptaincyLeverage(
     const eoPct = eoMap.get(id) ?? Number(proj.player.selected_by_percent || 0)
     const swordScore = Math.round(xp * (1 - Math.min(0.95, eoPct / 100) * 0.55) * 100) / 100
     const shieldScore = Math.round(xp * (1 + Math.min(1.5, eoPct / 100) * 0.25) * 100) / 100
-    const leverageScore = mode === 'sword' ? swordScore : shieldScore
+    // Balanced sits exactly between defending the template and chasing leverage.
+    const balancedScore = Math.round(((swordScore + shieldScore) / 2) * 100) / 100
+    const leverageScore =
+      mode === 'sword' ? swordScore : mode === 'balanced' ? balancedScore : shieldScore
+    // Sword ceiling: μ + 1.5σ from the GW range (quantEngine keeps the GW band).
+    const range = proj.gwRanges?.[gw] || proj.nextRange
+    const sigma = range ? (range.ceiling - range.expected) / 1.28 : 0
+    const swordCeiling = Math.round((xp + 1.5 * sigma) * 100) / 100
     rows.push({
       row: proj,
       xp,
@@ -444,7 +582,24 @@ export function computeCaptaincyLeverage(
       leverageScore,
       shieldScore,
       swordScore,
+      swordCeiling,
     })
+  }
+
+  // Sword mode hunts differentials: among EO < 30% players, rank by ceiling.
+  if (mode === 'sword') {
+    const differentials = rows.filter((r) => r.eoPct < 30)
+    if (differentials.length >= 2) {
+      const isDiff = (r: CaptainLeverageRow) => r.eoPct < 30
+      rows.sort((a, b) => {
+        const aDiff = isDiff(a)
+        const bDiff = isDiff(b)
+        if (aDiff && bDiff) return b.swordCeiling - a.swordCeiling
+        if (aDiff !== bDiff) return aDiff ? -1 : 1
+        return b.leverageScore - a.leverageScore
+      })
+      return rows.slice(0, 5)
+    }
   }
 
   return rows.sort((a, b) => b.leverageScore - a.leverageScore).slice(0, 5)

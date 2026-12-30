@@ -2,7 +2,7 @@
 // hit hurdle, break-even GW, price-change risk and bench/autosub risk.
 import { solveProspectiveLineup } from './optimalLineup'
 import type { PlayerProjection, XpRange } from './quantEngine'
-import type { TransferMoveOption } from './transferEngine'
+import { hitToleranceFor, type StrategyMode, type TransferMoveOption } from './transferEngine'
 
 export type PlannerVerdict = 'Do now' | 'Roll FT' | 'Wait'
 
@@ -13,6 +13,8 @@ export interface HitHurdleResult {
   conservativeNet: number
   clears: boolean
   note: string
+  /** Mode-aware minimum net gain (+6.0 Shield / +4.5 Balanced / +3.5 Sword). */
+  modeTolerance: number
 }
 
 export interface PlannerPriceRisk {
@@ -135,8 +137,10 @@ export function evaluateHitHurdle(params: {
   outs: PlayerProjection[]
   ins: PlayerProjection[]
   gws: number[]
+  strategyMode?: StrategyMode
 }): HitHurdleResult {
-  const { grossGain, hit, outs, ins, gws } = params
+  const { grossGain, hit, outs, ins, gws, strategyMode = 'shield' } = params
+  const modeTolerance = hit > 0 ? hitToleranceFor(strategyMode) : 0
   const inRange = rangeOverWindow(ins, gws)
   const outRange = rangeOverWindow(outs, gws)
   const sigmaGain = Math.sqrt(inRange.sigma * inRange.sigma + outRange.sigma * outRange.sigma)
@@ -150,25 +154,29 @@ export function evaluateHitHurdle(params: {
       conservativeNet: round2(grossGain - 1.28 * sigmaGain),
       clears: grossGain > 0,
       note: 'Free transfer — no hit hurdle.',
+      modeTolerance: 0,
     }
   }
   const requiredGross = round2(hit + 2.0 + 0.35 * uncertaintySpread)
-  const clears = grossGain >= requiredGross && conservativeNet > 0
+  const netGain = round2(grossGain - hit)
+  const clears = grossGain >= requiredGross && conservativeNet > 0 && netGain >= modeTolerance
   return {
     hit,
     requiredGross,
     uncertaintySpread,
     conservativeNet,
     clears,
+    modeTolerance,
     note: clears
-      ? `Clears the ${requiredGross.toFixed(1)} xP hit hurdle after uncertainty (conservative +${conservativeNet.toFixed(1)}).`
-      : `Below the ${requiredGross.toFixed(1)} xP hit hurdle after uncertainty (conservative ${conservativeNet.toFixed(1)}).`,
+      ? `Clears the ${requiredGross.toFixed(1)} xP hit hurdle after uncertainty (${strategyMode} tolerance +${modeTolerance.toFixed(1)} net, conservative +${conservativeNet.toFixed(1)}).`
+      : `Below the hit hurdle for ${strategyMode} mode (needs +${modeTolerance.toFixed(1)} net after the -${hit} hit; conservative ${conservativeNet.toFixed(1)}).`,
   }
 }
 
 export function filterActionableTransferMoves(
   moves: TransferMoveOption[],
-  gws: number[]
+  gws: number[],
+  strategyMode: StrategyMode = 'shield'
 ): TransferMoveOption[] {
   return moves.filter((move) => {
     if (move.netGain4Gw <= 0) return false
@@ -179,6 +187,7 @@ export function filterActionableTransferMoves(
       outs: move.outs,
       ins: move.ins,
       gws,
+      strategyMode,
     }).clears
   })
 }
@@ -480,8 +489,9 @@ export function buildPlannerDecision(params: {
   bankTenths?: number
   priceData?: any
   lineupsData?: any
+  strategyMode?: StrategyMode
 }): PlannerDecision {
-  const { myPicks, mySquad, projections, optResult, freeTransfers, priceData, lineupsData } = params
+  const { myPicks, mySquad, projections, optResult, freeTransfers, priceData, lineupsData, strategyMode = 'shield' } = params
   const allGws: number[] = optResult?.gws?.length ? optResult.gws : projections?.gws || []
   const gws = allGws.slice(0, 4)
   const gw = gws[0] || 1
@@ -536,6 +546,7 @@ export function buildPlannerDecision(params: {
       outs: move.outs,
       ins: move.ins,
       gws,
+      strategyMode,
     })
     if (move.hit === 0) {
       if (move.netGain4Gw >= 0.4) freeMoves.push({ move, hurdle })
@@ -559,6 +570,7 @@ export function buildPlannerDecision(params: {
         outs: bestNoHitCandidate.outs,
         ins: bestNoHitCandidate.ins,
         gws,
+        strategyMode,
       })
     : null
   const bestCandidate =

@@ -1,5 +1,6 @@
 // Keyless lineup-news collector for the predicted-lineups endpoint.
-// Pulls public RSS feeds (FFScout, BBC Football, Sky Sports), r/FantasyPL and
+// Pulls public RSS feeds (FFScout, FF247, YIRMA, BBC PL, The Athletic, BBC
+// Football, Sky Sports), r/FantasyPL and
 // public X/Twitter mirrors in parallel with tight timeouts. Any source may fail
 // without affecting the others; failures simply resolve to an empty list.
 import { fetchWithTimeout } from './http.js'
@@ -20,6 +21,30 @@ const SOURCES = [
     source: 'FFScout',
     type: 'rss',
     url: 'https://www.fantasyfootballscout.co.uk/feed/',
+    timeoutMs: 3200,
+  },
+  {
+    source: 'FF247',
+    type: 'rss',
+    url: 'https://fantasyfootball247.co.uk/feed/',
+    timeoutMs: 3200,
+  },
+  {
+    source: 'Fantasy YIRMA',
+    type: 'rss',
+    url: 'https://fantasyyirma.com/feed/',
+    timeoutMs: 3200,
+  },
+  {
+    source: 'BBC PL',
+    type: 'rss',
+    url: 'https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml',
+    timeoutMs: 3200,
+  },
+  {
+    source: 'The Athletic FPL',
+    type: 'rss',
+    url: 'https://www.nytimes.com/athletic/rss/fantasy-premier-league/',
     timeoutMs: 3200,
   },
   {

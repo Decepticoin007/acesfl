@@ -430,12 +430,13 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
 
 /**
  * Computes Effective Ownership (EO), threats, differentials, captain share,
- * and Safety Score across a list of evaluated manager squads (mini-league or top-50 sample).
+ * Safety Score and Remaining EO across a list of evaluated manager squads
+ * (mini-league or top-50 sample).
  */
 export function computeEffectiveOwnership(sampleSquads, mySquad, statsMap, index) {
   const n = sampleSquads.length
   if (n === 0) {
-    return { rows: [], safetyScore: 0, medianScore: 0, captainShares: [], sampleSize: 0 }
+    return { rows: [], safetyScore: 0, medianScore: 0, captainShares: [], sampleSize: 0, remainingEO: 0 }
   }
 
   const eoTotals = new Map()
@@ -521,12 +522,30 @@ export function computeEffectiveOwnership(sampleSquads, mySquad, statsMap, index
     .sort((a, b) => b.count - a.count)
     .slice(0, 8)
 
+  // Remaining EO: net exposure still in play this GW. For every own player who
+  // has not played a minute yet (and is not on a genuine blank), add
+  // (my effective multiplier − league EO fraction). Positive = you hold more of
+  // the player than the league does with everything still to play.
+  let remainingEO = 0
+  if (mySquad) {
+    for (const p of mySquad.picks) {
+      if (!p.effectiveMultiplier || p.effectiveMultiplier <= 0) continue
+      const stat = statsMap?.get?.(p.element)
+      if (!stat || stat.isBlank) continue
+      if ((stat.minutes || 0) > 0) continue
+      const eoFraction = (eoTotals.get(p.element) || 0) / n
+      remainingEO += p.effectiveMultiplier - eoFraction
+    }
+  }
+  remainingEO = Math.round(remainingEO * 100) / 100
+
   return {
     rows,
     safetyScore: avg,
     medianScore: median,
     captainShares,
     sampleSize: n,
+    remainingEO,
   }
 }
 
@@ -546,6 +565,16 @@ export function generateLiveInsights(mySquad, eoData, sampleLabel) {
       label: 'Safety Delta',
       text: `You are ${sign}${gap.toFixed(1)} pts vs the ${sampleLabel} average (${eoData.safetyScore.toFixed(1)} pts).`,
     })
+
+    // Remaining EO swing still live in unplayed players
+    if (Math.abs(eoData.remainingEO || 0) >= 0.5 && mySquad.toPlayCount > 0) {
+      const rem = eoData.remainingEO
+      insights.push({
+        tone: rem >= 0 ? 'positive' : 'negative',
+        label: 'Remaining EO',
+        text: `${rem >= 0 ? '+' : ''}${rem.toFixed(1)} net multiplier still to play across ${mySquad.toPlayCount} unplayed players.`,
+      })
+    }
   }
 
   // Remaining players

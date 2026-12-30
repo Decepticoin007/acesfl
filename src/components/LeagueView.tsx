@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Target, Trophy, Users } from 'lucide-react'
+import { CheckCircle2, Eye, Flame, Loader2, ShieldAlert, Star, Target, Trophy, Users } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
 import { analyzeRivalIntel, buildCaptainPoll, type RivalSpyIntel } from '../lib/rivalTracker'
 import type { PlayerProjection } from '../lib/quantEngine'
@@ -26,6 +26,8 @@ interface LeagueViewProps {
   targetMeta: { goalLabel: string; label: string; pct: number }
   onOpenPodiumShare: () => void
   onInspectTeam: (id: string) => void
+  pinnedLeagueId?: string
+  onTogglePinLeague?: (id: string) => void
 }
 
 export function LeagueView({
@@ -47,6 +49,8 @@ export function LeagueView({
   targetMeta,
   onOpenPodiumShare,
   onInspectTeam,
+  pinnedLeagueId = '',
+  onTogglePinLeague,
 }: LeagueViewProps) {
   const [subTab, setSubTab] = useState<'standings' | 'rival_spy' | 'captain_poll'>('standings')
   const [customLeagueId, setCustomLeagueId] = useState('')
@@ -177,6 +181,39 @@ export function LeagueView({
           <Trophy size={13} /> Podium
         </button>
       </div>
+
+      {/* Pin/star the primary league — auto mode targets its #1 */}
+      {onTogglePinLeague && (
+        <div className="flex items-center justify-between gap-2 -mt-1">
+          <span className="text-[10.5px] font-bold text-[var(--aces-text-muted)]">
+            {String(activeLeagueId) === String(pinnedLeagueId)
+              ? 'Primary league pinned — Auto mode targets this league’s #1.'
+              : 'Pin this league as primary to target it in Auto mode.'}
+          </span>
+          <button
+            type="button"
+            aria-pressed={String(activeLeagueId) === String(pinnedLeagueId)}
+            aria-label={String(activeLeagueId) === String(pinnedLeagueId) ? 'Unpin primary league' : 'Pin as primary league'}
+            onClick={() => {
+              hapticTap()
+              onTogglePinLeague(String(activeLeagueId))
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border shrink-0 cursor-pointer transition-colors ${
+              String(activeLeagueId) === String(pinnedLeagueId)
+                ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
+                : 'aces-surface-card text-[var(--aces-text-muted)]'
+            }`}
+          >
+            <Star
+              size={12}
+              className={
+                String(activeLeagueId) === String(pinnedLeagueId) ? 'fill-[#F59E0B] text-[#F59E0B]' : ''
+              }
+            />
+            {String(activeLeagueId) === String(pinnedLeagueId) ? 'Pinned' : 'Pin'}
+          </button>
+        </div>
+      )}
 
       {/* Sub-Pills: Standings | Rival Spy | Captain Poll */}
       <div

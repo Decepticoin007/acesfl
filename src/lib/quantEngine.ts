@@ -16,6 +16,7 @@ import {
   estimateMinutesModel,
   minutesFromStartProbability,
 } from './minutesModel.js'
+import { LEGAL_FORMATIONS } from './constants.js'
 
 const SNAPSHOT_PREFIX = 'acesfl_pred_v3_'
 const ROLLING_WEIGHT = 0.65
@@ -1137,4 +1138,213 @@ export function recordOutcome(
     // storage full or blocked
   }
   return getCalibrationSummary()
+}
+
+// ---- Decision Plan snapshots, grades & transfer ROI (localStorage) ----------
+const DECISION_PLAN_PREFIX = 'acesfl_decision_v1_'
+const DECISION_GRADE_KEY = 'acesfl_grades_v1'
+const TRANSFER_ROI_PREFIX = 'acesfl_transfer_roi_v1_'
+
+export interface DecisionPlanSnapshot {
+  gw: number
+  savedAt: string
+  recommendedCaptainId: number | null
+  recommendedTransfer: { outId: number; inId: number; netGain4Gw: number; hit: number } | null
+  mode: string | null
+}
+
+export interface DecisionGrade {
+  gw: number
+  grade: 'A' | 'B' | 'C' | 'D' | 'F'
+  score: number
+  captainRegret: number
+  benchRegret: number
+  transferRoi4Gw: number | null
+  hasSnapshot: boolean
+  notes: string[]
+}
+
+/** Saves what AcesFL recommended before the deadline so the call can be graded later. */
+export function saveDecisionPlan(
+  gw: number,
+  deadlineIso: string | undefined,
+  plan: Omit<DecisionPlanSnapshot, 'gw' | 'savedAt'>,
+  now: number = Date.now()
+): boolean {
+  if (!gw || !deadlineIso) return false
+  const deadline = Date.parse(deadlineIso)
+  if (!Number.isFinite(deadline) || now >= deadline) return false
+  try {
+    localStorage.setItem(
+      `${DECISION_PLAN_PREFIX}${gw}`,
+      JSON.stringify({ gw, savedAt: new Date(now).toISOString(), ...plan })
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function readDecisionPlan(gw: number): DecisionPlanSnapshot | null {
+  const raw = readJson(`${DECISION_PLAN_PREFIX}${gw}`)
+  if (!raw || typeof raw !== 'object') return null
+  return {
+    gw: Number(raw.gw || gw),
+    savedAt: String(raw.savedAt || ''),
+    recommendedCaptainId: raw.recommendedCaptainId != null ? Number(raw.recommendedCaptainId) : null,
+    recommendedTransfer:
+      raw.recommendedTransfer && Number(raw.recommendedTransfer.inId) > 0
+        ? {
+            outId: Number(raw.recommendedTransfer.outId),
+            inId: Number(raw.recommendedTransfer.inId),
+            netGain4Gw: Number(raw.recommendedTransfer.netGain4Gw || 0),
+            hit: Number(raw.recommendedTransfer.hit || 0),
+          }
+        : null,
+    mode: raw.mode ? String(raw.mode) : null,
+  }
+}
+
+/**
+ * Accumulates the realised points of the recommended transfer pair each time a
+ * gameweek's live data is viewed, so a genuine 4-GW ROI can be graded later
+ * (zero-cost, localStorage only).
+ */
+export function recordTransferRoiPoint(
+  seenGw: number,
+  plan: DecisionPlanSnapshot | null,
+  statsMap?: Map<number, any>
+): number | null {
+  if (!plan?.recommendedTransfer || !statsMap?.size || !seenGw) return null
+  const { outId, inId } = plan.recommendedTransfer
+  const inPts = Number(statsMap.get(inId)?.livePoints ?? 0)
+  const outPts = Number(statsMap.get(outId)?.livePoints ?? 0)
+  const delta = round1(inPts - outPts)
+  const key = `${TRANSFER_ROI_PREFIX}${plan.gw}_${outId}_${inId}`
+  const existing = readJson(key)
+  const points: Record<string, number> = existing && typeof existing === 'object' ? existing : {}
+  points[String(seenGw)] = delta
+  try {
+    localStorage.setItem(key, JSON.stringify(points))
+  } catch {
+    return null
+  }
+  return delta
+}
+
+export function readTransferRoi4Gw(plan: DecisionPlanSnapshot | null): number | null {
+  if (!plan?.recommendedTransfer) return null
+  const { outId, inId } = plan.recommendedTransfer
+  const points = readJson(`${TRANSFER_ROI_PREFIX}${plan.gw}_${outId}_${inId}`)
+  if (!points || typeof points !== 'object') return null
+  const gws = Object.keys(points)
+    .map(Number)
+    .filter((g) => g >= plan.gw && g <= plan.gw + 3)
+    .sort((a, b) => a - b)
+  if (!gws.length) return null
+  // A -4 hit is part of the decision being graded.
+  return round1(gws.reduce((s, g) => s + Number(points[String(g)] || 0), 0) - (plan.recommendedTransfer.hit || 0))
+}
+
+function legalOptimalBase(picks: any[], pointsOf: (id: number) => number): number | null {
+  const byPos = (pos: number) =>
+    picks
+      .filter((p) => Number(p.player?.element_type ?? p.element_type) === pos)
+      .sort((a, b) => pointsOf(b.element) - pointsOf(a.element))
+  const gks = byPos(1)
+  const defs = byPos(2)
+  const mids = byPos(3)
+  const fwds = byPos(4)
+  if (!gks.length || defs.length < 3 || mids.length < 2 || fwds.length < 1) return null
+  let best = -Infinity
+  for (const [d, m, f] of LEGAL_FORMATIONS) {
+    if (defs.length < d || mids.length < m || fwds.length < f) continue
+    const cand = [
+      gks[0],
+      ...defs.slice(0, d),
+      ...mids.slice(0, m),
+      ...fwds.slice(0, f),
+    ]
+    const sum = cand.reduce((s, p) => s + pointsOf(p.element), 0)
+    if (sum > best) best = sum
+  }
+  return Number.isFinite(best) ? best : null
+}
+
+/**
+ * Grades the call made before the deadline:
+ * Captain Regret (recommended vs actual captain single-copy points),
+ * Bench Regret (legal optimal base − actual starting base, captain excluded),
+ * and 4-GW Transfer ROI from accumulated realised points.
+ */
+export function gradeDecision(params: {
+  gw: number
+  plan: DecisionPlanSnapshot | null
+  picks: any[]
+  actualCaptainId: number | null
+  statsMap?: Map<number, any>
+  pointsOf?: (id: number) => number
+}): DecisionGrade {
+  const { gw, plan } = params
+  const pointsOf =
+    params.pointsOf ||
+    ((id: number) => Number(params.statsMap?.get?.(id)?.livePoints ?? 0))
+  const notes: string[] = []
+
+  let captainRegret = 0
+  const recCap = plan?.recommendedCaptainId ?? null
+  const actualCap = params.actualCaptainId ?? null
+  if (recCap && actualCap && recCap !== actualCap) {
+    captainRegret = Math.max(0, round1(pointsOf(recCap) - pointsOf(actualCap)))
+  }
+  if (recCap && !actualCap) notes.push('No captain recorded for this GW.')
+  if (!plan) notes.push('No pre-deadline decision snapshot was saved for this GW.')
+
+  let benchRegret = 0
+  const picks = params.picks || []
+  const optimalBase = picks.length ? legalOptimalBase(picks, pointsOf) : null
+  const actualBase = picks
+    .filter((p) => Number(p.effectiveMultiplier ?? p.multiplier ?? 0) > 0)
+    .reduce((s, p) => s + pointsOf(p.element), 0)
+  if (optimalBase != null && picks.length) {
+    benchRegret = Math.max(0, round1(optimalBase - actualBase))
+  }
+
+  const transferRoi4Gw = readTransferRoi4Gw(plan)
+  if (plan?.recommendedTransfer && transferRoi4Gw == null) {
+    notes.push('Transfer ROI still accumulating (view each GW to record realised points).')
+  }
+
+  let score = 100 - captainRegret * 2 - benchRegret
+  if (transferRoi4Gw != null) score += Math.max(-15, Math.min(10, transferRoi4Gw * 1.5))
+  score = Math.round(Math.max(0, Math.min(100, score)) * 10) / 10
+  const grade: DecisionGrade['grade'] =
+    score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 45 ? 'D' : 'F'
+
+  if (captainRegret > 0) notes.push(`Captain regret ${captainRegret} pts vs the recommended captain.`)
+  if (benchRegret > 0) notes.push(`Bench regret ${benchRegret} pts left on the bench.`)
+  if (transferRoi4Gw != null) {
+    notes.push(
+      `Recommended transfer ROI ${transferRoi4Gw >= 0 ? '+' : ''}${transferRoi4Gw} pts over the graded window.`
+    )
+  }
+  if (!notes.length) notes.push('Optimal calls — nothing left on the table.')
+
+  return { gw, grade, score, captainRegret, benchRegret, transferRoi4Gw, hasSnapshot: !!plan, notes }
+}
+
+export function saveDecisionGrade(grade: DecisionGrade): void {
+  try {
+    const existing = readJson(DECISION_GRADE_KEY)
+    const all: DecisionGrade[] = Array.isArray(existing?.grades) ? existing.grades : []
+    const next = [grade, ...all.filter((g) => g.gw !== grade.gw)].slice(0, 38)
+    localStorage.setItem(DECISION_GRADE_KEY, JSON.stringify({ grades: next }))
+  } catch {
+    // storage unavailable
+  }
+}
+
+export function readDecisionGrades(): DecisionGrade[] {
+  const raw = readJson(DECISION_GRADE_KEY)
+  return Array.isArray(raw?.grades) ? raw.grades : []
 }

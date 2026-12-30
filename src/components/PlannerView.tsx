@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
+  Box,
   CheckCircle2,
   Clock,
   GitCompare,
@@ -15,8 +16,13 @@ import {
   X,
 } from 'lucide-react'
 import { solveProspectiveLineup } from '../lib/optimalLineup'
-import { computeCaptaincyLeverage, type StrategyMode, type TransferMoveOption } from '../lib/transferEngine'
-import type { ChipRoadmapEvent } from '../lib/adaptiveFdr'
+import {
+  computeCaptaincyLeverage,
+  type AutoStrategyDecision,
+  type StrategyMode,
+  type TransferMoveOption,
+} from '../lib/transferEngine'
+import type { ChipRoadmapEvent, RotationPairRow } from '../lib/adaptiveFdr'
 import {
   filterActionableTransferMoves,
   type PlannerActionCard,
@@ -30,8 +36,8 @@ import { useEscapeKey } from '../lib/useEscapeKey'
 const EMPTY_ROWS: never[] = []
 
 interface PlannerViewProps {
-  subTab: 'transfers' | 'sim' | 'lineups'
-  onChangeSubTab: (t: 'transfers' | 'sim' | 'lineups') => void
+  subTab: 'transfers' | 'sim' | 'lineups' | 'rotation'
+  onChangeSubTab: (t: 'transfers' | 'sim' | 'lineups' | 'rotation') => void
   mySquad: any
   baseSquad: any
   mySquadIds: number[]
@@ -53,6 +59,14 @@ interface PlannerViewProps {
   loadingLineups: boolean
   revertedFromFreeHit?: number | null
   seasonalAvg?: number | null
+  templateScore?: number | null
+  templateWarning?: string | null
+  autoStrategy?: AutoStrategyDecision | null
+  modeIsAuto?: boolean
+  onChangeStrategyMode?: (m: StrategyMode) => void
+  onClearModeOverride?: () => void
+  rotationPairings?: RotationPairRow[]
+  decisionGrade?: any | null
 }
 
 function verdictTone(verdict: PlannerActionCard['verdict']): string {
@@ -195,11 +209,26 @@ export function PlannerView({
   loadingLineups,
   revertedFromFreeHit,
   seasonalAvg,
+  templateScore = null,
+  templateWarning = null,
+  autoStrategy = null,
+  modeIsAuto = false,
+  onChangeStrategyMode,
+  onClearModeOverride,
+  rotationPairings = [],
+  decisionGrade = null,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
   const [selectedClubId, setSelectedClubId] = useState<number | null>(null)
   const [showDoubleMoves, setShowDoubleMoves] = useState(false)
+  const [planner3d, setPlanner3d] = useState(() => {
+    try {
+      return localStorage.getItem('acesfl_pitch_mode') === '3d'
+    } catch {
+      return false
+    }
+  })
 
   const planGw = optResult?.gws?.[0] || projections?.gws?.[0] || 1
   const bestLineup = useMemo(
@@ -224,8 +253,16 @@ export function PlannerView({
     [optResult, showDoubleMoves]
   )
   const transferMoves = useMemo(
-    () => filterActionableTransferMoves(transferCandidates, transferSearchGws),
-    [transferCandidates, transferSearchGws]
+    () => filterActionableTransferMoves(transferCandidates, transferSearchGws, strategyMode),
+    [transferCandidates, transferSearchGws, strategyMode]
+  )
+  const eoThreats = useMemo(
+    () =>
+      [...(eoData?.rows || [])]
+        .filter((r: any) => Math.abs(r.diffMult) > 0.05)
+        .sort((a: any, b: any) => Math.abs(b.netSwing) - Math.abs(a.netSwing))
+        .slice(0, 5),
+    [eoData]
   )
 
   useEscapeKey(() => setShowRoadmapModal(false), showRoadmapModal)
@@ -233,14 +270,15 @@ export function PlannerView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pills: Transfers | What-If Sim | Lineups */}
+      {/* Sub-Pills: Transfers | Rotation | What-If Sim | Lineups */}
       <div
         role="group"
         aria-label="Planner sub-views"
-        className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
+        className="grid grid-cols-4 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
         {[
           { id: 'transfers', label: 'Transfers' },
+          { id: 'rotation', label: 'Rotation' },
           { id: 'sim', label: 'What-If Sim' },
           { id: 'lineups', label: 'Lineups' },
         ].map((t) => {
@@ -267,6 +305,139 @@ export function PlannerView({
       {/* TRANSFERS SUB-VIEW (Spacious: AI Best-XI + Beam Search + BGW/DGW Roadmap Pill) */}
       {subTab === 'transfers' && (
         <>
+          {/* Auto Shield / Balanced / Sword mode banner + Template Score */}
+          <article className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-extrabold inline-flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-[#006D36] dark:text-[#00FF87]" />
+                {strategyMode === 'sword'
+                  ? 'Sword Mode — Chasing'
+                  : strategyMode === 'balanced'
+                  ? 'Balanced Mode — Hold & Hunt'
+                  : 'Shield Mode — Defending'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-mono text-[9.5px] font-extrabold ${
+                  modeIsAuto ? 'bg-[#00FF87] text-[#22002E]' : 'bg-[#F59E0B] text-[#22002E]'
+                }`}
+              >
+                {modeIsAuto ? 'AUTO' : 'MANUAL'}
+              </span>
+            </div>
+            {autoStrategy && (
+              <p className="text-[11px] opacity-75 leading-relaxed">
+                {autoStrategy.reason} Pace {autoStrategy.pace.toFixed(1)} pts/GW over{' '}
+                {autoStrategy.gwsRemaining} GWs
+                {autoStrategy.gapToTarget > 0 ? ` • ${autoStrategy.gapToTarget} pts behind 1st` : ' • Leading'}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+                <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Template Score</div>
+                <div className="font-mono text-[15px] font-extrabold tabular-nums">
+                  {templateScore != null ? `${templateScore}%` : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
+                <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Hit Tolerance</div>
+                <div className="font-mono text-[15px] font-extrabold tabular-nums">
+                  +{(strategyMode === 'sword' ? 3.5 : strategyMode === 'balanced' ? 4.5 : 6.0).toFixed(1)} net
+                </div>
+              </div>
+            </div>
+            {templateWarning && (
+              <div className="rounded-xl bg-[#F59E0B]/12 border border-[#F59E0B]/50 px-2.5 py-2 text-[11px] font-semibold flex items-start gap-1.5">
+                <AlertTriangle size={13} className="shrink-0 mt-0.5 text-[#B45309] dark:text-[#F59E0B]" />
+                <span>{templateWarning}</span>
+              </div>
+            )}
+            {decisionGrade && (
+              <div className="rounded-xl bg-[var(--aces-pill-bg)] px-2.5 py-2 text-[11px] font-semibold flex items-center justify-between gap-2">
+                <span>
+                  GW{decisionGrade.gw} Decision Grade: <strong>{decisionGrade.grade}</strong> (
+                  {decisionGrade.score})
+                </span>
+                <span className="font-mono text-[10px] opacity-65 tabular-nums shrink-0">
+                  Cap-{decisionGrade.captainRegret} • Bench-{decisionGrade.benchRegret}
+                  {decisionGrade.transferRoi4Gw != null
+                    ? ` • ROI ${decisionGrade.transferRoi4Gw >= 0 ? '+' : ''}${decisionGrade.transferRoi4Gw}`
+                    : ''}
+                </span>
+              </div>
+            )}
+            {onChangeStrategyMode && (
+              <div className="grid grid-cols-4 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1">
+                {(
+                  [
+                    { id: 'shield', label: 'Shield' },
+                    { id: 'balanced', label: 'Balanced' },
+                    { id: 'sword', label: 'Sword' },
+                  ] as Array<{ id: StrategyMode; label: string }>
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={strategyMode === t.id && !modeIsAuto}
+                    onClick={() => {
+                      hapticTap()
+                      onChangeStrategyMode(t.id)
+                    }}
+                    className={`py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                      strategyMode === t.id && !modeIsAuto
+                        ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
+                        : 'text-[var(--aces-text-muted)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={modeIsAuto}
+                  onClick={() => {
+                    hapticTap()
+                    onClearModeOverride?.()
+                  }}
+                  className={`py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                    modeIsAuto
+                      ? 'bg-[#00FF87] text-[#22002E] shadow-sm'
+                      : 'text-[var(--aces-text-muted)]'
+                  }`}
+                >
+                  Auto
+                </button>
+              </div>
+            )}
+          </article>
+
+          {/* EO Threat quick list */}
+          {eoThreats.length > 0 && (
+            <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-1.5" aria-label="EO threats">
+              <h3 className="text-[12px] font-extrabold">EO Threats &amp; Differentials</h3>
+              {eoThreats.map((r: any) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[var(--aces-pill-bg)] px-2.5 py-2"
+                >
+                  <span className="text-[11.5px] font-bold truncate">
+                    {r.player?.web_name || `#${r.id}`}{' '}
+                    <span className="font-mono text-[10px] opacity-65">
+                      EO {Number(r.eo || 0).toFixed(0)}% • x{r.myMult}
+                    </span>
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] font-extrabold tabular-nums shrink-0 ${
+                      r.netSwing >= 0 ? 'text-[#006D36] dark:text-[#00FF87]' : 'text-[#FF2882]'
+                    }`}
+                  >
+                    {r.netSwing >= 0 ? '+' : ''}
+                    {Number(r.netSwing || 0).toFixed(1)}
+                  </span>
+                </div>
+              ))}
+            </section>
+          )}
+
           {/* BGW/DGW Chip Roadmap Pill */}
           <button
             type="button"
@@ -364,8 +535,29 @@ export function PlannerView({
                 <Sparkles size={15} className="text-[#00FF87]" />
                 <h2 className="text-[14px] font-extrabold">Prospective AI Best-XI (GW{planGw})</h2>
               </div>
-              <span className="font-mono text-[11px] font-bold text-[#04F5FF]">
-                {bestLineup.formation}
+              <span className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-bold text-[#04F5FF]">{bestLineup.formation}</span>
+                <button
+                  type="button"
+                  aria-pressed={planner3d}
+                  onClick={() => {
+                    hapticTap()
+                    const next = !planner3d
+                    setPlanner3d(next)
+                    try {
+                      localStorage.setItem('acesfl_pitch_mode', next ? '3d' : 'flat')
+                    } catch {
+                      // storage unavailable
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-extrabold cursor-pointer border ${
+                    planner3d
+                      ? 'bg-[#00FF87] text-[#22002E] border-[#00FF87]'
+                      : 'bg-white/10 text-white/85 border-white/25'
+                  }`}
+                >
+                  <Box size={11} /> {planner3d ? '3D' : 'Flat'}
+                </button>
               </span>
             </div>
 
@@ -378,7 +570,11 @@ export function PlannerView({
               </div>
               <div className="rounded-xl bg-white/10 border border-[#04F5FF]/40 p-2.5">
                 <div className="text-[10.5px] text-white/75 font-bold">
-                  {strategyMode === 'sword' ? 'Sword Leverage (C)' : 'Shield Optimal (C)'}
+                  {strategyMode === 'sword'
+                    ? 'Sword Leverage (C)'
+                    : strategyMode === 'balanced'
+                    ? 'Balanced (C)'
+                    : 'Shield Optimal (C)'}
                 </div>
                 <div className="text-[14px] font-extrabold text-[#04F5FF] truncate mt-0.5">
                   {capLeverage[0]?.row.player.web_name || bestLineup.captain?.player.web_name || '—'}
@@ -395,6 +591,61 @@ export function PlannerView({
                 .map((b, i) => `${i === 0 ? 'GK' : i}. ${b.player.web_name}`)
                 .join(' • ')}
             </div>
+
+            {/* Planner pitch (Flat / 3D) — same theme stripes as the live pitch */}
+            {bestLineup.xi.length > 0 && (
+              <section
+                aria-label="Planner AI Best-XI pitch"
+                className={`relative rounded-2xl border border-white/30 shadow-lg overflow-hidden ${
+                  planner3d ? 'aces-pitch-scene' : ''
+                }`}
+              >
+                <div
+                  aria-hidden="true"
+                  className={`absolute inset-0 fpl-pitch-stripes ${planner3d ? 'aces-pitch-grass-3d' : ''}`}
+                />
+                <div
+                  className="relative z-10 px-2 py-2 flex flex-col gap-2"
+                  style={planner3d ? { transformStyle: 'preserve-3d' } : undefined}
+                >
+                  {([1, 2, 3, 4] as number[]).map((pos) => {
+                    const row = bestLineup.xi.filter((r) => r.player.element_type === pos)
+                    if (!row.length) return null
+                    return (
+                      <div key={pos} className="flex justify-center items-start gap-1">
+                        {row.map((r) => {
+                          const isCap = bestLineup.captain?.id === r.id
+                          return (
+                            <div key={r.id} className="pitch-card-slot flex flex-col items-center min-w-0">
+                              <div className={planner3d ? 'aces-pitch-card-3d' : ''}>
+                                <PlayerAvatar
+                                  player={r.player as any}
+                                  size={36}
+                                  ringState={isCap ? 'gold' : 'default'}
+                                />
+                              </div>
+                              <div className="w-full rounded-[6px] shadow bg-[var(--aces-card-bg)] text-center border border-[#320042]/15 mt-0.5">
+                                <div className="px-0.5 py-0.5 min-h-[22px] flex items-center justify-center">
+                                  <p className="text-[9px] font-bold text-[var(--aces-text)] leading-tight break-words w-full">
+                                    {r.player.web_name}
+                                    {isCap ? ' (C)' : ''}
+                                  </p>
+                                </div>
+                                <div className="px-1 py-[2px] bg-[var(--aces-header-start)] rounded-b-[5px]">
+                                  <p className="font-mono text-[11px] font-extrabold tabular-nums text-white leading-none">
+                                    {(r.gwScores?.[planGw] ?? 0).toFixed(1)} xP
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
 
             {seasonalAvg != null && bestLineup.totalXp != null && (
               <div className="text-[10px] text-white/60 tabular-nums mt-2">
@@ -556,6 +807,51 @@ export function PlannerView({
             )}
           </section>
         </>
+      )}
+
+      {/* ROTATION PAIRINGS SUB-VIEW */}
+      {subTab === 'rotation' && (
+        <div className="flex flex-col gap-3">
+          <section className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 flex flex-col gap-1 border border-white/15">
+            <h3 className="text-[13px] font-extrabold">Defensive Rotation Pairings</h3>
+            <p className="text-[11px] text-white/75 leading-relaxed">
+              Lowest combined Defense FDR over the next 3 gameweeks — field whichever half of the pair has
+              the easier fixture each week.
+            </p>
+          </section>
+          {rotationPairings.length === 0 ? (
+            <div className="rounded-2xl aces-surface-card p-4 text-[12px] font-semibold opacity-75">
+              No rotation pair covers the next 3 gameweeks without a blank. Check back after the next
+              fixture release.
+            </div>
+          ) : (
+            rotationPairings.map((pair, idx) => (
+              <article key={`${pair.teamAId}-${pair.teamBId}`} className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-extrabold">
+                    #{idx + 1} {pair.shortA} + {pair.shortB}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[10.5px] font-extrabold tabular-nums">
+                    Pair FDR {pair.pairFdrTotal.toFixed(1)}
+                  </span>
+                </div>
+                <div className="text-[11px] opacity-75">
+                  {pair.nameA} + {pair.nameB} • avg {pair.avgPairFdr.toFixed(1)} DefFDR across {pair.gwsCovered} GWs
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(pair.byGw).map(([g, v]) => (
+                    <span
+                      key={g}
+                      className="px-2 py-0.5 rounded-full bg-[#00FF87]/15 text-[#006D36] dark:text-[#00FF87] font-mono text-[10px] font-bold tabular-nums"
+                    >
+                      GW{g}: {Number(v).toFixed(1)}
+                    </span>
+                  ))}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
       )}
 
       {/* WHAT-IF SIM SUB-VIEW */}

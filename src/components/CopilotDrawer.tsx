@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Bot, Send, Settings, Shield, Sparkles, Swords, X } from 'lucide-react'
-import { computeCaptaincyLeverage, type StrategyMode } from '../lib/transferEngine'
+import { Bot, Scale, Send, Settings, Shield, Sparkles, Swords, X } from 'lucide-react'
+import { computeCaptaincyLeverage, hitToleranceFor, type StrategyMode } from '../lib/transferEngine'
 import { formatPrice } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { hapticTap } from '../lib/capacitorBridge'
@@ -33,7 +33,9 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     const alt = lev[1]
     if (!top) return 'Load your squad ID to compute Shield/Sword captaincy leverage.'
     return mode === 'sword'
-      ? `Sword Mode (Chase #1): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}). Runner-up: ${alt?.row.player.web_name || '—'}.`
+      ? `Sword Mode (Chase #1): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}, ceiling ${top.swordCeiling.toFixed(1)}). Runner-up: ${alt?.row.player.web_name || '—'}.`
+      : mode === 'balanced'
+      ? `Balanced Mode: Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO → Leverage ${top.leverageScore.toFixed(1)}) — template safety with a chasing edge. Runner-up: ${alt?.row.player.web_name || '—'}.`
       : `Shield Mode (Defend Lead): Captain ${top.row.player.web_name} (${top.xp.toFixed(1)} xP, ${top.eoPct}% League EO) to protect your lead. Runner-up: ${alt?.row.player.web_name || '—'}.`
   }
 
@@ -51,9 +53,10 @@ function buildQuantAnswer(question: string, ctx: any, mode: StrategyMode): strin
     if (!dbl || dbl.hit === 0) {
       return `You have ${ctx.freeTransfers} FT — no -4 hit needed for your best move.`
     }
-    return dbl.netGain4Gw > 6.0
-      ? `Hit Gate Cleared (+${dbl.netGain4Gw.toFixed(1)} > +6.0 xP): ${dbl.outs.map((o: any) => o.player.web_name).join(' + ')} → ${dbl.ins.map((i: any) => i.player.web_name).join(' + ')}.`
-      : `Hold off on a -${dbl.hit} hit: best 2-move only nets +${dbl.netGain4Gw.toFixed(1)} xP (below our +6.0 xP 4-GW hurdle).`
+    const tol = hitToleranceFor(mode)
+    return dbl.netGain4Gw > tol
+      ? `Hit Gate Cleared (+${dbl.netGain4Gw.toFixed(1)} > +${tol.toFixed(1)} xP ${mode} tolerance): ${dbl.outs.map((o: any) => o.player.web_name).join(' + ')} → ${dbl.ins.map((i: any) => i.player.web_name).join(' + ')}.`
+      : `Hold off on a -${dbl.hit} hit: best 2-move only nets +${dbl.netGain4Gw.toFixed(1)} xP (below the +${tol.toFixed(1)} xP ${mode} hurdle).`
   }
 
   if (q.includes('threat') || q.includes('eo') || q.includes('win') || q.includes('live')) {
@@ -237,7 +240,7 @@ export function CopilotDrawer({
           </div>
 
           {/* Shield vs Sword Toggle */}
-          <div className="grid grid-cols-2 p-1 rounded-full bg-[#1A0024] border border-white/15 gap-1">
+          <div className="grid grid-cols-3 p-1 rounded-full bg-[#1A0024] border border-white/15 gap-1">
             <button
               type="button"
               onClick={() => {
@@ -248,7 +251,19 @@ export function CopilotDrawer({
                 strategyMode === 'shield' ? 'bg-[#00FF87] text-[#22002E]' : 'text-white/80'
               }`}
             >
-              <Shield size={12} /> Shield Mode (Defend)
+              <Shield size={12} /> Shield
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap()
+                onChangeStrategyMode('balanced')
+              }}
+              className={`py-1.5 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                strategyMode === 'balanced' ? 'bg-[#F59E0B] text-[#22002E]' : 'text-white/80'
+              }`}
+            >
+              <Scale size={12} /> Balanced
             </button>
             <button
               type="button"
@@ -260,7 +275,7 @@ export function CopilotDrawer({
                 strategyMode === 'sword' ? 'bg-[#04F5FF] text-[#22002E]' : 'text-white/80'
               }`}
             >
-              <Swords size={12} /> Sword Mode (Chase #1)
+              <Swords size={12} /> Sword
             </button>
           </div>
         </header>

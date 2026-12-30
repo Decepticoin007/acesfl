@@ -5,6 +5,14 @@ import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
 const FPL_SCOUT_RSS = 'https://www.fantasyfootballscout.co.uk/feed/'
+// Additional public FPL/news RSS feeds (zero-cost, best-effort — each source
+// may fail independently without affecting the rest of the feed).
+export const EXTRA_RSS_SOURCES = [
+  { source: 'FF247 RSS', url: 'https://fantasyfootball247.co.uk/feed/', fallbackUrl: 'https://fantasyfootball247.co.uk' },
+  { source: 'Fantasy YIRMA RSS', url: 'https://fantasyyirma.com/feed/', fallbackUrl: 'https://fantasyyirma.com' },
+  { source: 'BBC Sport PL RSS', url: 'https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml', fallbackUrl: 'https://www.bbc.co.uk/sport/football/premier-league' },
+  { source: 'The Athletic FPL RSS', url: 'https://www.nytimes.com/athletic/rss/fantasy-premier-league/', fallbackUrl: 'https://www.nytimes.com/athletic' },
+]
 const REDDIT_BASE = 'https://www.reddit.com'
 const REDDIT_JSON_SOURCES = [
   'https://www.reddit.com/r/FantasyPL/hot.json?limit=20&raw_json=1',
@@ -87,7 +95,10 @@ function isHttpUrl(value) {
   return /^https?:\/\//i.test(String(value ?? ''))
 }
 
-export function extractRssItems(xmlText, { source = 'FFScout RSS', limit = 10, tag = 'News' } = {}) {
+export function extractRssItems(
+  xmlText,
+  { source = 'FFScout RSS', limit = 10, tag = 'News', fallbackUrl = 'https://www.fantasyfootballscout.co.uk' } = {}
+) {
   const text = String(xmlText ?? '')
   let blocks = text.match(/<item\b[\s\S]*?<\/item>/gi) || []
   const isAtom = blocks.length === 0
@@ -115,7 +126,7 @@ export function extractRssItems(xmlText, { source = 'FFScout RSS', limit = 10, t
     items.push({
       source,
       title,
-      url: isHttpUrl(url) ? url : 'https://www.fantasyfootballscout.co.uk',
+      url: isHttpUrl(url) ? url : fallbackUrl,
       publishedAt,
       tag,
     })
@@ -226,6 +237,20 @@ async function loadReddit(deadlineMs = 6500) {
   return null
 }
 
+async function loadExtraRssSource({ source, url, fallbackUrl }) {
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: BROWSER_HEADERS, redirect: 'follow' },
+      4500
+    )
+    if (!res.ok) return null
+    return extractRssItems(await res.text(), { source, limit: 6, tag: 'News', fallbackUrl })
+  } catch {
+    return null
+  }
+}
+
 async function loadFfScout() {
   try {
     const res = await fetchWithTimeout(
@@ -253,17 +278,23 @@ export default async function handler(req, res) {
   }
 
   try {
-    const [fplResult, redditResult, ffResult] = await Promise.allSettled([
+    const [fplResult, redditResult, ffResult, ...extraResults] = await Promise.allSettled([
       loadFplFlags(),
       loadReddit(),
       loadFfScout(),
+      ...EXTRA_RSS_SOURCES.map((s) => loadExtraRssSource(s)),
     ])
     const fpl = fplResult.status === 'fulfilled' ? fplResult.value : null
     const redditPosts = redditResult.status === 'fulfilled' ? redditResult.value : null
     const ffItems = ffResult.status === 'fulfilled' ? ffResult.value : null
+    const extraItems = extraResults.flatMap((r, i) =>
+      r.status === 'fulfilled' && Array.isArray(r.value)
+        ? r.value.map((item) => ({ ...item, source: item.source || EXTRA_RSS_SOURCES[i].source }))
+        : []
+    )
 
     const anySourceOk = Boolean(
-      fpl || (redditPosts && redditPosts.length > 0) || (ffItems && ffItems.length > 0)
+      fpl || (redditPosts && redditPosts.length > 0) || (ffItems && ffItems.length > 0) || extraItems.length > 0
     )
     if (!anySourceOk) {
       res.setHeader('Cache-Control', 'no-store')
@@ -318,6 +349,27 @@ export default async function handler(req, res) {
           detail: item.title,
           tone: i % 2 === 0 ? 'cyan' : 'info',
           source: 'FFScout RSS',
+        })
+      }
+    }
+
+    if (extraItems.length > 0) {
+      // Keyword-relevant headlines first, then the newest; cap each source so
+      // one loud feed cannot crowd out the official flags above.
+      const relevant = extraItems.filter((item) =>
+        KEYWORDS.some((kw) => String(item.title || '').toLowerCase().includes(kw))
+      )
+      const pool = [...relevant, ...extraItems.filter((i) => !relevant.includes(i))].slice(0, 8)
+      for (const item of pool) feedItems.push(item)
+      for (let i = 0; i < pool.length && buzzChips.length < 3; i++) {
+        const item = pool[i]
+        if (buzzChips.some((c) => c.detail === item.title)) continue
+        buzzChips.push({
+          id: `extra-${i}-${item.source}`,
+          label: item.title.length > 34 ? `${item.title.slice(0, 32)}…` : item.title,
+          detail: item.title,
+          tone: 'cyan',
+          source: item.source,
         })
       }
     }

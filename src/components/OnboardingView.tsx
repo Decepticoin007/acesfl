@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Shield, Sparkles, Swords, Target, Users } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Pin, Scale, Shield, Sparkles, Star, Swords, Target, Users } from 'lucide-react'
 import { fplApi } from '../lib/fplApi'
+import type { StrategyMode } from '../lib/transferEngine'
 import { formatRank } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { hapticSuccess, hapticTap } from '../lib/capacitorBridge'
@@ -13,17 +14,36 @@ const SAMPLE_TEAMS = [
 
 const TEAM_ID_RE = /^[1-9]\d{0,8}$/
 
+/**
+ * Extracts the numeric FPL Team ID from anything a manager might paste:
+ * a bare ID, an entry URL (…/entry/12345/event/19), an /a/team/12345/ URL,
+ * or free text containing one of those links.
+ */
+export function extractTeamIdFromInput(raw: string): string {
+  const value = String(raw || '').trim()
+  if (TEAM_ID_RE.test(value)) return value
+  const entryMatch = value.match(/(?:entry|team)\/([1-9]\d{0,8})(?=[/?#\s]|$)/i)
+  if (entryMatch) return entryMatch[1]
+  if (/fantasy\.premierleague\.com/i.test(value)) {
+    const anyNumber = value.match(/\b([1-9]\d{0,8})\b/)
+    if (anyNumber) return anyNumber[1]
+  }
+  return ''
+}
+
 export type SeasonTargetType = 'top100k' | 'top50k' | 'top10k' | 'ml1'
 
 interface OnboardingViewProps {
   initialTeamId: string
   initialTarget: SeasonTargetType
-  initialMode: 'shield' | 'sword'
+  initialMode: StrategyMode
+  initialPinnedLeagueId?: string
   onComplete: (cfg: {
     teamId: string
     seasonTarget: SeasonTargetType
-    strategyMode: 'shield' | 'sword'
+    strategyMode: StrategyMode
     enableDeadlineAlerts: boolean
+    pinnedLeagueId: string
   }) => void
 }
 
@@ -31,6 +51,7 @@ export function OnboardingView({
   initialTeamId,
   initialTarget,
   initialMode,
+  initialPinnedLeagueId = '',
   onComplete,
 }: OnboardingViewProps) {
   const [teamIdInput, setTeamIdInput] = useState(initialTeamId || '')
@@ -40,8 +61,9 @@ export function OnboardingView({
   )
   const [lookupError, setLookupError] = useState<string | null>(null)
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(initialTarget || 'top100k')
-  const [strategyMode, setStrategyMode] = useState<'shield' | 'sword'>(initialMode || 'shield')
+  const [strategyMode, setStrategyMode] = useState<StrategyMode>(initialMode || 'shield')
   const [enableDeadlineAlerts, setEnableDeadlineAlerts] = useState(true)
+  const [pinnedLeagueId, setPinnedLeagueId] = useState(initialPinnedLeagueId || '')
 
   const cleanId = teamIdInput.trim()
   const lookupValid = TEAM_ID_RE.test(cleanId)
@@ -50,15 +72,31 @@ export function OnboardingView({
   )
 
   const handleInputChange = (value: string) => {
-    setTeamIdInput(value)
+    // Pasting a full FPL Points URL extracts the ID automatically.
+    const extracted = extractTeamIdFromInput(value)
+    const next = extracted || value
+    setTeamIdInput(next)
     setPreviewEntry(null)
     setLookupError(null)
-    const clean = value.trim()
+    const clean = next.trim()
     setLookingUp(TEAM_ID_RE.test(clean))
     if (clean && !TEAM_ID_RE.test(clean)) {
-      setLookupError('Enter your numeric FPL Team ID (digits only, found in your FPL Points URL).')
+      setLookupError('Paste your FPL Team ID or your full FPL Points URL (…/entry/ID/event/GW).')
     }
   }
+
+  // Default the pinned league to the first private league, else the Top-50 sample.
+  useEffect(() => {
+    if (!previewEntry || pinnedLeagueId) return
+    const privates = (previewEntry.leagues?.classic || []).filter((l: any) => l.league_type === 'x')
+    // oxlint-disable-next-line react/set-state-in-effect
+    setPinnedLeagueId(privates[0] ? String(privates[0].id) : '314')
+  }, [previewEntry, pinnedLeagueId])
+
+  const pinOptions = [
+    ...((previewEntry?.leagues?.classic || []).filter((l: any) => l && l.league_type === 'x')),
+    { id: 314, name: 'Overall Top 50 (Sample)' },
+  ]
 
   useEffect(() => {
     if (!lookupValid) return
@@ -105,6 +143,7 @@ export function OnboardingView({
       seasonTarget,
       strategyMode,
       enableDeadlineAlerts,
+      pinnedLeagueId: pinnedLeagueId || '314',
     })
   }
 
@@ -121,7 +160,7 @@ export function OnboardingView({
             </p>
           </div>
           <span className="px-3 py-1 rounded-full bg-white/10 border border-white/20 font-mono text-[11px] font-bold text-[#04F5FF] tabular-nums">
-            SYNC SQUAD • SET TARGET • LAUNCH
+            SYNC SQUAD • PIN LEAGUE • SET TARGET • LAUNCH
           </span>
         </header>
 
@@ -141,14 +180,18 @@ export function OnboardingView({
             <span className="font-mono text-[15px] font-bold text-[#320042]">#</span>
             <input
               type="text"
-              inputMode="numeric"
-              placeholder="e.g. 263770"
+              inputMode="text"
+              placeholder="ID or paste FPL Points URL"
               value={teamIdInput}
               onChange={(e) => handleInputChange(e.target.value)}
               aria-label="FPL Team ID"
               className="w-full bg-transparent border-0 outline-none font-mono text-[20px] font-extrabold text-[#320042] placeholder:text-[#9A8AA6] tabular-nums"
             />
             {previewEntry && <CheckCircle2 size={18} className="text-[#006D36] shrink-0" />}
+          </div>
+
+          <div className="text-[10.5px] text-[#5A4766] -mt-2">
+            Paste your full FPL Points URL (…/entry/ID/event/GW) and we’ll extract the ID for you.
           </div>
 
           {lookingUp && (
@@ -170,6 +213,50 @@ export function OnboardingView({
               <span className="px-2.5 py-0.5 rounded-full bg-[#320042] text-[#00FF87] font-mono text-[11px] font-bold shrink-0">
                 SYNCED
               </span>
+            </div>
+          )}
+
+          {/* Pin Primary Mini-League (drives auto Shield/Balanced/Sword mode) */}
+          {previewEntry && pinOptions.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#5A4766]">
+                <Pin size={13} className="text-[#320042]" />
+                <span>Pin Your Primary Mini-League</span>
+              </div>
+              <div className="flex flex-col gap-1.5 max-h-[132px] overflow-y-auto no-scrollbar">
+                {pinOptions.map((l: any) => {
+                  const lid = String(l.id)
+                  const pinned = pinnedLeagueId === lid
+                  return (
+                    <button
+                      key={lid}
+                      type="button"
+                      onClick={() => {
+                        hapticTap()
+                        setPinnedLeagueId(lid)
+                      }}
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 border text-left transition-colors cursor-pointer ${
+                        pinned
+                          ? 'bg-[#320042] text-white border-[#320042]'
+                          : 'bg-[#F4F5F7] text-[#260033] border-[#E4DDF0]'
+                      }`}
+                    >
+                      <span className="text-[12px] font-bold truncate">{l.name}</span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono text-[10px] font-extrabold shrink-0 ${
+                          pinned ? 'text-[#00FF87]' : 'text-[#5A4766]'
+                        }`}
+                      >
+                        <Star size={12} className={pinned ? 'fill-[#F59E0B] text-[#F59E0B]' : ''} />
+                        {pinned ? 'PRIMARY' : 'PIN'}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="text-[10.5px] text-[#5A4766]">
+                Auto Shield / Balanced / Sword mode is calculated from your gap to 1st in this league.
+              </div>
             </div>
           )}
 
@@ -211,7 +298,7 @@ export function OnboardingView({
               <Sparkles size={13} className="text-[#320042]" />
               <span>AI Copilot Default Posture</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -229,7 +316,7 @@ export function OnboardingView({
                     strategyMode === 'shield' ? 'text-[#00FF87]' : 'text-[#320042]'
                   }`}
                 >
-                  <Shield size={13} /> Shield Mode
+                  <Shield size={13} /> Shield
                 </div>
                 <div
                   className={`text-[11px] mt-0.5 ${
@@ -237,6 +324,33 @@ export function OnboardingView({
                   }`}
                 >
                   Defend Lead &amp; EO
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap()
+                  setStrategyMode('balanced')
+                }}
+                className={`p-2.5 rounded-xl text-left border transition-all ${
+                  strategyMode === 'balanced'
+                    ? 'bg-[#320042] text-white border-[#320042] shadow-sm'
+                    : 'bg-[#F4F5F7] text-[#260033] border-[#E4DDF0]'
+                }`}
+              >
+                <div
+                  className={`flex items-center gap-1.5 text-[12px] font-bold ${
+                    strategyMode === 'balanced' ? 'text-[#F59E0B]' : 'text-[#320042]'
+                  }`}
+                >
+                  <Scale size={13} /> Balanced
+                </div>
+                <div
+                  className={`text-[11px] mt-0.5 ${
+                    strategyMode === 'balanced' ? 'text-white/80' : 'text-[#5A4766]'
+                  }`}
+                >
+                  Hold &amp; Hunt
                 </div>
               </button>
               <button
@@ -256,7 +370,7 @@ export function OnboardingView({
                     strategyMode === 'sword' ? 'text-[#04F5FF]' : 'text-[#320042]'
                   }`}
                 >
-                  <Swords size={13} /> Sword Mode
+                  <Swords size={13} /> Sword
                 </div>
                 <div
                   className={`text-[11px] mt-0.5 ${
@@ -308,6 +422,7 @@ export function OnboardingView({
                     seasonTarget,
                     strategyMode,
                     enableDeadlineAlerts,
+                    pinnedLeagueId: '314',
                   })
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-[11.5px] font-bold text-white hover:bg-white/20 cursor-pointer"

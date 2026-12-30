@@ -143,6 +143,29 @@ body {
   );
 }
 
+/* 3D broadcast pitch: the grass layer tilts in 3D while player cards stay
+   upright (counter-rotated) so portraits and text remain sharp. The scene
+   clips with overflow-hidden so tilted layers never cause horizontal scroll
+   in Android WebView. Uses only the existing theme pitch colours. */
+.aces-pitch-scene {
+  perspective: 900px;
+  overflow: hidden;
+}
+.aces-pitch-grass-3d {
+  transform: rotateX(22deg);
+  transform-origin: 50% 50%;
+}
+.aces-pitch-card-3d {
+  transform: rotateX(-22deg) translateZ(12px);
+  transform-style: preserve-3d;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aces-pitch-grass-3d,
+  .aces-pitch-card-3d {
+    transform: none;
+  }
+}
+
 .frosted-bench {
   background: var(--aces-bench-bg);
   backdrop-filter: blur(12px);

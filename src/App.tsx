@@ -30,18 +30,34 @@ import { recommendChips } from './lib/optimizer'
 import {
   computeQuantProjections,
   getCalibrationSummary,
+  gradeDecision,
+  readDecisionPlan,
   recordOutcome,
+  recordTransferRoiPoint,
+  saveDecisionGrade,
+  saveDecisionPlan,
   savePreDeadlineSnapshot,
 } from './lib/quantEngine'
-import { runBeamSearchOptimizer, type StrategyMode } from './lib/transferEngine'
 import {
+  computeAutoStrategyMode,
+  computeCaptaincyLeverage,
+  computeTemplateScore,
+  runBeamSearchOptimizer,
+  templateWarningFor,
+  type StrategyMode,
+} from './lib/transferEngine'
+import {
+  computeAcesBotScorecard,
   computeSeasonAverage,
   computeSeasonHindsightSummary,
+  parseDreamTeam,
+  solveAcesBotActual,
+  solveAcesBotPredicted,
   solveRetrospectiveHindsight,
 } from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { resolveOfficialRules } from './lib/rulesEngine.js'
-import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
+import { computeAdaptiveFdrMatrix, computeRotationPairings, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
 import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
 import { formatGwCountdown, resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
 import {
@@ -98,6 +114,8 @@ const STORAGE_LEAGUE_KEY = 'fpl_command_league_id'
 const STORAGE_THEME_KEY = 'acesfl_theme_mode'
 const STORAGE_TARGET_KEY = 'acesfl_season_target'
 const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
+const STORAGE_MODE_OVERRIDE_KEY = 'acesfl_strategy_override'
+const STORAGE_PINNED_LEAGUE_KEY = 'acesfl_pinned_league_id'
 const CHIP_CACHE_KEY = 'acesfl_chip_cache_v1'
 const CHIP_CACHE_TTL_MS = 15 * 60_000
 
@@ -137,9 +155,15 @@ export default function App() {
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(
     () => (localStorage.getItem(STORAGE_TARGET_KEY) as SeasonTargetType) || 'top100k'
   )
-  const [strategyMode, setStrategyMode] = useState<StrategyMode>(
-    () => (localStorage.getItem(STORAGE_MODE_KEY) as StrategyMode) || 'shield'
-  )
+  // Manual override wins; otherwise the mode is auto-derived from the pinned
+  // league gap each render (see autoStrategy below).
+  const [modeOverride, setModeOverride] = useState<StrategyMode | null>(() => {
+    const raw = localStorage.getItem(STORAGE_MODE_OVERRIDE_KEY) || localStorage.getItem(STORAGE_MODE_KEY)
+    return raw === 'shield' || raw === 'balanced' || raw === 'sword' ? raw : null
+  })
+  const [pinnedLeagueId, setPinnedLeagueId] = useState(() => localStorage.getItem(STORAGE_PINNED_LEAGUE_KEY) || '')
+  const [dreamTeamEntries, setDreamTeamEntries] = useState<any[]>([])
+  const [decisionGrade, setDecisionGrade] = useState<any>(null)
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => readNotifPrefs())
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>('prompt')
@@ -151,7 +175,7 @@ export default function App() {
   const [picksGw, setPicksGw] = useState<number | null>(null)
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'leagues' | 'planner' | 'intel'>('pitch')
-  const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups'>('transfers')
+  const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups' | 'rotation'>('transfers')
 
   const [bootstrap, setBootstrap] = useState<any>(null)
   const [allFixtures, setAllFixtures] = useState<any[]>([])
@@ -868,6 +892,47 @@ export default function App() {
     [myRealSquad, eoData, leagueName]
   )
 
+  // Auto Shield / Balanced / Sword from the pinned league gap + games remaining.
+  const autoStrategy = useMemo(() => {
+    const myRow = leagueRows.find((r: any) => String(r.entry) === String(teamId))
+    const topRow = leagueRows[0]
+    if (!myRow || !topRow) return null
+    return computeAutoStrategyMode({
+      gapToTarget: topRow.liveTotal - myRow.liveTotal,
+      currentGw: currentGwId ?? selectedGw,
+      myRank: myRow.liveRank,
+    })
+  }, [leagueRows, teamId, currentGwId, selectedGw])
+  const strategyMode: StrategyMode = modeOverride ?? autoStrategy?.mode ?? 'shield'
+  const modeIsAuto = !modeOverride && !!autoStrategy
+
+  const handleChangeStrategyMode = useCallback((m: StrategyMode) => {
+    setModeOverride(m)
+    try {
+      localStorage.setItem(STORAGE_MODE_OVERRIDE_KEY, m)
+      localStorage.setItem(STORAGE_MODE_KEY, m)
+    } catch {
+      // storage unavailable
+    }
+  }, [])
+  const handleClearModeOverride = useCallback(() => {
+    setModeOverride(null)
+    try {
+      localStorage.removeItem(STORAGE_MODE_OVERRIDE_KEY)
+      localStorage.removeItem(STORAGE_MODE_KEY)
+    } catch {
+      // storage unavailable
+    }
+  }, [])
+
+  const templateScore = useMemo(() => {
+    const xiIds = (myRealSquad?.picks || [])
+      .filter((p: any) => p.effectiveMultiplier > 0)
+      .map((p: any) => p.element)
+    return computeTemplateScore(xiIds, eoData?.rows || [])
+  }, [myRealSquad, eoData])
+  const templateWarning = templateWarningFor(strategyMode, templateScore)
+
   const myBaseHistory = myPicks?.entry_history || {}
   const planPicks = plan && plan.teamId === teamId ? plan.picks : null
   const bankTenths = planPicks?.entry_history?.bank ?? 0
@@ -922,8 +987,9 @@ export default function App() {
         freeTransfers,
         projections,
         entryTransfers: planTransfers,
+        strategyMode,
       }),
-    [planPicks, bankTenths, freeTransfers, projections, planTransfers]
+    [planPicks, bankTenths, freeTransfers, projections, planTransfers, strategyMode]
   )
 
   const chipStatus = useMemo(() => computeChipStatus(entryHistory, planStartGw), [entryHistory, planStartGw])
@@ -948,8 +1014,9 @@ export default function App() {
         bankTenths,
         priceData,
         lineupsData,
+        strategyMode,
       }),
-    [planPicks, myRealSquad, projections, optResult, freeTransfers, bankTenths, priceData, lineupsData]
+    [planPicks, myRealSquad, projections, optResult, freeTransfers, bankTenths, priceData, lineupsData, strategyMode]
   )
   const afdrMatrix = useMemo(
     () => computeAdaptiveFdrMatrix(bootstrap, allFixtures, projections.strengths, planStartGw, 6),
@@ -958,6 +1025,10 @@ export default function App() {
   const chipRoadmap = useMemo(
     () => scanBgwDgwRoadmap(bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus),
     [bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus]
+  )
+  const rotationPairings = useMemo(
+    () => computeRotationPairings(afdrMatrix, { window: 3, limit: 5 }),
+    [afdrMatrix]
   )
 
   const panicAlerts = useMemo(
@@ -1055,6 +1126,184 @@ export default function App() {
   const seasonHindsight = useMemo(() => computeSeasonHindsightSummary(entryHistory), [entryHistory])
   const careerStats = useMemo(() => computeCareerStats(entryHistory), [entryHistory])
 
+  // Official Dream Team for the selected GW (best-effort; empty until published)
+  useEffect(() => {
+    if (!selectedGw) return
+    let active = true
+    fplApi
+      .getDreamTeam(selectedGw)
+      .then((raw: any) => {
+        if (active) setDreamTeamEntries(parseDreamTeam(raw))
+      })
+      .catch(() => {
+        if (active) setDreamTeamEntries([])
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedGw])
+
+  // AcesBot: predicted legal best XI (full pool) + actual solved dream XI + scorecard
+  const acesBotPredicted = useMemo(
+    () => solveAcesBotPredicted(projections, planStartGw),
+    [projections, planStartGw]
+  )
+  const acesBotActual = useMemo(
+    () => (liveData ? solveAcesBotActual(liveProjections, liveEngineOut.statsMap) : null),
+    [liveData, liveProjections, liveEngineOut.statsMap]
+  )
+  const acesBotScorecard = useMemo(
+    () =>
+      computeAcesBotScorecard({
+        myNetPoints: myRealSquad?.netPoints ?? 0,
+        myXiIds: (myRealSquad?.picks || [])
+          .filter((p: any) => p.effectiveMultiplier > 0)
+          .map((p: any) => p.element),
+        predicted: acesBotPredicted,
+        dreamEntries: dreamTeamEntries as any,
+        actualSolved: acesBotActual,
+      }),
+    [myRealSquad, acesBotPredicted, dreamTeamEntries, acesBotActual]
+  )
+
+  // Convert AcesBot projection rows into pitch-shaped picks for PitchView.
+  const acesBotPitchPicks = useMemo(() => {
+    const toPick = (row: any, isCaptainRow: boolean, isBench: boolean) => {
+      const player = index.players.get(row.id) || row.player
+      const stat = liveEngineOut.statsMap.get(row.id)
+      return {
+        element: row.id,
+        player,
+        stat: stat || {
+          minutes: 0,
+          bps: 0,
+          provBonus: 0,
+          livePoints: 0,
+          defcon: 0,
+          defconThreshold: null,
+          defconAwarded: false,
+          teamFixtures: [],
+          isBlank: false,
+          inPlay: false,
+          saves: 0,
+        },
+        effectivePoints:
+          stat?.livePoints ?? row.gwScores?.[selectedGw || planStartGw] ?? row.nextXp ?? 0,
+        effectiveMultiplier: isBench ? 0 : isCaptainRow ? 2 : 1,
+        is_captain: isCaptainRow && !isBench,
+        is_vice_captain: false,
+        vicePromoted: false,
+        autoSubIn: false,
+        autoSubOut: false,
+        simDelta: 0,
+        csWipeoutRiskPct: 0,
+        status: 'live',
+      }
+    }
+    const capId = acesBotPredicted.captain?.id ?? null
+    return {
+      xi: (acesBotPredicted.xi || []).map((r: any) => toPick(r, r.id === capId, false)),
+      bench: (acesBotPredicted.bench || []).map((r: any) => toPick(r, false, true)),
+    }
+  }, [acesBotPredicted, index, liveEngineOut.statsMap, selectedGw, planStartGw])
+
+  // Pitch metric lookup: EO %, FDR (team's upcoming overall FDR) and Price Δ per player.
+  const pitchMetricByPlayer = useMemo(() => {
+    const map = new Map<number, { eo: number | null; fdr: number | null; priceDelta: number | null }>()
+    const eoMap = new Map<number, number>((eoData?.rows || []).map((r: any) => [r.id, r.eo]))
+    const priceMap = new Map<number, number>(
+      (priceData?.all || []).map((r: any) => [r.id, Number(r.cost_change_event || 0)])
+    )
+    const fdrByTeam = new Map<number, number>()
+    for (const row of afdrMatrix?.rows || []) {
+      const cells = row.byGw?.[planStartGw] || []
+      if (cells.length) {
+        fdrByTeam.set(row.teamId, Math.min(...cells.map((c: any) => c.overallFdr)))
+      }
+    }
+    for (const player of index.players.values()) {
+      map.set(player.id, {
+        eo: eoMap.get(player.id) ?? null,
+        fdr: fdrByTeam.get(player.team) ?? null,
+        priceDelta: priceMap.get(player.id) ?? null,
+      })
+    }
+    return map
+  }, [eoData, priceData, afdrMatrix, index, planStartGw])
+
+  // Pinned matches: fixtures involving your players' teams or the top rival's captain.
+  const pinnedFixtures = useMemo(() => {
+    const teams = new Set<number>(mySquadTeamIds || [])
+    const topRival = leagueRows.find((r: any) => String(r.entry) !== String(teamId))
+    const rivalCapTeam = topRival?.squad?.captain?.player?.team
+    if (rivalCapTeam) teams.add(rivalCapTeam)
+    if (!teams.size) return []
+    return (fixtures || []).filter((fx: any) => teams.has(fx.team_h) || teams.has(fx.team_a))
+  }, [fixtures, mySquadTeamIds, leagueRows, teamId])
+
+  const pitchRivalSquad = useMemo(
+    () => leagueRows.find((r: any) => String(r.entry) !== String(teamId))?.squad || null,
+    [leagueRows, teamId]
+  )
+
+  // Save the recommended captain/transfer before each deadline for later grading.
+  useEffect(() => {
+    if (!nextEventObj?.is_next || !nextEventObj?.id) return
+    const topMove = optResult?.singleMoves?.[0]
+    const capRow = computeCaptaincyLeverage(
+      planSquadIds,
+      projections,
+      nextEventObj.id,
+      eoData?.rows || [],
+      strategyMode
+    )[0]
+    saveDecisionPlan(nextEventObj.id, nextEventObj.deadline_time, {
+      recommendedCaptainId: capRow?.row?.id ?? null,
+      recommendedTransfer: topMove
+        ? {
+            outId: topMove.outs[0].id,
+            inId: topMove.ins[0].id,
+            netGain4Gw: topMove.netGain4Gw,
+            hit: topMove.hit,
+          }
+        : null,
+      mode: strategyMode,
+    })
+  }, [
+    nextEventObj?.id,
+    nextEventObj?.is_next,
+    nextEventObj?.deadline_time,
+    optResult,
+    planSquadIds,
+    projections,
+    eoData,
+    strategyMode,
+  ])
+
+  // Grade the decision once the GW finishes; accumulate transfer-ROI points.
+  useEffect(() => {
+    if (!selectedGw || !selectedGwEvent?.finished || !myRealSquad) return
+    for (let g = Math.max(1, selectedGw - 3); g <= selectedGw; g++) {
+      const p = readDecisionPlan(g)
+      if (p) recordTransferRoiPoint(selectedGw, p, liveEngineOut.statsMap)
+    }
+    const plan = readDecisionPlan(selectedGw)
+    const actualCaptainId =
+      myRealSquad.captain?.element ??
+      myRealSquad.picks.find((p: any) => p.is_captain)?.element ??
+      null
+    const grade = gradeDecision({
+      gw: selectedGw,
+      plan,
+      picks: myRealSquad.picks,
+      actualCaptainId,
+      statsMap: liveEngineOut.statsMap,
+    })
+    saveDecisionGrade(grade)
+    // oxlint-disable-next-line react/set-state-in-effect
+    setDecisionGrade(grade)
+  }, [selectedGw, selectedGwEvent, myRealSquad, liveEngineOut.statsMap])
+
   const handleUpdateSim = (playerId: number, patch: any) => {
     setSimOverrides((prev) => {
       const hasAny = Object.values(patch).some((v: any) => v > 0)
@@ -1101,18 +1350,21 @@ export default function App() {
         initialTeamId={teamId}
         initialTarget={seasonTarget}
         initialMode={strategyMode}
+        initialPinnedLeagueId={pinnedLeagueId}
         onComplete={(cfg) => {
           localStorage.setItem(STORAGE_TEAM_KEY, cfg.teamId)
-          localStorage.removeItem(STORAGE_LEAGUE_KEY)
+          const pinned = cfg.pinnedLeagueId || '314'
+          localStorage.setItem(STORAGE_PINNED_LEAGUE_KEY, pinned)
+          localStorage.setItem(STORAGE_LEAGUE_KEY, pinned)
           localStorage.setItem(STORAGE_TARGET_KEY, cfg.seasonTarget)
-          localStorage.setItem(STORAGE_MODE_KEY, cfg.strategyMode)
           updateNotifPrefs({ ...notifPrefs, deadlinePanic90m: cfg.enableDeadlineAlerts })
           setSeasonTarget(cfg.seasonTarget)
-          setStrategyMode(cfg.strategyMode)
+          handleChangeStrategyMode(cfg.strategyMode)
+          setPinnedLeagueId(pinned)
           setTeamId(cfg.teamId)
           // Also reset the data pipeline so picks load after onboarding
           setSelectedGw(prev => prev || resolveDisplayGw(bootstrap?.events)?.id || 1)
-          setActiveLeagueId('')
+          setActiveLeagueId(pinned)
           setInspectRivalId(null)
           setPicksGw(null)
           setShowOnboarding(false)
@@ -1470,6 +1722,12 @@ export default function App() {
                 entryHistory={entryHistory}
                 onSelectPlayer={setSelectedPlayer}
                 onOpenShare={(variant) => setShareModalState({ open: true, variant })}
+                rivalSquad={pitchRivalSquad}
+                acesBotPicks={acesBotPitchPicks.xi}
+                acesBotBench={acesBotPitchPicks.bench}
+                metricByPlayer={pitchMetricByPlayer}
+                pinnedFixtures={pinnedFixtures}
+                acesBotScorecard={acesBotScorecard}
               />
             )}
 
@@ -1501,6 +1759,22 @@ export default function App() {
                     hapticTap()
                     setInspectRivalId(String(id))
                   }}
+                  pinnedLeagueId={pinnedLeagueId}
+                  onTogglePinLeague={(id) => {
+                    const next = String(pinnedLeagueId) === String(id) ? '' : String(id)
+                    setPinnedLeagueId(next)
+                    try {
+                      if (next) {
+                        localStorage.setItem(STORAGE_PINNED_LEAGUE_KEY, next)
+                        localStorage.setItem(STORAGE_LEAGUE_KEY, next)
+                        setActiveLeagueId(next)
+                      } else {
+                        localStorage.removeItem(STORAGE_PINNED_LEAGUE_KEY)
+                      }
+                    } catch {
+                      // storage unavailable
+                    }
+                  }}
                 />
               </Suspense>
             )}
@@ -1524,6 +1798,14 @@ export default function App() {
                   onChangeFreeTransfers={setFreeTransfers}
                   bankTenths={bankTenths}
                   strategyMode={strategyMode}
+                  templateScore={templateScore}
+                  templateWarning={templateWarning}
+                  autoStrategy={autoStrategy}
+                  modeIsAuto={modeIsAuto}
+                  onChangeStrategyMode={handleChangeStrategyMode}
+                  onClearModeOverride={handleClearModeOverride}
+                  rotationPairings={rotationPairings}
+                  decisionGrade={decisionGrade}
                   eoData={eoData}
                   simOverrides={simOverrides}
                   onUpdateSim={handleUpdateSim}
@@ -1767,10 +2049,7 @@ export default function App() {
             open
             onClose={() => setShowCopilot(false)}
             strategyMode={strategyMode}
-            onChangeStrategyMode={(m) => {
-              setStrategyMode(m)
-              localStorage.setItem(STORAGE_MODE_KEY, m)
-            }}
+            onChangeStrategyMode={handleChangeStrategyMode}
             buzzChips={intelFeed?.buzzChips ?? []}
             showBuzz={!!intelFeed}
             ctx={{

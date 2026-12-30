@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { toPng } from 'html-to-image'
-import { Award, Download, Share2, Trophy, X } from 'lucide-react'
+import { Award, Copy, Download, Share2, Trophy, X } from 'lucide-react'
 import { shareGeneratedImage, hapticSuccess, hapticTap } from '../lib/capacitorBridge'
 import { formatRank } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
@@ -308,6 +308,41 @@ export function ShareCardModal({
         >
           {exporting ? <Download size={16} className="animate-bounce" /> : <Share2 size={16} />}
           {exporting ? 'Rendering 3x PNG…' : 'Export & Share Card'}
+        </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            hapticTap()
+            const topScorer = [...(mySquad?.picks || [])].sort(
+              (a: any, b: any) =>
+                b.effectivePoints * Math.max(1, b.effectiveMultiplier) -
+                a.effectivePoints * Math.max(1, a.effectiveMultiplier)
+            )[0]
+            const caption = `GW${gw} on AcesFL: ${mySquad?.netPoints ?? 0} pts (${safetyDelta >= 0 ? '+' : ''}${safetyDelta.toFixed(1)} vs league avg)${
+              topScorer
+                ? ` — ${topScorer.player.web_name} (${topScorer.effectivePoints * Math.max(1, topScorer.effectiveMultiplier)} pts)`
+                : ''
+            }${mySquad?.toPlayCount ? `, ${mySquad.toPlayCount} still to play` : ''} in ${leagueName || 'my mini-league'}. #AcesFL #FPL`
+            try {
+              if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(caption)
+              } else {
+                const ta = document.createElement('textarea')
+                ta.value = caption
+                document.body.appendChild(ta)
+                ta.select()
+                document.execCommand('copy')
+                ta.remove()
+              }
+              setToast('Brag caption copied — paste it in the group chat!')
+            } catch {
+              setToast('Could not copy — long-press to copy manually.')
+            }
+          }}
+          className="w-full py-2.5 rounded-full bg-white/10 border border-white/25 text-white font-extrabold text-[12.5px] flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Copy size={14} /> Copy Brag Caption
         </button>
 
         {toast && <div className="text-center text-[12px] font-bold text-[#00FF87]">{toast}</div>}
