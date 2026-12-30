@@ -196,12 +196,12 @@ describe('notification preferences and events', () => {
     const now = Date.parse('2026-12-28T10:00:00Z')
     const deadline = '2026-12-28T12:00:00Z' // 120 minutes from now
     const plan = buildDeadlineNotificationPlan(deadline, 18, now)
-    expect(plan.map((n) => n.id)).toEqual([9018, 9518])
+    expect(plan.map((n) => n.id)).toEqual([1900000018, 1900000518]) // AUDIT F-NOTIF-01
     expect(new Date(plan[0].at).toISOString()).toBe('2026-12-28T10:30:00.000Z')
     expect(new Date(plan[1].at).toISOString()).toBe('2026-12-28T11:30:00.000Z')
     // In 60 minutes only the 30-minute alert remains (90m time already passed)
     const later = buildDeadlineNotificationPlan(deadline, 18, now + 60 * 60_000)
-    expect(later.map((n) => n.id)).toEqual([9518])
+    expect(later.map((n) => n.id)).toEqual([1900000518]) // AUDIT F-NOTIF-01
     expect(buildDeadlineNotificationPlan(undefined, 18, now)).toEqual([])
     expect(buildDeadlineNotificationPlan('not-a-date', 18, now)).toEqual([])
     expect(buildDeadlineNotificationPlan(deadline, undefined, now)).toEqual([])
@@ -317,7 +317,11 @@ describe('permanent picks recovery', () => {
   it('walks back to the latest permanent picks before a 404 run', async () => {
     const res = await fetchPermanentPicks(
       async (gw) => {
-        if (gw >= 17) throw new Error('404')
+        if (gw >= 17) {
+          const err: any = new Error('Not found')
+          err.status = 404
+          throw err
+        }
         return { event: gw, active_chip: null }
       },
       18

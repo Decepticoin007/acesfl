@@ -1,9 +1,8 @@
 // Server-side batch entry histories endpoint: /api/fpl-batch/history?ids=1,2,3
 // Used by mini-league standings to show every rival's used chips without
 // making 50 separate browser calls to the FPL API.
-import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
-
-export const MAX_BATCH_IDS = 50
+import { applyCors, handleOptions, fetchFplWithRetry, MAX_BATCH_IDS } from './_lib/http.js'
+import { logEvent } from './_lib/log.js'
 
 /** Keeps only the fields AcesFL uses (chip history + gameweek summary). */
 export function trimHistory(history) {
@@ -61,6 +60,7 @@ export async function fetchHistoriesBatch(
           unavailable.add(id)
         }
       } catch {
+        // Skip this manager; the rest of the batch still succeeds.
         unavailable.add(id)
       }
     }
@@ -73,7 +73,7 @@ export async function fetchHistoriesBatch(
 }
 
 export default async function handler(req, res) {
-  applyCors(res)
+  applyCors(res, req)
   if (handleOptions(req, res)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -98,7 +98,8 @@ export default async function handler(req, res) {
       unavailable,
       missing,
     })
-  } catch {
+  } catch (err) {
+    logEvent('error', 'batch_history_failed', { ids: ids.length, message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'Batch history unavailable' })
   }

@@ -20,6 +20,8 @@ import {
 const SNAPSHOT_PREFIX = 'acesfl_pred_v3_'
 const ROLLING_WEIGHT = 0.65
 const RANGE_Z = 1.28 // ~10th-90th percentile band for floor / ceiling
+// AUDIT F-QE-01: virtual 90-minute blocks with zero events, shrinking small-sample card/own-goal rates.
+const RARE_EVENT_SHRINK_90 = 3
 
 export interface TeamStrength {
   teamId: number
@@ -338,9 +340,11 @@ export function computeLiveCsWipeoutRisk(
       : matchProb.lambdaH
     : 1.25
 
-  // Late-game attacking urgency curve accelerates after 68' when trailing or drawing
-  const myGoals = isHome ? (fixture.team_h_score ?? 0) : (fixture.team_a_score ?? 0)
-  const lateDesperation = mins >= 68 && myGoals - oppGoals <= 1 ? 1.48 : mins >= 55 ? 1.22 : 1.0
+  // Late-game attacking urgency: the attacking side (the opponent) accelerates after 68'.
+  // AUDIT F-LIVE-CS-01: the attacking side is the opponent. This function returns early unless the
+  // opponent is scoreless, so they are at least drawing and need a goal from 68'. The old test read the
+  // defender's own score and lowered the risk when the defender's side led 2-0 or more.
+  const lateDesperation = mins >= 68 ? 1.48 : mins >= 55 ? 1.22 : 1.0
   const remLambda = oppLambda * remFraction * lateDesperation
   const wipeoutProb = 1 - Math.exp(-remLambda)
   return Math.round(Math.max(4, Math.min(95, wipeoutProb * 100)))
@@ -697,7 +701,7 @@ export function computeQuantProjections(
       (Math.abs(rules.redCard ?? 3) * (p.red_cards || 0) +
         Math.abs(rules.ownGoal ?? 2) * (p.own_goals || 0) +
         Math.abs(rules.penaltyMissed ?? 2) * (p.penalties_missed || 0)) /
-      Math.max(10, mins90)
+      (Math.max(0.5, mins90) + RARE_EVENT_SHRINK_90)
 
     const gwScores: Record<number, number> = {}
     const gwBreakdowns: Record<number, PlayerXpDecomposition> = {}

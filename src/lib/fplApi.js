@@ -174,8 +174,8 @@ export function checkAndClearStaleSeasonCache(bootstrap) {
   try {
     const events = bootstrap?.events || []
     const firstDeadline = events[0]?.deadline_time || ''
-    const totalPlayers = String(bootstrap?.elements?.length || 0)
-    const sig = `${firstDeadline.slice(0, 7)}_${totalPlayers}`
+    // F-SEASON-01: signature uses season year + gameweek count, not element count.
+    const sig = `${firstDeadline.slice(0, 4)}_${events.length}`
     if (!firstDeadline) return false
     const prev = localStorage.getItem(SEASON_CACHE_KEY)
     if (prev && prev !== sig) {
@@ -273,6 +273,11 @@ export const fplApi = {
     if (hit && Date.now() - hit.ts < 120_000) return hit.data
     const data = await getJson(`element-summary/${key}/`)
     elementSummaryCache.set(key, { ts: Date.now(), data })
+    // M11: bound the cache (LRU-ish; oldest entries are dropped).
+    if (elementSummaryCache.size > 200) {
+      const oldest = elementSummaryCache.keys().next().value
+      if (oldest != null) elementSummaryCache.delete(oldest)
+    }
     return data
   },
 
@@ -283,9 +288,9 @@ export const fplApi = {
   async getBatchPicks(teamIds, gw) {
     const ids = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))]
     const out = {}
-    for (const batchIds of chunk(ids, 50)) {
-      Object.assign(out, await this.getBatchPicksBatch(batchIds, gw))
-    }
+    // AUDIT F-NET-01: chunks run concurrently (each is already bounded server-side).
+    const parts = await Promise.all(chunk(ids, 50).map((batchIds) => this.getBatchPicksBatch(batchIds, gw)))
+    for (const part of parts) Object.assign(out, part)
     return out
   },
 
@@ -333,9 +338,9 @@ export const fplApi = {
   async getBatchHistories(teamIds) {
     const ids = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))]
     const out = {}
-    for (const batchIds of chunk(ids, 50)) {
-      Object.assign(out, await this.getBatchHistoriesBatch(batchIds))
-    }
+    // AUDIT F-NET-01: chunks run concurrently.
+    const parts = await Promise.all(chunk(ids, 50).map((batchIds) => this.getBatchHistoriesBatch(batchIds)))
+    for (const part of parts) Object.assign(out, part)
     return out
   },
 

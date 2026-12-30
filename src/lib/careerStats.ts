@@ -15,6 +15,7 @@ export function computeCareerStats(entryHistory: any) {
   let bestSeason = ''
   let peakPoints = 0
   let rankSum = 0
+  let rankCount = 0
 
   for (const p of past) {
     if (p.rank && p.rank < bestRank) {
@@ -22,7 +23,11 @@ export function computeCareerStats(entryHistory: any) {
       bestSeason = p.season_name
     }
     if ((p.total_points || 0) > peakPoints) peakPoints = p.total_points
-    rankSum += p.rank || 0
+    // F-CAREER-01: only count seasons with an actual rank in the average.
+    if (p.rank > 0) {
+      rankSum += p.rank
+      rankCount += 1
+    }
   }
 
   const badges: string[] = []
@@ -35,7 +40,7 @@ export function computeCareerStats(entryHistory: any) {
   return {
     bestRank: bestRank === Infinity ? null : bestRank,
     bestSeason,
-    avgRank: Math.round(rankSum / past.length),
+    avgRank: rankCount > 0 ? Math.round(rankSum / rankCount) : null,
     peakPoints,
     seasonsCount: past.length,
     badges,

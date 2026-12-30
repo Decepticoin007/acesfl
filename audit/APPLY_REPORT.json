@@ -1,0 +1,109 @@
+{
+  "audit_id": "ACESFL-AUDIT-2026-12-30",
+  "applied_at_utc": "20261230T081322Z",
+  "repo": "/home/baldiola/fpl-command",
+  "backup_dir": "/home/baldiola/.acesfl-audit/backups/20261230T081322Z",
+  "patches": {
+    "F-LIVE-01": "ok",
+    "F-EO-01": "ok",
+    "F-APP-01": "ok",
+    "F-LIVE-CS-01": "ok",
+    "F-QE-01": "ok",
+    "F-NEWS-01": "ok",
+    "F-BUDGET-01": "ok",
+    "F-NET-01": "ok",
+    "F-LV-01": "ok",
+    "F-DOC-01": "ok",
+    "F-INTEL-01": "ok",
+    "F-NOTIF-01": "ok",
+    "F-NOTIF-02": "ok",
+    "F-TEST-02": "ok",
+    "F-TEST-03": "ok",
+    "F-CSP-01": "ok",
+    "F-CI-01": "ok",
+    "F-CI-02": "ok",
+    "F-TEST-01": "ok"
+  },
+  "files": {
+    "src/lib/liveEngine.js": {
+      "sha256_before": "b016b2ecdfaadf976b56b3d080efc450105d4878cbb563ed964699a90bf96118",
+      "sha256_after": "5ba8a165db2b20ce671abbfcc9e35baac68884902e11831bae471eb7e92f97d5"
+    },
+    "src/App.tsx": {
+      "sha256_before": "dbdf1fc6d51636700e4a49dc7f2af5afa11c340fc392d3ed6ae8d3040574e20d",
+      "sha256_after": "e884616c5e2331aad6f33368ef2c1350a975199100288a2b54e9098e1d4727ba"
+    },
+    "src/lib/quantEngine.ts": {
+      "sha256_before": "a621a0d50956cdff9687ab0fbe6b3535fca1d166e1bb69e4cb37f5b03ae38459",
+      "sha256_after": "888475d769a93645c5432bc057d5249f6550af52aac482bb94082657ee26f47b"
+    },
+    "api/predicted-lineups.js": {
+      "sha256_before": "bae0ad98b71a8163acb54fdf6a6023272cb005c04e9f09f2cb9edcb03e5dee30",
+      "sha256_after": "2f948b9fe0e3ea12fa7e7265dc12a3910742c1491154b939f1cb56ce14b7e155"
+    },
+    "src/lib/optimizer.js": {
+      "sha256_before": "27c8bb6f8c3691cdec35ac675c3c6e4d91874e743b6e22dcbe12ed93004b4af7",
+      "sha256_after": "52483fcb2ce550c8827a68c8553fec2a4ccb9451175a96dd224c34cf6ed74fbd"
+    },
+    "src/lib/fplApi.js": {
+      "sha256_before": "cde7b0cd7c75d79fe42812a2d384d7162d144b7ca5c6f0ac555fd250859b4df2",
+      "sha256_after": "c32378525eaff590aa7008dd0486481946f7da2eea02301c4039b65e6f59074c"
+    },
+    "src/components/LeagueView.tsx": {
+      "sha256_before": "e8c2afa51c4e2c284fbb05d5d1cc6003cf1d06c1eacd3cf2f1728da774ac3626",
+      "sha256_after": "8ab48d1931be202fe044f57114f96dee6e61a49415af16bfdab57356a2fa4b8f"
+    },
+    "src/lib/gwSelection.ts": {
+      "sha256_before": "ff1ef5ae4fa855e45d7faa9f7f4b2db4ff7ed4a9714cd715a14cd330a0a08dfc",
+      "sha256_after": "07d6a8291a6139068837323552c5ef7d149316950d12276f6c588aa519af17db"
+    },
+    "api/intel-feed.js": {
+      "sha256_before": "1e2c50568a607d5acc0cbe6b6706f032c13f17304c8a836abdbbd11c61f083cd",
+      "sha256_after": "941972bd2eced09893fb718a86697d47a710f2c0a7a5628bbf472fbef1c35ffa"
+    },
+    "src/lib/notifications.ts": {
+      "sha256_before": "8d28f45ca4be260dda28a24712bac3cd8991aba3c49b577677bb2e1ac54d4bac",
+      "sha256_after": "a83ee6df7b9b2fe56c0eafa628516b8ec988186a84d17854f274280c2f7213a0"
+    },
+    "src/lib/capacitorBridge.ts": {
+      "sha256_before": "4aac0b7d2209d5431bc4378aff8c4cca18d39548b8eb98261b63a896909732d1",
+      "sha256_after": "dcd1ed4a3669e9c9591a466116c63dd8905be803bd47ed382a810fc021a2dd43"
+    },
+    "tests/fixes.test.ts": {
+      "sha256_before": "415a6358fb4a67b20701e8a3a434d3187103c784061abfd77061152fc952ceaf",
+      "sha256_after": "f08e9a02f25882dcdf31eb247be4de45bd172187d38c554ab8def125d6d6794b"
+    },
+    "tests/helpers.test.ts": {
+      "sha256_before": "6218a8c660035f5bf4a4bb7589acc819f9883719912197e535fd2b6de9e3044c",
+      "sha256_after": "f9afd38c47e05e6341423a6a1abdb1f49e2b4a2d9e9a6270117fc88afb86c7b1"
+    },
+    "vercel.json": {
+      "sha256_before": "aff1fcdc062854cf4620dcd32d54e64afce3c27b9ce78d1a17fc12b932795c3a",
+      "sha256_after": "b665c67d53afc56bc48eb02519d5c8cae032632c0cbcfa46e2394187237b4979"
+    },
+    ".github/workflows/android-apk.yml": {
+      "sha256_before": "cbebc892c046f5c10aa986a1c79c5622ea571de3fcafa7bf8661d6b1538fe4be",
+      "sha256_after": "4c60bc51d39a7f7811cfdc82dea70e6206b3724ddae0b01990e70f29cfbf5e9e"
+    },
+    "android/app/build.gradle": {
+      "sha256_before": "420fc8b8e0ff466ef5a7ddbf31347953b5e53702a0199c299a55abe802d6701b",
+      "sha256_after": "1a181af38b1ff8158232275d684279c01eff74b391e12871f54d49d7a13d8428"
+    },
+    "tests/audit_fixes.test.ts": {
+      "sha256_before": null,
+      "sha256_after": "a104651b8e7f73d76c3678a4b5b9f331213c03737c66d1b3a6445fc1b0df9a03"
+    },
+    "api/_lib/log.js": {
+      "sha256_before": "2dc51e1bfda0e4ceaf2f93343b62a0b5beb3256c01add5980c346994de9ed3e5",
+      "sha256_after": "2dc51e1bfda0e4ceaf2f93343b62a0b5beb3256c01add5980c346994de9ed3e5"
+    },
+    "src/lib/constants.js": {
+      "sha256_before": "39e2464e5a562c89fd215cbabc66f9db9dca856b3374ff7a692c2650e4154b64",
+      "sha256_after": "39e2464e5a562c89fd215cbabc66f9db9dca856b3374ff7a692c2650e4154b64"
+    },
+    ".env.example": {
+      "sha256_before": "92b1f3de0a7bb9d15e7ca13b318b431d4965ed4f194759a05b824b4900e27c21",
+      "sha256_after": "92b1f3de0a7bb9d15e7ca13b318b431d4965ed4f194759a05b824b4900e27c21"
+    }
+  }
+}

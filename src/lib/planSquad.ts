@@ -14,7 +14,10 @@ export async function fetchPermanentPicks(
     let picks: any = null
     try {
       picks = await getPicks(g)
-    } catch {
+    } catch (err: any) {
+      // F-PLAN-01: only a 404 means "no picks for this gameweek".
+      // Network or 5xx errors must surface to the caller.
+      if (err?.status !== 404) throw err
       picks = null
     }
     if (!picks) {

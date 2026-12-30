@@ -135,10 +135,15 @@ export function analyzeRivalIntel(params: {
     ? Math.round((last5.reduce((s: number, h: any) => s + Number(h.points || 0), 0) / last5.length) * 10) / 10
     : null
   const seasonTransfers = historyCurrent.reduce((s: number, h: any) => s + Number(h.event_transfers || 0), 0)
-  const hitsTaken = historyCurrent.reduce(
-    (s: number, h: any) => s + Math.round(Number(h.event_transfers_cost || 0) / 4),
-    0
-  )
+  // M2: count only actual -4 point hits; a standard transfer also costs 4.
+  const hitsForHistoryRow = (h: any) => {
+    const cost = Number(h?.event_transfers_cost || 0)
+    if (!(cost < 0)) return 0
+    const transfers = Number(h?.event_transfers || 0)
+    const extra = -cost - transfers * 4
+    return extra > 0 ? Math.ceil(extra / 4) : 0
+  }
+  const hitsTaken = historyCurrent.reduce((s, h) => s + hitsForHistoryRow(h), 0)
 
   const chips = [...(rivalHistory?.chips || [])]
     .filter((c: any) => c?.name && c?.event != null)
@@ -156,7 +161,9 @@ export function analyzeRivalIntel(params: {
   const gwHitMap = new Map<number, number>()
   const gwChipMap = new Map<number, string>()
   for (const h of historyCurrent) {
-    if ((h.event_transfers_cost || 0) > 0) gwHitMap.set(Number(h.event), Number(h.event_transfers_cost))
+    if (h.event_transfers_cost != null && Number(h.event_transfers_cost) < 0) {
+      gwHitMap.set(Number(h.event), hitsForHistoryRow(h))
+    }
   }
   for (const c of chips) gwChipMap.set(Number(c.event), c.name)
 

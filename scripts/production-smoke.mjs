@@ -1,37 +1,54 @@
-const endpoint =
-  process.env.FPL_SMOKE_URL ||
-  'https://acesfl.vercel.app/api/fpl/bootstrap-static/'
+// Production smoke test (F-SMOKE-01): checks the bootstrap, fixtures and live
+// feed endpoints used by the app, not just bootstrap.
+const base = process.env.FPL_SMOKE_BASE || 'https://acesfl.vercel.app/api/fpl'
 
 const controller = new AbortController()
 const timeout = setTimeout(() => controller.abort(), 15_000)
 
-try {
-  const response = await fetch(endpoint, {
+async function check(path, validate) {
+  const res = await fetch(`${base}/${path}`, {
     headers: { Accept: 'application/json' },
     signal: controller.signal,
   })
-  if (!response.ok) {
-    throw new Error(`FPL proxy returned HTTP ${response.status}`)
-  }
+  if (!res.ok) throw new Error(`${path} returned HTTP ${res.status}`)
+  const json = await res.json()
+  validate(json)
+  console.log(`ok ${path}`)
+}
 
-  let data
-  try {
-    data = await response.json()
-  } catch {
-    throw new Error('FPL proxy returned malformed JSON')
+async function main() {
+  // Bootstrap (events + elements).
+  const bsRes = await fetch(`${base}/bootstrap-static/`, {
+    headers: { Accept: 'application/json' },
+    signal: controller.signal,
+  })
+  if (!bsRes.ok) throw new Error(`bootstrap-static returned HTTP ${bsRes.status}`)
+  const bs = await bsRes.json()
+  if (!Array.isArray(bs?.events) || !Array.isArray(bs?.elements)) {
+    throw new Error('bootstrap response is missing events or elements')
   }
-
-  if (!Array.isArray(data?.events) || !Array.isArray(data?.elements)) {
-    throw new Error('FPL bootstrap response is missing events or elements')
-  }
-
   console.log(
-    `Production FPL proxy smoke test passed (${data.events.length} gameweeks, ${data.elements.length} players)`
+    `Production FPL proxy smoke test passed (${bs.events.length} gameweeks, ${bs.elements.length} players)`
   )
+
+  // Fixtures endpoint.
+  await check('fixtures/', (j) => {
+    if (!Array.isArray(j)) throw new Error('fixtures is not an array')
+  })
+
+  // Live feed for the current (or next) gameweek.
+  const gw = bs.events.find((e) => e.is_current)?.id ?? bs.events.find((e) => e.is_next)?.id
+  if (gw) await check(`event/${gw}/live/`, (j) => {
+    if (!Array.isArray(j?.elements)) throw new Error('live has no elements')
+  })
+}
+
+try {
+  await main()
 } catch (error) {
   const message =
     error?.name === 'AbortError'
-      ? 'FPL proxy smoke test timed out after 15 seconds'
+      ? 'Production smoke test timed out after 15 seconds'
       : error instanceof Error
         ? [error.message, error.cause instanceof Error ? error.cause.message : null]
             .filter(Boolean)

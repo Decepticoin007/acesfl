@@ -1,8 +1,7 @@
 // Server-side batch picks endpoint: /api/fpl-batch/picks?gw=17&ids=1,2,3
 // Replaces up to 50 browser requests to the FPL API with one same-origin call.
-import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
-
-export const MAX_BATCH_IDS = 50
+import { applyCors, handleOptions, fetchFplWithRetry, MAX_BATCH_IDS } from './_lib/http.js'
+import { logEvent } from './_lib/log.js'
 
 export async function fetchPicksBatch(
   ids,
@@ -56,7 +55,7 @@ export async function fetchPicksBatch(
 }
 
 export default async function handler(req, res) {
-  applyCors(res)
+  applyCors(res, req)
   if (handleOptions(req, res)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -80,9 +79,15 @@ export default async function handler(req, res) {
   const gw = Number(gwRaw)
   try {
     const { picks, unavailable, missing } = await fetchPicksBatch(ids, gw)
-    res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=90')
+    // H4: a partial batch (some ids unavailable) must not be cached.
+    const partial = (unavailable || []).length > 0
+    res.setHeader(
+      'Cache-Control',
+      partial ? 'no-store' : 'public, s-maxage=45, stale-while-revalidate=90'
+    )
     return res.status(200).json({ gw, count: Object.keys(picks).length, picks, unavailable, missing })
-  } catch {
+  } catch (err) {
+    logEvent('error', 'batch_picks_failed', { gw, ids: ids.length, message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'Batch picks unavailable' })
   }

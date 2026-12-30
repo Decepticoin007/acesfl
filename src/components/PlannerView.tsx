@@ -569,6 +569,10 @@ export function PlannerView({
               <div className="text-[11px] text-white/75">
                 Simulate goals, assists, clean sheets &amp; DEFCON to update live standings (GK: no DEFCON)
               </div>
+              {/* F-SIM-01 part 2: clean sheet is ambiguous on double gameweeks. */}
+              <div className="text-[10.5px] text-white/60">
+                In double gameweeks a clean sheet is ambiguous; simulated clean sheets are estimates.
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="font-mono text-[15px] font-extrabold text-[#00FF87] tabular-nums">

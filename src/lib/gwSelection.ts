@@ -60,7 +60,8 @@ export function isSeasonComplete(events: FplEvent[] | undefined): boolean {
 
 /**
  * Human countdown to a deadline ISO string, e.g. "in 2d 5h 30m".
- * Returns '—' when the target is missing or already passed.
+ * Returns '—' when the target is missing or unparseable. A passed deadline reads
+ * "in 0d 0h 0m" (asserted in tests/helpers.test.ts).
  */
 export function formatGwCountdown(targetIso?: string, nowIso?: string): string {
   if (!targetIso) return '—'

@@ -50,13 +50,17 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        const networkFetch = fetch(request).then((res) => {
-          if (res.ok) {
-            const copy = res.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
-          }
-          return res
-        })
+        const networkFetch = fetch(request)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone()
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+            }
+            return res
+          })
+          // F-SW-02: a failed background refresh must fall back to the cached
+          // copy, never reject the request.
+          .catch(() => cached)
         return cached || networkFetch
       })
     )

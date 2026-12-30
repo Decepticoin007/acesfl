@@ -102,20 +102,31 @@ function confidenceForGw(gw, allFixtures, squadTeamIds, mode) {
   if (swing.fixtureCount === 0) return 'speculative'
   const squadSet = new Set(squadTeamIds || [])
   if (mode === 'fh') {
+    // Free Hit is for a Blank Gameweek: at least one squad club must have no fixture.
     const squadBlanks = swing.blanks.filter((id) => squadSet.has(id))
     if (squadBlanks.length === 0) return 'speculative'
-    return swing.provisional ? 'likely DGW' : 'confirmed DGW'
-  }
-  if (mode === 'wc') {
-    // Any squad DGW across the horizon is a fixture swing; otherwise speculative.
-    if (swing.doubles.some((id) => squadSet.has(id))) {
-      return swing.provisional ? 'likely DGW' : 'confirmed DGW'
-    }
-    return swing.provisional ? 'likely DGW' : 'speculative'
+    return swing.provisional ? 'likely BGW' : 'confirmed BGW'
   }
   const squadDouble = swing.doubles.some((id) => squadSet.has(id))
   if (!squadDouble) return 'speculative'
   return swing.provisional ? 'likely DGW' : 'confirmed DGW'
+}
+
+/**
+ * AUDIT F-BUDGET-01: funds available to rebuild a squad = selling value of the current 15 + bank.
+ * Selling value is `selling_price` when FPL supplies it on the picks payload (see transferEngine.ts
+ * computeSellPrice for the rule). Without it we fall back to current price, which OVERSTATES funds.
+ */
+export function squadSellingBudget(squadIds, projections, myPicks) {
+  const picks = Array.isArray(myPicks?.picks) ? myPicks.picks : []
+  const byElement = new Map(picks.map((p) => [p.element, p]))
+  let value = 0
+  for (const id of squadIds) {
+    const sp = byElement.get(id)?.selling_price
+    const now = projections?.byPlayer?.get(id)?.player?.now_cost || 0
+    value += typeof sp === 'number' && sp > 0 ? sp : now
+  }
+  return value + (myPicks?.entry_history?.bank ?? 0)
 }
 
 /**
@@ -167,32 +178,76 @@ export function solveOptimalSquad(projections, gws, budgetTenths) {
 
   const budget = budgetTenths > 0 ? budgetTenths : Number.MAX_SAFE_INTEGER
 
-  // Repair: while over budget, replace the most expensive selected player with a cheaper one.
+  // Repair: while over budget, replace a selected player with a cheaper legal
+  // alternative. C2: consider every (out, in) pair and prefer the largest saving
+  // when a swap alone can close the gap; otherwise take the best-value saving.
+  // If no single-swap path exists, rebuild the cheapest legal squad per position
+  // so the solver never returns an over-budget squad as "complete".
   let guard = 0
-  while (spend > budget && guard++ < 60) {
+  while (spend > budget && guard++ < 120) {
     const chosen = [...selected.values()].sort(
       (a, b) => (b.player.now_cost || 0) - (a.player.now_cost || 0)
     )
-    let swapped = false
+    let best = null
     for (const out of chosen) {
+      const outCost = out.player.now_cost || 0
       const pos = out.player.element_type
-      const replacement = eligible
+      const options = eligible
         .filter((x) => x.row.player.element_type === pos)
         .filter((x) => !selected.has(x.row.id))
-        .filter((x) => (x.row.player.now_cost || 0) < (out.player.now_cost || 0))
+        .filter((x) => (x.row.player.now_cost || 0) < outCost)
         .filter((x) => {
           const sameClub = x.row.player.team === out.player.team
           return sameClub || canAdd(x.row)
         })
-        .sort((a, b) => b.value - a.value || a.row.player.now_cost - b.row.player.now_cost)[0]
-      if (!replacement) continue
-      // Prefer savings that bring us closer to budget without gutting value.
-      remove(out)
-      add(replacement.row)
-      swapped = true
-      break
+        .map((x) => ({
+          x,
+          saving: outCost - (x.row.player.now_cost || 0),
+          value: x.value,
+        }))
+      for (const option of options) {
+        const closes = option.saving >= spend - budget
+        // Rank by: closes the gap first, then value, then saving.
+        const score = [closes ? 1 : 0, option.value, option.saving]
+        if (
+          !best ||
+          score[0] > best.score[0] ||
+          (score[0] === best.score[0] && score[1] > best.score[1] + 1e-9) ||
+          (score[0] === best.score[0] &&
+            Math.abs(score[1] - best.score[1]) <= 1e-9 &&
+            score[2] > best.score[2])
+        ) {
+          best = { out, row: option.x.row, score }
+        }
+      }
     }
-    if (!swapped) break
+    if (!best) break
+    remove(best.out)
+    add(best.row)
+  }
+
+  if (spend > budget) {
+    // Fallback: build the cheapest feasible legal 15 (same club/position limits)
+    // and keep whichever squad is cheaper. Guarantees spend <= budget when legal.
+    selected.clear()
+    clubCounts.clear()
+    spend = 0
+    for (const pos of [1, 2, 3, 4]) {
+      const cheapest = eligible
+        .filter((x) => x.row.player.element_type === pos)
+        .sort(
+          (a, b) =>
+            (a.row.player.now_cost || 0) - (b.row.player.now_cost || 0) ||
+            b.value - a.value
+        )
+      let added = 0
+      for (const x of cheapest) {
+        if (added >= required[pos]) break
+        if (selected.has(x.row.id) || !canAdd(x.row)) continue
+        add(x.row)
+        added++
+      }
+    }
   }
 
   // Upgrade: spend leftover budget on the best value upgrade at each position.
@@ -231,7 +286,8 @@ export function solveOptimalSquad(projections, gws, budgetTenths) {
     ids: [...selected.keys()],
     rows: [...selected.values()],
     spend,
-    complete: selected.size === 15,
+    // C2: an over-budget squad is never "complete".
+    complete: selected.size === 15 && spend <= budget,
   }
 }
 
@@ -265,19 +321,21 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
   const squadTeamIds = squadIds
     .map((id) => projections.byPlayer.get(id)?.player?.team)
     .filter((t) => t != null)
-  const squadCost = squadIds.reduce(
-    (s, id) => s + (projections.byPlayer.get(id)?.player?.now_cost || 0),
-    0
-  )
-  const budgetTenths =
-    options.budgetTenths ??
-    myPicks?.entry_history?.value ??
-    squadCost + (myPicks?.entry_history?.bank ?? 0)
+  // AUDIT F-BUDGET-01: selling value + bank, not current value (entry_history.value is current value).
+  const budgetTenths = options.budgetTenths ?? squadSellingBudget(squadIds, projections, myPicks)
   const freeTransfers = options.freeTransfers ?? 1
 
   const recs = []
   const labelTier = (tier) =>
-    tier === 'confirmed DGW' ? 'Confirmed DGW' : tier === 'likely DGW' ? 'Likely DGW' : 'Speculative'
+    tier === 'confirmed DGW'
+      ? 'Confirmed DGW'
+      : tier === 'likely DGW'
+      ? 'Likely DGW'
+      : tier === 'confirmed BGW'
+      ? 'Confirmed BGW'
+      : tier === 'likely BGW'
+      ? 'Likely BGW'
+      : 'Speculative'
 
   // ---- Bench Boost --------------------------------------------------------
   let bestBb = null
@@ -396,7 +454,11 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
     confidenceTier: fhTier,
     confidenceLabel: labelTier(fhTier),
     recommendation:
-      !fhAvailable ? 'Used' : fhTier === 'confirmed DGW' && bestFh.gain >= 2.0 ? 'Play now' : 'Hold',
+      !fhAvailable
+        ? 'Used'
+        : (fhTier === 'confirmed BGW' || fhTier === 'confirmed DGW') && bestFh.gain >= 2.0
+        ? 'Play now'
+        : 'Hold',
     reason:
       bestFh.blanks > 0
         ? `GW${bestFh.gw} blanks ${bestFh.blanks} of your players; optimal GW squad projects ${bestFh.optimalXp.toFixed(1)} vs ${bestFh.currentXp.toFixed(1)} current (+${Math.max(0, bestFh.gain).toFixed(1)}).`
@@ -415,7 +477,7 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
   const wcSquad = solveOptimalSquad(
     projections,
     wcGws,
-    options.budgetTenths ?? squadCost + (myPicks?.entry_history?.bank ?? 0)
+    options.budgetTenths ?? squadSellingBudget(squadIds, projections, myPicks)
   )
   const optimalHorizon = horizonSquadXp(wcSquad.ids, projections, wcGws)
   const rawWcGain = round2(optimalHorizon - currentHorizon)
@@ -430,7 +492,10 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
     ? 'likely DGW'
     : 'speculative'
   const wcAvailable = (chipStatus?.available || []).includes('wildcard')
-  const wcExpected = round1(Math.max(0, rawWcGain) + hitsAvoided)
+  // H6: report the wildcard's projected xP gain and the hits it avoids as separate
+  // quantities; do not silently add hitsAvoided into expectedGain (the UI already
+  // shows hitsAvoided on its own and adding both double-counted the value).
+  const wcExpected = round1(Math.max(0, rawWcGain))
   recs.push({
     chip: 'wildcard',
     name: 'Wildcard',
@@ -438,6 +503,7 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
     available: wcAvailable,
     bestGw: wcGw,
     expectedGain: wcExpected,
+    projectedXpGain: round1(rawWcGain),
     hitsAvoided,
     confidenceTier: wcTier,
     confidenceLabel: labelTier(wcTier),

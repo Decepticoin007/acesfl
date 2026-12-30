@@ -265,6 +265,7 @@ describe('squad rules', () => {
   it('weights Triple Captain ownership as 300% and captain share as 100%', () => {
     const captain = {
       element: 1,
+      multiplier: 3, // AUDIT F-EO-01: real FPL picks always carry the published multiplier
       effectiveMultiplier: 3,
       effectivePoints: 10,
       is_captain: true,

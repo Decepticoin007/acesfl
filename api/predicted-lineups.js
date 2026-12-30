@@ -2,19 +2,11 @@
 // Combines official FPL appearances/starts, injury flags, <72h turnaround fatigue
 // and public team-news headlines (FFScout/BBC/Sky/r FantasyPL/X mirrors).
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+import { logEvent } from './_lib/log.js'
 import { fetchLineupNewsItems } from './_lib/lineupNews.js'
 import { computeClubTurnarounds, estimateStartProbability } from '../src/lib/minutesModel.js'
+import { LEGAL_FORMATIONS } from '../src/lib/constants.js'
 
-export const LEGAL_FORMATIONS = [
-  [3, 4, 3],
-  [3, 5, 2],
-  [4, 3, 3],
-  [4, 4, 2],
-  [4, 5, 1],
-  [5, 3, 2],
-  [5, 4, 1],
-  [5, 2, 3],
-]
 
 const POSITION_CAPS = { 1: 1, 2: 5, 3: 5, 4: 3 }
 
@@ -22,8 +14,9 @@ const POSITION_CAPS = { 1: 1, 2: 5, 3: 5, 4: 3 }
 // "Saka fit after injury scare" does not get treated as a setback.
 const POSITIVE_NEWS_RE =
   /\b(fit|passed fit|fitness boost|returns?|returned|back in (training|contention)|available|cleared|ready to (start|play)|in contention|no injury|fresh)\b/i
+// AUDIT F-NEWS-01: 'misses' (a chance), 'missing' and 'out of form' are not availability news.
 const RULED_OUT_RE =
-  /\b(ruled out|suspended|sidelined|set to miss|will miss|out for|withdrawn|out of|misses|missing)\b/i
+  /\b(ruled out|suspended|sidelined|set to miss|will miss|withdrawn|misses out|miss (the )?(game|match|trip|weekend|clash|fixture)|out for (the )?(season|weeks?|months?|game|match|weekend|clash|fixture)|out of (the )?(squad|lineup|team|weekend|clash|fixture))\b/i
 const INJURY_NEWS_RE =
   /\b(injur(y|ed|ies)|hamstring|knee|ankle|groin|thigh|calf|fracture|surgery|illness|muscle|knock|blow)\b/i
 const SPECIFIC_INJURY_RE =
@@ -58,12 +51,17 @@ function playerNameTokens(player) {
   return [...tokens]
 }
 
-function titleMentionsPlayer(title, player) {
-  for (const token of playerNameTokens(player)) {
-    const re = new RegExp(`(^|[^a-z])${escapeRegex(token)}([^a-z]|$)`)
-    if (re.test(title)) return true
-  }
-  return false
+// F-PERF-01: regexes are compiled once per request, not per player per headline.
+function buildNameMatchers(elements) {
+  return new Map(
+    elements.map((p) => [
+      p.id,
+      {
+        player: p,
+        res: playerNameTokens(p).map((t) => new RegExp(`(^|[^a-z])${escapeRegex(t)}([^a-z]|$)`)),
+      },
+    ])
+  )
 }
 
 /**
@@ -75,6 +73,8 @@ export function analyzeNewsSignals(bootstrap, newsItems) {
   if (!Array.isArray(newsItems) || newsItems.length === 0) return signals
   const elements = bootstrap?.elements || []
   if (elements.length === 0) return signals
+
+  const matchers = buildNameMatchers(elements)
 
   for (const item of newsItems) {
     const rawTitle = String(item?.title || '').trim()
@@ -89,9 +89,24 @@ export function analyzeNewsSignals(bootstrap, newsItems) {
     const injury = INJURY_NEWS_RE.test(title) && (!routineUpdate || specificInjury)
     if (!ruledOut && !injury && !doubt && !positive) continue
 
-    for (const player of elements) {
-      if (!titleMentionsPlayer(title, player)) continue
+    // F-LINEUP-02: a surname that matches several players is not enough; only
+    // the full name counts unless the match is unique.
+    const matches = elements.filter((p) => {
+      const m = matchers.get(p.id)
+      return m && m.res.some((re) => re.test(title))
+    })
+    const fullNameHit = (p) => {
+      const full = normalizeText(`${p.first_name || ''} ${p.second_name || ''}`).trim()
+      return full.length >= 6 && title.includes(full)
+    }
+    // F-LINEUP-02: require the full name unless the surname is unambiguous
+    // (no other matched player shares a name token).
+    const tokensOf = (p) => playerNameTokens(p)
+    const sharesToken = (a, b) =>
+      tokensOf(a).some((t) => tokensOf(b).includes(t))
+    const targets = matches.filter((p) => fullNameHit(p) || !matches.some((q) => q !== p && sharesToken(q, p)))
 
+    for (const player of targets) {
       let impact = 'neutral'
       let cap = null
       if (ruledOut) {
@@ -295,7 +310,7 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
 }
 
 export default async function handler(req, res) {
-  applyCors(res)
+  applyCors(res, req)
   if (handleOptions(req, res)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -322,7 +337,8 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     return res.status(200).json(payload)
-  } catch {
+  } catch (err) {
+    logEvent('error', 'predicted_lineups_failed', { message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'Failed to build predicted lineups' })
   }

@@ -1,6 +1,7 @@
 // Zero-cost Vercel Serverless Function proxy for the official public FPL API.
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
 import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+import { logEvent } from './_lib/log.js'
 
 const QUERY_ALLOWLIST = new Set(['event', 'page_standings'])
 const ALLOWED_PREFIXES = [
@@ -27,7 +28,7 @@ function buildQueryString(rest) {
 }
 
 export default async function handler(req, res) {
-  applyCors(res)
+  applyCors(res, req)
   if (handleOptions(req, res)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -70,6 +71,15 @@ export default async function handler(req, res) {
       normalizedPath.startsWith('fixtures/') ||
       normalizedPath.includes('/live/')
 
+    // H3: successful FPL data endpoints are JSON; never forward a non-JSON
+    // body as JSON.
+    if (upstream.ok) {
+      const contentType = upstream.headers?.get?.('content-type') || ''
+      if (contentType && !contentType.includes('json')) {
+        res.setHeader('Cache-Control', 'no-store')
+        return res.status(502).json({ error: 'Upstream FPL API returned non-JSON' })
+      }
+    }
     res.setHeader(
       'Cache-Control',
       !upstream.ok
@@ -80,7 +90,8 @@ export default async function handler(req, res) {
     )
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     return res.status(upstream.status).send(data)
-  } catch {
+  } catch (err) {
+    logEvent('error', 'fpl_upstream_failed', { subPath: subPath || '', message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')
     return res.status(502).json({ error: 'Upstream FPL API unavailable' })
   }

@@ -31,6 +31,16 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('AcesFL failed to render', error, info.componentStack)
     this.setState({ componentStack: info.componentStack })
+    // F-OBS-01: expose render errors to a future reporter.
+    try {
+      window.dispatchEvent(
+        new CustomEvent('acesfl:error', {
+          detail: { message: error.message, stack: info.componentStack },
+        })
+      )
+    } catch {
+      // window unavailable (SSR/test); the console call above is enough
+    }
   }
 
   private repairAndReload = async () => {

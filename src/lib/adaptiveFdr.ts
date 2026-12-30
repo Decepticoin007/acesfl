@@ -93,8 +93,12 @@ export function computeAdaptiveFdrMatrix(
 } {
   const teams = bootstrap?.teams || []
   const teamsMap = new Map<number, any>(teams.map((t: any) => [t.id, t]))
+  // H7: gameweeks with zero fixtures are skipped (not marked as all-blank).
+  const scheduledGw = new Set((allFixtures || []).map((f) => f?.event).filter((e) => e != null))
   const gws: number[] = []
-  for (let g = startGw; g < startGw + horizon && g <= 38; g++) gws.push(g)
+  for (let g = startGw; g < startGw + horizon && g <= 38; g++) {
+    if (scheduledGw.has(g)) gws.push(g)
+  }
 
   // Compute league averages of strengths for clean relative normalization
   const vals = [...strengths.values()]
@@ -218,6 +222,8 @@ export function scanBgwDgwRoadmap(
 
   for (let gw = startGw; gw <= 38; gw++) {
     const gwFx = (allFixtures || []).filter((f: any) => f.event === gw)
+    // H7: skip gameweeks with no fixtures at all.
+    if (gwFx.length === 0) continue
     const countByTeam = new Map<number, number>()
     for (const fx of gwFx) {
       countByTeam.set(fx.team_h, (countByTeam.get(fx.team_h) || 0) + 1)

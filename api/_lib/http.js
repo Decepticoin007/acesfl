@@ -2,6 +2,9 @@
 // No Node-only APIs here so the same handlers can be bundled by workerd.
 export const FPL_BASE = 'https://fantasy.premierleague.com/api'
 
+// AUDIT F-DUP-01: single definition shared by all batch handlers.
+export const MAX_BATCH_IDS = 50
+
 export const FPL_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -9,15 +12,28 @@ export const FPL_HEADERS = {
   'Accept-Language': 'en-GB,en;q=0.9',
 }
 
-export const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+// AUDIT F-ABUSE-01: echo only trusted origins. The Android WebView sends
+// https://localhost by default; Capacitor schemes are listed too.
+const ALLOWED_ORIGINS = new Set([
+  'https://acesfl.vercel.app',
+  'http://localhost:5173',
+  'https://localhost',
+  'capacitor://localhost',
+])
+
+export function corsHeadersFor(req) {
+  const origin = req?.headers?.origin || ''
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.has(origin) ? origin : 'https://acesfl.vercel.app',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    Vary: 'Origin',
+  }
 }
 
-export function applyCors(res) {
+export function applyCors(res, req) {
   try {
-    for (const [key, value] of Object.entries(CORS_HEADERS)) res.setHeader(key, value)
+    for (const [key, value] of Object.entries(corsHeadersFor(req))) res.setHeader(key, value)
   } catch {
     // response already finalized
   }
@@ -26,7 +42,7 @@ export function applyCors(res) {
 /** Returns true when it handled a CORS preflight request. */
 export function handleOptions(req, res) {
   if (req?.method !== 'OPTIONS') return false
-  applyCors(res)
+  applyCors(res, req)
   res.setHeader('Cache-Control', 'no-store')
   res.status(204).send('')
   return true

@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fplHandler from '../api/fpl.js'
-import fplBatchHandler, { MAX_BATCH_IDS, fetchPicksBatch } from '../api/fpl-batch.js'
+import fplBatchHandler, { fetchPicksBatch } from '../api/fpl-batch.js'
+import { MAX_BATCH_IDS } from '../api/_lib/http.js'
 import intelHandler, {
   decodeHtmlEntities,
   extractRedditJsonPosts,
   extractRssItems,
 } from '../api/intel-feed.js'
 import lineupsHandler, {
-  LEGAL_FORMATIONS,
   analyzeNewsSignals,
   computePredictedLineupsPayload,
   pickStartingEleven,
 } from '../api/predicted-lineups.js'
+import { LEGAL_FORMATIONS } from '../src/lib/constants.js'
 import fplBatchHistoryHandler, {
   fetchHistoriesBatch,
   trimHistory,
@@ -19,7 +20,6 @@ import fplBatchHistoryHandler, {
 import {
   parseRedditTitles,
   parseRssTitles,
-  parseXTitles,
 } from '../api/_lib/lineupNews.js'
 import worker from '../cloudflare-worker/worker.js'
 
@@ -164,7 +164,7 @@ describe('intel feed handler', () => {
     const { res: res1, state: s1 } = createRes()
     await intelHandler({ method: 'OPTIONS' }, res1)
     expect(s1.status).toBe(204)
-    expect(s1.headers['access-control-allow-origin']).toBe('*')
+    expect(s1.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
     const { res: res2, state: s2 } = createRes()
     await intelHandler({ method: 'POST' }, res2)
     expect(s2.status).toBe(405)
@@ -469,7 +469,7 @@ describe('fpl batch picks handler', () => {
 })
 
 describe('lineup news helpers', () => {
-  it('parses RSS, Reddit JSON and X timeline titles safely', () => {
+  it('parses RSS and Reddit JSON titles safely', () => {
     const rss = `<rss><channel><item><title><![CDATA[Presser: <b>Saka</b> fit]]></title></item></channel></rss>`
     expect(parseRssTitles(rss)).toEqual(['Presser: Saka fit'])
     const reddit = JSON.stringify({
@@ -481,9 +481,6 @@ describe('lineup news helpers', () => {
       },
     })
     expect(parseRedditTitles(reddit)).toEqual(['Salah injury doubt'])
-    const x = `<p class="timeline-Tweet-text">Haaland back in training</p>`
-    expect(parseXTitles(x)).toEqual(['Haaland back in training'])
-    expect(parseXTitles('not json')).toEqual([])
     expect(parseRedditTitles('{bad json')).toEqual([])
   })
 })
@@ -644,10 +641,21 @@ describe('fpl proxy handler', () => {
     const { res: r1, state: s1 } = createRes()
     await fplHandler({ method: 'OPTIONS' }, r1)
     expect(s1.status).toBe(204)
-    expect(s1.headers['access-control-allow-origin']).toBe('*')
+    // F-ABUSE-01: untrusted origins are never echoed; the default is the app origin.
+    expect(s1.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
     const { res: r2, state: s2 } = createRes()
     await fplHandler({ method: 'POST', query: {} }, r2)
     expect(s2.status).toBe(405)
+  })
+
+  it('never echoes an untrusted origin (F-ABUSE-01)', async () => {
+    const { res: r, state: s } = createRes()
+    await fplHandler(
+      { method: 'OPTIONS', headers: { origin: 'https://evil.example' } },
+      r
+    )
+    expect(s.headers['access-control-allow-origin']).not.toBe('https://evil.example')
+    expect(s.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
   })
 })
 
@@ -655,7 +663,7 @@ describe('cloudflare worker parity', () => {
   it('handles methods, traversal and unknown routes', async () => {
     const options = await worker.fetch(new Request('https://worker.test/api/fpl/entry/1/', { method: 'OPTIONS' }))
     expect(options.status).toBe(204)
-    expect(options.headers.get('access-control-allow-origin')).toBe('*')
+    expect(options.headers.get('access-control-allow-origin')).toBe('https://acesfl.vercel.app')
     expect(options.headers.get('x-content-type-options')).toBe('nosniff')
     expect(options.headers.get('x-frame-options')).toBe('DENY')
 

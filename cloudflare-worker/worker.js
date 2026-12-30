@@ -6,11 +6,11 @@ import fplBatchHandler from '../api/fpl-batch.js'
 import fplBatchHistoryHandler from '../api/fpl-batch-history.js'
 import intelHandler from '../api/intel-feed.js'
 import lineupsHandler from '../api/predicted-lineups.js'
+import { corsHeadersFor } from '../api/_lib/http.js'
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+// F-ABUSE-01: reuse the same origin allowlist as the Vercel handlers.
+function corsHeadersForRequest(request) {
+  return corsHeadersFor({ headers: request?.headers })
 }
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -20,12 +20,12 @@ const SECURITY_HEADERS = {
 }
 const inFlightRequests = new Map()
 
-function jsonResponse(status, body) {
+function jsonResponse(status, body, request) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...CORS_HEADERS,
+      ...corsHeadersForRequest(request),
       ...SECURITY_HEADERS,
     },
   })
@@ -45,7 +45,7 @@ function buildQuery(url) {
 
 function createAdapterRes() {
   let statusCode = 200
-  const headers = new Headers({ ...CORS_HEADERS, ...SECURITY_HEADERS })
+  const headers = new Headers({ ...SECURITY_HEADERS })
   const respond = (body) => {
     const nullBody = statusCode === 204 || statusCode === 205 || statusCode === 304
     return new Response(nullBody ? null : body ?? '', { status: statusCode, headers })
@@ -72,9 +72,13 @@ function createAdapterRes() {
 
 async function runHandler(handler, request, query) {
   const res = createAdapterRes()
-  const response = await handler({ method: request.method, query }, res)
+  // F-ABUSE-01: pass request headers so the handler origin check works.
+  const response = await handler(
+    { method: request.method, query, headers: request.headers },
+    res
+  )
   if (response instanceof Response) return response
-  return jsonResponse(502, { error: 'Empty handler response' })
+  return jsonResponse(502, { error: 'Empty handler response' }, request)
 }
 
 async function route(request) {
@@ -84,14 +88,14 @@ async function route(request) {
     return new Response(null, {
       status: 204,
       headers: {
-        ...CORS_HEADERS,
+        ...corsHeadersForRequest(request),
         ...SECURITY_HEADERS,
         'Access-Control-Max-Age': '86400',
       },
     })
   }
   if (request.method !== 'GET') {
-    return jsonResponse(405, { error: 'Method not allowed' })
+    return jsonResponse(405, { error: 'Method not allowed' }, request)
   }
 
   let decodedPath = url.pathname
@@ -144,16 +148,28 @@ function cacheTtl(response) {
   return match ? Number(match[1]) : 0
 }
 
+// F-CACHE-01: only allow known query params in the edge cache key.
+const ALLOWED_QUERY = new Set(['event', 'page_standings', 'gw', 'ids', 'path'])
+
+function cacheKeyFor(rawUrl) {
+  const u = new URL(rawUrl)
+  for (const key of [...u.searchParams.keys()]) {
+    if (!ALLOWED_QUERY.has(key)) u.searchParams.delete(key)
+  }
+  return new Request(u.toString())
+}
+
 async function fetchWithEdgeCache(request) {
   if (request.method !== 'GET') return route(request)
 
   const cache = globalThis.caches?.default
+  const cacheKey = cacheKeyFor(request.url)
   if (cache) {
-    const cached = await cache.match(request)
+    const cached = await cache.match(cacheKey)
     if (cached) return cached
   }
 
-  const key = request.url
+  const key = cacheKey.url
   let pending = inFlightRequests.get(key)
   if (!pending) {
     pending = (async () => {
@@ -163,7 +179,7 @@ async function fetchWithEdgeCache(request) {
         const headers = new Headers(response.headers)
         headers.set('Cache-Control', `public, max-age=${ttl}`)
         await cache.put(
-          request,
+          cacheKey,
           new Response(response.clone().body, {
             status: response.status,
             statusText: response.statusText,

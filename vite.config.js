@@ -5,72 +5,10 @@ import intelHandler from './api/intel-feed.js'
 import lineupsHandler from './api/predicted-lineups.js'
 import fplBatchHandler from './api/fpl-batch.js'
 import fplBatchHistoryHandler from './api/fpl-batch-history.js'
+import fplHandler from './api/fpl.js'
 
-const FPL_BASE = 'https://fantasy.premierleague.com/api'
-const cache = new Map()
-
-function getTtlMs(path) {
-  if (path.includes('/live/') || path.startsWith('fixtures')) return 25_000
-  if (path.startsWith('bootstrap-static')) return 180_000
-  if (path.includes('/standings/')) return 60_000
-  if (path.includes('/picks/') || path.includes('/element-summary/')) return 90_000
-  return 60_000
-}
-
-async function fetchFplJson(subPath, attempt = 0) {
-  const clean = subPath.replace(/^\/+/, '')
-  const now = Date.now()
-  const hit = cache.get(clean)
-  if (hit && hit.expiresAt > now) {
-    return { data: hit.data, status: 200, cached: true }
-  }
-
-  const targetUrl = `${FPL_BASE}/${clean}`
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10_000)
-
-  try {
-    const res = await fetch(targetUrl, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'en-GB,en;q=0.9',
-      },
-    })
-    clearTimeout(timer)
-
-    if (!res.ok) {
-      if ((res.status === 403 || res.status === 429 || res.status >= 500) && attempt < 1) {
-        await new Promise((r) => setTimeout(r, 350 + Math.random() * 250))
-        return fetchFplJson(clean, attempt + 1)
-      }
-      if (hit) {
-        return { data: hit.data, status: 200, cached: true, stale: true }
-      }
-      const text = await res.text().catch(() => '')
-      return {
-        data: { error: `FPL API returned ${res.status}`, detail: text.slice(0, 180) },
-        status: res.status,
-        cached: false,
-      }
-    }
-
-    const data = await res.json()
-    cache.set(clean, { data, expiresAt: now + getTtlMs(clean) })
-    return { data, status: 200, cached: false }
-  } catch (err) {
-    clearTimeout(timer)
-    if (hit) {
-      return { data: hit.data, status: 200, cached: true, stale: true }
-    }
-    return {
-      data: { error: 'Failed to reach FPL API', detail: err.message },
-      status: 502,
-      cached: false,
-    }
-  }
-}
+// F-DEV-01: the dev proxy calls the same production handlers, so dev and
+// production cannot diverge.
 
 function adaptNodeRes(res) {
   return {
@@ -89,7 +27,7 @@ function adaptNodeRes(res) {
 }
 
 function fplProxyPlugin() {
-  const handle = async (req, res, next) => {
+  const handle = (req, res, next) => {
     const rawUrl = req.url || ''
 
     if (rawUrl.startsWith('/api/intel-feed')) {
@@ -98,49 +36,23 @@ function fplProxyPlugin() {
     if (rawUrl.startsWith('/api/predicted-lineups')) {
       return lineupsHandler(req, adaptNodeRes(res))
     }
+    if (rawUrl.startsWith('/api/fpl-batch/picks')) {
+      const url = new URL(rawUrl, 'http://localhost')
+      const query = Object.fromEntries(url.searchParams.entries())
+      return fplBatchHandler({ method: req.method, query, headers: req.headers }, adaptNodeRes(res))
+    }
+    if (rawUrl.startsWith('/api/fpl-batch/history')) {
+      const url = new URL(rawUrl, 'http://localhost')
+      const query = Object.fromEntries(url.searchParams.entries())
+      return fplBatchHistoryHandler({ method: req.method, query, headers: req.headers }, adaptNodeRes(res))
+    }
     if (!rawUrl.startsWith('/api/fpl')) return next()
 
-    const urlObj = new URL(rawUrl, 'http://localhost')
-
-    if (urlObj.pathname === '/api/fpl-batch/picks') {
-      const query = Object.fromEntries(urlObj.searchParams.entries())
-      return fplBatchHandler({ method: req.method, query }, adaptNodeRes(res))
-    }
-    if (urlObj.pathname === '/api/fpl-batch/history') {
-      const query = Object.fromEntries(urlObj.searchParams.entries())
-      return fplBatchHistoryHandler({ method: req.method, query }, adaptNodeRes(res))
-    }
-
-    const subPath = urlObj.pathname.replace(/^\/api\/fpl\/?/, '') + urlObj.search
-    if (!subPath || subPath.startsWith('..') || subPath.includes('://')) {
-      res.statusCode = 400
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Invalid FPL path' }))
-      return
-    }
-
-    const allowed = [
-      'bootstrap-static/',
-      'fixtures/',
-      'event/',
-      'entry/',
-      'leagues-classic/',
-      'leagues-h2h/',
-      'element-summary/',
-      'dream-team/',
-    ]
-    if (!allowed.some((prefix) => subPath.startsWith(prefix))) {
-      res.statusCode = 403
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Endpoint not in public FPL allowlist' }))
-      return
-    }
-
-    const result = await fetchFplJson(subPath)
-    res.statusCode = result.status
-    res.setHeader('Content-Type', 'application/json')
-    res.setHeader('X-FPL-Cache', result.stale ? 'STALE' : result.cached ? 'HIT' : 'MISS')
-    res.end(JSON.stringify(result.data))
+    const url = new URL(rawUrl, 'http://localhost')
+    const path = url.pathname.replace(/^\/api\/fpl\/?/, '')
+    const query = Object.fromEntries(url.searchParams.entries())
+    query.path = path
+    return fplHandler({ method: req.method, query, headers: req.headers }, adaptNodeRes(res))
   }
 
   return {

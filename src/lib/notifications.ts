@@ -216,13 +216,13 @@ export function buildDeadlineNotificationPlan(
   if (!Number.isFinite(deadline)) return []
   const plan = [
     {
-      id: 9000 + gw,
+      id: 1_900_000_000 + gw, // AUDIT F-NOTIF-01: outside the hashed-ID range
       title: `⏳ Deadline in 90 minutes — GW${gw}`,
       body: 'Check your starting XI, captain and chips before lock.',
       at: deadline - 90 * 60_000,
     },
     {
-      id: 9500 + gw,
+      id: 1_900_000_500 + gw,
       title: `🚨 Deadline in 30 minutes — GW${gw}`,
       body: 'Final call: confirm transfers, captain and auto-subs in AcesFL.',
       at: deadline - 30 * 60_000,

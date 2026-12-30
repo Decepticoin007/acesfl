@@ -179,7 +179,8 @@ export async function syncDeadlineNotifications(params: {
 }) {
   if (!isNativePlatform() || !params.gw) return
   const { deadlineIso, gw, enabled } = params
-  const cancelIds = [9000 + gw, 9500 + gw]
+  // AUDIT F-NOTIF-01: also cancel the legacy IDs so previously scheduled alerts are removed once.
+  const cancelIds = [9000 + gw, 9500 + gw, 1_900_000_000 + gw, 1_900_000_500 + gw]
   try {
     await LocalNotifications.cancel({ notifications: cancelIds.map((id) => ({ id })) })
   } catch {

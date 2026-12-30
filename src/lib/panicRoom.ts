@@ -1,4 +1,5 @@
 import { formatPrice } from '../utils/clubColors'
+import { UNAVAILABLE_STATUSES } from './minutesModel.js'
 
 export type PanicAlertTier = 'act_now' | 'watch' | 'info'
 
@@ -14,12 +15,10 @@ export interface PanicAlert {
   actionTarget?: 'planner' | 'lineups' | 'prices' | 'leagues'
 }
 
-const HARD_OUT = new Set(['i', 's', 'u', 'n'])
-
 function isUnavailable(player: any): boolean {
   if (!player) return true
   const status = String(player.status || 'a').toLowerCase()
-  if (HARD_OUT.has(status)) return true
+  if (UNAVAILABLE_STATUSES.has(status)) return true
   const chance = player.chance_of_playing_next_round
   return chance != null && chance !== '' && Number(chance) === 0
 }
@@ -88,18 +87,21 @@ export function computePanicRoomAlerts(params: {
   const bench = [...(mySquad.picks || [])]
     .filter((p: any) => Number(p.position) > 11)
     .sort((a: any, b: any) => Number(a.position) - Number(b.position))
-  const benchGk = bench.find((p: any) => p.player?.element_type === 1) || null
-  const benchOut = bench.filter((p: any) => p.player?.element_type !== 1)
   for (const pk of starters) {
     const pl = pk.player || {}
     const lp = lineupsByPlayer.get(pk.element)
     const chance = pl.chance_of_playing_next_round
     const flagged =
-      ['i', 's', 'u', 'n'].includes(String(pl.status || 'a').toLowerCase()) ||
+      [...UNAVAILABLE_STATUSES].includes(String(pl.status || 'a').toLowerCase()) ||
       (chance != null && chance !== '' && Number(chance) < 75) ||
       (lp && lp.startProb < 70)
     if (!flagged) continue
-    const cover = pl.element_type === 1 ? benchGk : benchOut[0]
+    // M20: pick a cover that actually matches the position and is available.
+    const wantPos = pl.element_type === 1 ? 1 : Number(pl.element_type || 0)
+    const cover =
+      wantPos === 1
+        ? bench.find((b) => b.player?.element_type === 1 && !isUnavailable(b.player)) || null
+        : bench.find((b) => b.player?.element_type === wantPos && !isUnavailable(b.player)) || null
     if (!cover) {
       alerts.push({
         id: `autosub-${pk.element}`,
@@ -110,17 +112,6 @@ export function computePanicRoomAlerts(params: {
         tier: 'act_now',
         actionLabel: 'Check Predicted Lineups',
         actionTarget: 'lineups',
-      })
-    } else if (isUnavailable(cover.player)) {
-      alerts.push({
-        id: `autosub-${pk.element}`,
-        category: 'AUTOSUB RISK',
-        title: `${pl.web_name} is flagged and bench cover ${cover.player?.web_name || ''} is also out`,
-        detail: 'An autosub may not arrive. Swap in a fit bench player or transfer in cover.',
-        severity: 'critical',
-        tier: 'act_now',
-        actionLabel: 'Open Transfer Planner',
-        actionTarget: 'planner',
       })
     }
   }

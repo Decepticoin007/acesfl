@@ -169,7 +169,7 @@ export function getSimDeltaForPlayer(player, simOverride, stat, rules = /** @typ
   // Never add something the live score already contains (single-fixture weeks).
   const single = !stat || (stat.totalFixtures || 0) <= 1
   const csHeld = single && (stat?.cleanSheets || 0) > 0
-  return scoreEventDelta(
+  const delta = scoreEventDelta(
     player,
     {
       goals: simOverride.goals || 0,
@@ -188,6 +188,13 @@ export function getSimDeltaForPlayer(player, simOverride, stat, rules = /** @typ
       longPlayAlreadyAwarded: Boolean(single && (stat?.minutes || 0) >= 60),
     }
   )
+  // F-SIM-01 part 1: a simulated appearance for a player who already has
+  // 1-59 real minutes would double-count the 60+ band. Subtract the 1 point.
+  if (simOverride.played && single) {
+    const curMins = stat?.minutes || 0
+    if (curMins > 0 && curMins < 60) return delta - 1
+  }
+  return delta
 }
 
 /**
@@ -202,13 +209,24 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
   const isTripleCaptain = activeChip === '3xc'
   const transferCost = picksData.entry_history?.event_transfers_cost || 0
 
+  // H2 residual: a blank only counts as real if fixture data is present;
+  // missing fixture data must not turn every team blank.
+  const anyKnownFixtures = (() => {
+    for (const st of statsMap.values()) {
+      if ((st?.totalFixtures || 0) > 0) return true
+    }
+    return false
+  })()
+  const isRealBlank = (stat) => !stat || stat.unknown === true ? false : Boolean(stat.isBlank) && anyKnownFixtures
+
   const enriched = picksData.picks.map((pick) => {
+    // AUDIT F-LIVE-01: a player missing from bootstrap has no known position. Never default to MID.
     const player = index.players.get(pick.element) || {
       id: pick.element,
       web_name: `#${pick.element}`,
-      element_type: pick.element_type || 3,
-      posLabel: POS_LABELS[pick.element_type] || 'MID',
-      team: 0,
+      element_type: pick.element_type ?? null,
+      posLabel: POS_LABELS[pick.element_type] || '?',
+      team: null,
       teamObj: null,
       now_cost: 0,
     }
@@ -236,7 +254,9 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
       allFinished: false,
       anyStarted: false,
       inPlay: false,
-      isBlank: true,
+      // AUDIT F-LIVE-01: no live row means "unknown", never "blank".
+      isBlank: false,
+      unknown: true,
       breakdown: [],
     }
     const sim = simOverrides[pick.element] || null
@@ -257,7 +277,9 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
       autoSubOut: false,
       vicePromoted: false,
       isStarter: pick.position <= 11,
-      status: baseStat.isBlank
+      status: baseStat.unknown
+        ? 'awaiting'
+        : isRealBlank(baseStat)
         ? 'blank'
         : baseStat.inPlay
         ? 'live'
@@ -275,10 +297,12 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
   let vicePromoted = false
 
   if (captain && vice) {
-    const capCannotPlay = (captain.stat.allFinished || captain.stat.isBlank) && captain.effectiveMinutes === 0
+    const capCannotPlay =
+      (!captain.stat.unknown && captain.stat.allFinished && captain.effectiveMinutes === 0) ||
+      (!captain.stat.unknown && isRealBlank(captain.stat) && captain.effectiveMinutes === 0)
     if (capCannotPlay) {
       const targetMult = isTripleCaptain ? 3 : 2
-      captain.effectiveMultiplier = captain.stat.allFinished ? 0 : 1
+      captain.effectiveMultiplier = 0
       vice.effectiveMultiplier = targetMult
       vice.vicePromoted = true
       vicePromoted = true
@@ -297,12 +321,15 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
     const countPos = (posType) =>
       enriched.filter((p) => activeStarters.has(p.element) && p.player.element_type === posType).length
 
-    const didNotPlay = (p) => (p.stat.allFinished || p.stat.isBlank) && p.effectiveMinutes === 0
+    // AUDIT F-LIVE-01: unknown players are never treated as did-not-play.
+    // H2 residual: a blank only counts as real if fixture data is present;
+    // missing fixture data must not turn every team blank.
+    const didNotPlay = (p) => !p.stat.unknown && (p.stat.allFinished || isRealBlank(p.stat)) && p.effectiveMinutes === 0
     const playedOrMightPlay = (p) => p.effectiveMinutes > 0
 
     // GK auto-sub
     const gkStarter = starters.find((s) => s.player.element_type === 1)
-    const gkBench = bench.find((b) => b.player.element_type === 1)
+    const gkBench = bench.find((b) => b.player.element_type === 1 && !b.stat.unknown)
     if (gkStarter && gkBench && didNotPlay(gkStarter) && playedOrMightPlay(gkBench)) {
       activeStarters.delete(gkStarter.element)
       activeStarters.add(gkBench.element)
@@ -317,7 +344,7 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
     // Outfield auto-subs in bench order (position 13, 14, 15) respecting min formation (3 DEF, 2 MID, 1 FWD)
     const outfieldStartersOut = starters.filter((s) => s.player.element_type !== 1 && didNotPlay(s))
     // includes bench players who are still to play: they keep their place in the queue
-    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && !didNotPlay(b))
+    const outfieldBench = bench.filter((b) => b.player.element_type !== 1 && !didNotPlay(b) && !b.stat.unknown)
 
     for (const outPlayer of outfieldStartersOut) {
       if (!activeStarters.has(outPlayer.element)) continue
@@ -365,9 +392,11 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
     if (p.effectiveMultiplier > 0) {
       grossPoints += contrib
       provBonusPoints += p.stat.provBonus * p.effectiveMultiplier
-      if (p.effectiveMinutes > 0 || p.stat.allFinished) playedCount++
+      // M6: "played" means the player has actually been on the pitch (minutes),
+      // not merely finished a fixture without minutes.
+      if (p.effectiveMinutes > 0) playedCount++
       if (p.stat.inPlay) liveCount++
-      if (!p.stat.allFinished && !p.stat.isBlank && !p.stat.inPlay && p.effectiveMinutes === 0) {
+      if (!p.stat.allFinished && !isRealBlank(p.stat) && !p.stat.inPlay && p.effectiveMinutes === 0) {
         toPlayCount++
       }
     } else if (!p.isStarter || p.autoSubOut) {
@@ -416,11 +445,15 @@ export function computeEffectiveOwnership(sampleSquads, mySquad, statsMap, index
   for (const sq of sampleSquads) {
     scores.push(sq.netPoints)
     for (const p of sq.picks) {
-      if (p.effectiveMultiplier > 0) {
-        eoTotals.set(p.element, (eoTotals.get(p.element) || 0) + p.effectiveMultiplier)
-        ownedTotals.set(p.element, (ownedTotals.get(p.element) || 0) + 1)
+      // AUDIT F-EO-01: EO is pre-deadline ownership. Use FPL's published multiplier
+      // (captain 2, Triple Captain 3, bench 0) and the captain flag, never auto-sub state.
+      // Any squad member counts as an owner, benched or not.
+      const preMult = Number(p.multiplier || 0)
+      ownedTotals.set(p.element, (ownedTotals.get(p.element) || 0) + 1)
+      if (preMult > 0) {
+        eoTotals.set(p.element, (eoTotals.get(p.element) || 0) + preMult)
       }
-      if ((p.is_captain && !sq.vicePromoted) || p.vicePromoted) {
+      if (p.is_captain) {
         captainCounts.set(p.element, (captainCounts.get(p.element) || 0) + 1)
       }
     }

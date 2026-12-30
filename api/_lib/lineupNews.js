@@ -46,24 +46,6 @@ const SOURCES = [
     url: 'https://old.reddit.com/r/FantasyPL/hot.json?limit=25&raw_json=1',
     timeoutMs: 2800,
   },
-  {
-    source: 'X @FPL',
-    type: 'x',
-    url: 'https://syndication.twitter.com/srv/timeline-profile/screen-name/FPL',
-    timeoutMs: 1400,
-  },
-  {
-    source: 'X @FFScout',
-    type: 'x',
-    url: 'https://syndication.twitter.com/srv/timeline-profile/screen-name/FFScout',
-    timeoutMs: 1400,
-  },
-  {
-    source: 'X @FPL',
-    type: 'x',
-    url: 'https://api.fxtwitter.com/FPL',
-    timeoutMs: 1400,
-  },
 ]
 
 const MAX_TITLES = 90
@@ -141,50 +123,6 @@ export function parseRedditTitles(raw, limit = 12) {
   return out
 }
 
-/** Extracts post text from a syndication timeline or fxtwitter-style payload. */
-export function parseXTitles(raw, limit = 12) {
-  const text = String(raw ?? '')
-  const out = []
-  const push = (value) => {
-    const clean = stripMarkup(String(value ?? '').replace(/\\n/g, ' ').replace(/\s+/g, ' '))
-    if (clean.length > 12 && !out.includes(clean)) out.push(clean)
-  }
-
-  const tweetText = /<p[^>]*class=["'][^"']*timeline-Tweet-text[^"']*["'][^>]*>([\s\S]*?)<\/p>/gi
-  let match
-  while ((match = tweetText.exec(text)) && out.length < limit) push(match[1])
-
-  if (out.length === 0) {
-    const fullText = /"full_text"\s*:\s*"((?:[^"\\]|\\.)*)"/g
-    while ((match = fullText.exec(text)) && out.length < limit) {
-      try {
-        push(JSON.parse(`"${match[1]}"`))
-      } catch {
-        push(match[1])
-      }
-    }
-  }
-
-  if (out.length === 0) {
-    try {
-      const json = JSON.parse(text)
-      const list = Array.isArray(json?.tweets)
-        ? json.tweets
-        : Array.isArray(json?.statuses)
-        ? json.statuses
-        : []
-      for (const tweet of list) {
-        if (out.length >= limit) break
-        push(tweet?.text || tweet?.full_text || tweet?.content || '')
-      }
-    } catch {
-      // Not JSON (or no recognisable posts) — fall through to an empty list.
-    }
-  }
-
-  return out.slice(0, limit)
-}
-
 /**
  * Fetches headline text from every source in parallel, bounded by an overall
  * deadline. Never throws; returns `[{ source, title }]`.
@@ -207,7 +145,7 @@ export async function fetchLineupNewsItems({ deadlineMs = 3500 } = {}) {
       let titles = []
       if (src.type === 'rss') titles = parseRssTitles(body, 10)
       else if (src.type === 'reddit') titles = parseRedditTitles(body, 12)
-      else titles = parseXTitles(body, 12)
+      else titles = []
       return titles.map((title) => ({ source: src.source, title }))
     } catch {
       return []

@@ -1,6 +1,7 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
 // Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
 import { applyCors, handleOptions, fetchWithTimeout } from './_lib/http.js'
+import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
 const FPL_SCOUT_RSS = 'https://www.fantasyfootballscout.co.uk/feed/'
@@ -69,7 +70,8 @@ function cleanText(input) {
 
 function tagForTitle(title) {
   const lower = title.toLowerCase()
-  if (lower.includes('injur') || lower.includes('presser') || lower.includes('ruled out') || lower.includes('out')) {
+  // AUDIT F-INTEL-01: whole-word 'out' ('about', 'layout' and 'outfield' must not match).
+  if (lower.includes('injur') || lower.includes('presser') || lower.includes('ruled out') || /\bout\b/.test(lower)) {
     return 'Injury/Presser'
   }
   if (lower.includes('dgw') || lower.includes('bgw') || lower.includes('fixture')) return 'BGW/DGW'
@@ -80,6 +82,11 @@ function tagForTitle(title) {
  * Parses RSS <item> blocks or Atom <entry> blocks. HTML entities and CDATA are
  * decoded so titles render cleanly in the UI.
  */
+// AUDIT F-INTEL-01: only http(s) links leave the server.
+function isHttpUrl(value) {
+  return /^https?:\/\//i.test(String(value ?? ''))
+}
+
 export function extractRssItems(xmlText, { source = 'FFScout RSS', limit = 10, tag = 'News' } = {}) {
   const text = String(xmlText ?? '')
   let blocks = text.match(/<item\b[\s\S]*?<\/item>/gi) || []
@@ -108,7 +115,7 @@ export function extractRssItems(xmlText, { source = 'FFScout RSS', limit = 10, t
     items.push({
       source,
       title,
-      url: url || 'https://www.fantasyfootballscout.co.uk',
+      url: isHttpUrl(url) ? url : 'https://www.fantasyfootballscout.co.uk',
       publishedAt,
       tag,
     })
@@ -233,14 +240,13 @@ async function loadFfScout() {
   }
 }
 
+// F-INTEL-02: the fallback must not claim live monitoring that is not happening.
 const FALLBACK_CHIPS = [
-  { id: 'fallback-1', label: 'Pressers & Injury Watch Live', detail: 'Monitoring official FPL status flags', tone: 'info', source: 'AcesFL' },
-  { id: 'fallback-2', label: 'BGW/DGW Fixture Scanner', detail: 'Scanning upcoming fixture postponements', tone: 'cyan', source: 'AcesFL' },
-  { id: 'fallback-3', label: 'Top-10k EO Telemetry', detail: 'Tracking captaincy & effective ownership', tone: 'mint', source: 'AcesFL' },
+  { id: 'fallback-1', label: 'No live buzz right now', detail: 'Official flags and news sources did not respond.', tone: 'info', source: 'AcesFL' },
 ]
 
 export default async function handler(req, res) {
-  applyCors(res)
+  applyCors(res, req)
   if (handleOptions(req, res)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
@@ -316,16 +322,19 @@ export default async function handler(req, res) {
       }
     }
 
-    if (buzzChips.length === 0) buzzChips.push(...FALLBACK_CHIPS)
+    // F-INTEL-02: only a real (non-fallback) response is cacheable.
+    const usingFallback = buzzChips.length === 0
+    if (usingFallback) buzzChips.push(...FALLBACK_CHIPS)
 
-    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    res.setHeader('Cache-Control', usingFallback ? 'no-store' : 'public, s-maxage=300, stale-while-revalidate=600')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     return res.status(200).json({
       updatedAt: new Date().toISOString(),
       buzzChips: buzzChips.slice(0, 3),
       items: feedItems.slice(0, 20),
     })
-  } catch {
+  } catch (err) {
+    logEvent('error', 'intel_feed_failed', { message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     return res.status(502).json({ error: 'Intel feed temporarily unavailable' })

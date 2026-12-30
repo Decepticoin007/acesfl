@@ -124,6 +124,9 @@ function pickDefaultLeagueId(entry: any): string {
   return '314'
 }
 
+// AUDIT F-APP-01: shared empty stats map so memo dependencies stay stable.
+const EMPTY_LIVE_STATS: Map<number, any> = new Map()
+
 export default function App() {
   const [teamId, setTeamId] = useState(() => localStorage.getItem(STORAGE_TEAM_KEY) || '')
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem(STORAGE_TEAM_KEY))
@@ -563,12 +566,24 @@ export default function App() {
 
   // Planner squad: always the latest permanent one, whatever gameweek is on screen
   const currentGwId: number | undefined = currentGwObj?.id
+  const [planLoadStatus, setPlanLoadStatus] = useState<string | null>(null)
   useEffect(() => {
     if (!teamId || !currentGwId) return
     let active = true
     fetchPermanentPicks((g) => fplApi.getEntryPicks(teamId, g), currentGwId)
-      .then((res) => active && setPlan({ teamId, ...res }))
-      .catch(() => active && setPlan(null))
+      .then((res) => {
+        if (!active) return
+        setPlan({ teamId, ...res })
+        setPlanLoadStatus(null)
+      })
+      // F-PLAN-01: a non-404 error must not be swallowed; keep the last
+      // saved plan and surface a status message.
+      .catch((err: any) => {
+        if (!active) return
+        if (err?.status !== 404) {
+          setPlanLoadStatus('Could not load your squad, showing last saved')
+        }
+      })
     return () => {
       active = false
     }
@@ -717,53 +732,74 @@ export default function App() {
     [bootstrap, allFixtures, selectedGw, planStartGw]
   )
 
+  // AUDIT F-APP-01: score live points only when live data is loaded and the picks
+  // belong to the gameweek on screen. Otherwise the XI shows "awaiting" with 0 points.
+  const liveReady = Boolean(liveData && Array.isArray(fixtures) && fixtures.length > 0)
+  const picksMatchGw = !picksGw || !selectedGw || picksGw === selectedGw
+  const liveStatsForSquad = liveReady && picksMatchGw ? liveEngineOut.statsMap : EMPTY_LIVE_STATS
+
   const baseSquad = useMemo(
     () =>
       evaluateLiveSquadWithAutoSubs(
         myPicks,
-        liveEngineOut.statsMap,
+        liveStatsForSquad,
         index,
         {},
         liveProjections.matchProbsByFixture,
         rules
       ),
-    [myPicks, liveEngineOut.statsMap, index, liveProjections.matchProbsByFixture, rules]
+    [myPicks, liveStatsForSquad, index, liveProjections.matchProbsByFixture, rules]
+  )
+
+  // AUDIT C1: the real squad (no What-If overrides) feeds notifications and all
+  // season/decision analytics. Simulated points stay confined to the sandbox.
+  const myRealSquad = useMemo(
+    () =>
+      evaluateLiveSquadWithAutoSubs(
+        myPicks,
+        liveStatsForSquad,
+        index,
+        {},
+        liveProjections.matchProbsByFixture,
+        rules
+      ),
+    [myPicks, liveStatsForSquad, index, liveProjections.matchProbsByFixture, rules]
   )
 
   const mySquad = useMemo(
     () =>
       evaluateLiveSquadWithAutoSubs(
         myPicks,
-        liveEngineOut.statsMap,
+        liveStatsForSquad,
         index,
         simOverrides,
         liveProjections.matchProbsByFixture,
         rules
       ),
-    [myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, rules]
+    [myPicks, liveStatsForSquad, index, simOverrides, liveProjections.matchProbsByFixture, rules]
   )
 
-  // Live goal / assist / bonus and auto-sub notifications
+  // Live goal / assist / bonus and auto-sub notifications (real squad only)
   useEffect(() => {
-    if (!mySquad || !selectedGw) return
-    const nextSnapshot = buildLiveSnapshot(mySquad)
+    if (!myRealSquad || !selectedGw) return
+    const nextSnapshot = buildLiveSnapshot(myRealSquad)
     const prevLive = liveSnapshotRef.current
     if (prevLive && prevLive.gw === selectedGw && notifPrefs.liveGoalsBonus) {
-      for (const ev of diffLiveEvents(prevLive.snapshot, nextSnapshot, mySquad)) {
+      for (const ev of diffLiveEvents(prevLive.snapshot, nextSnapshot, myRealSquad)) {
         showInAppNotification({ ...ev, key: `${selectedGw}:${ev.key}` })
       }
     }
     liveSnapshotRef.current = { gw: selectedGw, snapshot: nextSnapshot }
 
-    const subKeys = autoSubKeys(mySquad)
+    const subKeys = autoSubKeys(myRealSquad)
     const prevSubs = autoSubRef.current
     if (prevSubs && prevSubs.gw === selectedGw && notifPrefs.autoSubAlerts) {
-      for (const ev of diffAutoSubs(prevSubs.keys, mySquad)) {
+      for (const ev of diffAutoSubs(prevSubs.keys, myRealSquad)) {
         showInAppNotification({ ...ev, key: `${selectedGw}:${ev.key}` })
       }
     }
     autoSubRef.current = { gw: selectedGw, keys: subKeys }
-  }, [mySquad, selectedGw, notifPrefs.liveGoalsBonus, notifPrefs.autoSubAlerts, showInAppNotification])
+  }, [myRealSquad, selectedGw, notifPrefs.liveGoalsBonus, notifPrefs.autoSubAlerts, showInAppNotification])
 
   // Record a prediction before each deadline, score it once the week is finished
   useEffect(() => {
@@ -783,12 +819,14 @@ export default function App() {
     const evaluated = rawRows.map((row: any) => {
       const picksData =
         leaguePicksMap[String(row.entry)] || (String(row.entry) === String(teamId) ? myPicks : null)
+      const isOwnEntry = String(row.entry) === String(teamId)
+      // AUDIT C1: What-If simulation is personal; never apply it to rivals' squads.
       const squad = picksData
         ? evaluateLiveSquadWithAutoSubs(
             picksData,
             liveEngineOut.statsMap,
             index,
-            simOverrides,
+            isOwnEntry ? simOverrides : {},
             liveProjections.matchProbsByFixture,
             rules
           )
@@ -822,12 +860,12 @@ export default function App() {
     [inspectRivalId, leagueRows]
   )
   const eoData = useMemo(
-    () => computeEffectiveOwnership(sampleSquads, mySquad, liveEngineOut.statsMap, index),
-    [sampleSquads, mySquad, liveEngineOut.statsMap, index]
+    () => computeEffectiveOwnership(sampleSquads, myRealSquad, liveEngineOut.statsMap, index),
+    [sampleSquads, myRealSquad, liveEngineOut.statsMap, index]
   )
   const insights = useMemo(
-    () => generateLiveInsights(mySquad, eoData, leagueName),
-    [mySquad, eoData, leagueName]
+    () => generateLiveInsights(myRealSquad, eoData, leagueName),
+    [myRealSquad, eoData, leagueName]
   )
 
   const myBaseHistory = myPicks?.entry_history || {}
@@ -867,8 +905,8 @@ export default function App() {
   ])
 
   const mySquadTeamIds = useMemo(
-    () => (mySquad?.picks || []).map((p: any) => p.player.team),
-    [mySquad]
+    () => (myRealSquad?.picks || []).map((p: any) => p.player.team),
+    [myRealSquad]
   )
   const planTeamIds = useMemo(
     () => planSquadIds.map((id: number) => index.players.get(id)?.team).filter(Boolean) as number[],
@@ -894,7 +932,8 @@ export default function App() {
       recommendChips(planPicks, chipStatus, projections, allFixtures, {
         bankTenths,
         freeTransfers,
-        budgetTenths: planPicks?.entry_history?.value,
+        // H6: let recommendChips derive selling value + bank; entry_history.value
+        // is current value and overrides F-BUDGET-01 when passed here.
       }),
     [planPicks, chipStatus, projections, allFixtures, bankTenths, freeTransfers]
   )
@@ -902,7 +941,7 @@ export default function App() {
     () =>
       buildPlannerDecision({
         myPicks: planPicks,
-        mySquad,
+        mySquad: myRealSquad,
         projections,
         optResult,
         freeTransfers,
@@ -910,7 +949,7 @@ export default function App() {
         priceData,
         lineupsData,
       }),
-    [planPicks, mySquad, projections, optResult, freeTransfers, bankTenths, priceData, lineupsData]
+    [planPicks, myRealSquad, projections, optResult, freeTransfers, bankTenths, priceData, lineupsData]
   )
   const afdrMatrix = useMemo(
     () => computeAdaptiveFdrMatrix(bootstrap, allFixtures, projections.strengths, planStartGw, 6),
@@ -924,14 +963,14 @@ export default function App() {
   const panicAlerts = useMemo(
     () =>
       computePanicRoomAlerts({
-        mySquad,
+        mySquad: myRealSquad,
         bankTenths,
         chipStatus,
         lineupsData,
         priceData,
         currentGw: selectedGw || 1,
       }),
-    [mySquad, bankTenths, chipStatus, lineupsData, priceData, selectedGw]
+    [myRealSquad, bankTenths, chipStatus, lineupsData, priceData, selectedGw]
   )
   const activePanicAlerts = panicAlerts.filter((a) => !dismissedPanicIds.has(a.id))
 
@@ -1012,7 +1051,7 @@ export default function App() {
     return { goalLabel, label: `${formatRank(or)} → ${goalLabel}`, pct: ratio }
   }, [seasonTarget, entry, leagueRows, teamId])
 
-  const hindsight = useMemo(() => solveRetrospectiveHindsight(mySquad), [mySquad])
+  const hindsight = useMemo(() => solveRetrospectiveHindsight(myRealSquad), [myRealSquad])
   const seasonHindsight = useMemo(() => computeSeasonHindsightSummary(entryHistory), [entryHistory])
   const careerStats = useMemo(() => computeCareerStats(entryHistory), [entryHistory])
 
@@ -1297,6 +1336,15 @@ export default function App() {
             {teamSnapshotStatus.savedAt
               ? `Showing saved manager data from ${formatSnapshotTime(teamSnapshotStatus.savedAt)}${teamSnapshotStatus.picksGw ? `; picks are from GW${teamSnapshotStatus.picksGw}` : ''}.`
               : 'Some manager data could not be refreshed; no saved copy was available for those fields.'}
+          </div>
+        )}
+        {planLoadStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl bg-[#04F5FF]/15 border border-[#04F5FF] px-3 py-2 text-[12px] font-bold"
+          >
+            {planLoadStatus}
           </div>
         )}
         {error && (

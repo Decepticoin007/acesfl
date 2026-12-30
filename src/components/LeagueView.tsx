@@ -88,7 +88,8 @@ export function LeagueView({
         projections,
       })
 
-    const cached = rivalCacheRef.current.get(String(effectiveRivalId))
+    // AUDIT F-LV-01: key by gameweek so transfers made after a deadline are not stale.
+    const cached = rivalCacheRef.current.get(`${effectiveRivalId}:${gw}`)
     if (cached) {
       setRivalIntel(buildIntel(cached.history, cached.transfers))
       return
@@ -101,10 +102,13 @@ export function LeagueView({
     ]).then(([hist, transfers]) => {
       if (!active) return
       const cleanTransfers = Array.isArray(transfers) ? transfers : []
-      rivalCacheRef.current.set(String(effectiveRivalId), {
-        history: hist,
-        transfers: cleanTransfers,
-      })
+      // AUDIT F-LV-01: a failed history fetch (null) is never cached, so it is retried later.
+      if (hist) {
+        rivalCacheRef.current.set(`${effectiveRivalId}:${gw}`, {
+          history: hist,
+          transfers: cleanTransfers,
+        })
+      }
       setRivalIntel(buildIntel(hist, cleanTransfers))
     })
     return () => {

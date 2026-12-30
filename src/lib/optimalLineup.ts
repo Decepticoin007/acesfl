@@ -1,4 +1,5 @@
 // Valid-Formation Optimal Lineup Solver — Prospective (AI Best-XI) & Retrospective (Hindsight)
+import { LEGAL_FORMATIONS } from './constants.js'
 import type { PlayerProjection } from './quantEngine'
 
 export interface SolvedProspectiveLineup {
@@ -26,16 +27,6 @@ export interface HindsightResult {
   benchedHaulers: any[]
 }
 
-const LEGAL_FORMATIONS: Array<[number, number, number]> = [
-  [3, 4, 3],
-  [3, 5, 2],
-  [4, 3, 3],
-  [4, 4, 2],
-  [4, 5, 1],
-  [5, 3, 2],
-  [5, 4, 1],
-  [5, 2, 3],
-]
 
 /**
  * Evaluates all legal FPL formations (1 GK, 3-5 DEF, 2-5 MID, 1-3 FWD = 11)

@@ -1,0 +1,286 @@
+{
+  "audit_id": "ACESFL-AUDIT-2026-12-30",
+  "agent": "opencode",
+  "initialised_utc": "2026-12-30T08:13:41.565131+00:00",
+  "repo_head_at_init": "a661d694ef9418fe618a55f51ac354a4b954068d",
+  "audited_commit": "a661d694ef9418fe618a55f51ac354a4b954068d",
+  "current_task": "apply ACESFL-AUDIT-2026-12-30 and internal audit findings",
+  "findings": {
+    "F-LIVE-01": {
+      "status": "applied",
+      "plan": "F-LIVE-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.501055+00:00"
+    },
+    "F-EO-01": {
+      "status": "applied",
+      "plan": "F-EO-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.574912+00:00"
+    },
+    "F-APP-01": {
+      "status": "applied",
+      "plan": "F-APP-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.646200+00:00"
+    },
+    "F-LIVE-CS-01": {
+      "status": "applied",
+      "plan": "F-LIVE-CS-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.716671+00:00"
+    },
+    "F-NEWS-01": {
+      "status": "applied",
+      "plan": "F-NEWS-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.784632+00:00"
+    },
+    "F-BUDGET-01": {
+      "status": "applied",
+      "plan": "F-BUDGET-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.859384+00:00"
+    },
+    "F-CI-01": {
+      "status": "done",
+      "plan": "Keystore gate on main added (no debug fallback); release-signed APK still pending GitHub keystore secrets",
+      "note": "Release-signed APK (debug-signed build committed) still pending GitHub keystore secrets.",
+      "updated_utc": "2026-12-30T08:57:30.079210+00:00"
+    },
+    "F-ABUSE-01": {
+      "status": "done",
+      "plan": "Origin allowlist implemented in api/_lib/http.js, all five handlers and the Cloudflare Worker",
+      "note": "Platform rate limits need the Vercel/Cloudflare dashboard firewall/WAF rules.",
+      "updated_utc": "2026-12-30T08:57:30.150295+00:00"
+    },
+    "F-QE-01": {
+      "status": "applied",
+      "plan": "F-QE-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.930142+00:00"
+    },
+    "F-NET-01": {
+      "status": "applied",
+      "plan": "F-NET-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:49.998711+00:00"
+    },
+    "F-LV-01": {
+      "status": "applied",
+      "plan": "F-LV-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.067551+00:00"
+    },
+    "F-CSP-01": {
+      "status": "done",
+      "plan": "Report-only CSP header added; enforcement deferred until a clean week",
+      "note": "Enforcing CSP deferred until a clean week (no CSP violations observed during the week).",
+      "updated_utc": "2026-12-30T08:57:30.357021+00:00"
+    },
+    "F-CI-02": {
+      "status": "applied",
+      "plan": "F-CI-02 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.419020+00:00"
+    },
+    "F-OBS-01": {
+      "status": "done",
+      "plan": "api/_lib/log.js added; batch/proxy handlers log failures; AppErrorBoundary dispatches acesfl:error; empty catches carry justified comments",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.636964+00:00"
+    },
+    "F-DEV-01": {
+      "status": "done",
+      "plan": "vite.config.js now calls the same production handlers (fpl, batch, batch-history, intel-feed, predicted-lineups)",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.708314+00:00"
+    },
+    "F-PLAN-01": {
+      "status": "done",
+      "plan": "planSquad rethrows non-404; App keeps the last saved plan and shows 'Could not load your squad, showing last saved'",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.779903+00:00"
+    },
+    "F-FT-01": {
+      "status": "deferred",
+      "plan": "F-FT-01 deferred: Needs confirmation against the official FPL rules page (Wildcard/Free Hit weeks still accrue the weekly FT).",
+      "note": "Needs confirmation against the official FPL rules page (Wildcard/Free Hit weeks still accrue the weekly FT).",
+      "updated_utc": "2026-12-30T08:56:52.013261+00:00"
+    },
+    "F-SIM-01": {
+      "status": "done",
+      "plan": "Part 1 applied: getSimDeltaForPlayer subtracts the 1-point band difference for simulated played on 1-59 min; part 2 note added in the What-If UI",
+      "note": "Part 2 fixture selector for double gameweeks is a product decision; note added.",
+      "updated_utc": "2026-12-30T08:57:30.287065+00:00"
+    },
+    "F-TS-01": {
+      "status": "deferred",
+      "plan": "F-TS-01 deferred: Phased strict-mode work (phase A/B/C) not done; typecheck passes with strict false.",
+      "note": "Phased strict-mode work (phase A/B/C) not done; typecheck passes with strict false.",
+      "updated_utc": "2026-12-30T08:56:52.081080+00:00"
+    },
+    "F-APP-02": {
+      "status": "deferred",
+      "plan": "F-APP-02 deferred: Refactor plan: extract hooks (useLiveData, useTeamData, useLeagueData) as separate commits.",
+      "note": "Refactor plan: extract hooks (useLiveData, useTeamData, useLeagueData) as separate commits.",
+      "updated_utc": "2026-12-30T08:56:52.150374+00:00"
+    },
+    "F-SW-01": {
+      "status": "done",
+      "plan": "main.jsx skips service worker registration on native platforms; device verification pending",
+      "note": "Device verification of the APK WebView pending.",
+      "updated_utc": "2026-12-30T08:57:30.219628+00:00"
+    },
+    "F-LINEUP-02": {
+      "status": "done",
+      "plan": "analyzeNewsSignals requires the full name unless the surname is unambiguous; matchers compiled once per request (F-PERF-01)",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.993860+00:00"
+    },
+    "F-LINEUP-03": {
+      "status": "done",
+      "plan": "X mirror sources and parseXTitles removed; RSS/Reddit sources retained",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.061786+00:00"
+    },
+    "F-PROJ-01": {
+      "status": "deferred",
+      "plan": "F-PROJ-01 deferred: Needs back-test data to derive fixture lambdas and shrink rolling form.",
+      "note": "Needs back-test data to derive fixture lambdas and shrink rolling form.",
+      "updated_utc": "2026-12-30T08:56:52.220780+00:00"
+    },
+    "F-DOC-01": {
+      "status": "applied",
+      "plan": "F-DOC-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.136691+00:00"
+    },
+    "F-INTEL-01": {
+      "status": "applied",
+      "plan": "F-INTEL-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.205212+00:00"
+    },
+    "F-NOTIF-01": {
+      "status": "applied",
+      "plan": "F-NOTIF-01 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.279186+00:00"
+    },
+    "F-NOTIF-02": {
+      "status": "applied",
+      "plan": "F-NOTIF-02 applied by Appendix A",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:50.351466+00:00"
+    },
+    "F-CAL-01": {
+      "status": "deferred",
+      "plan": "F-CAL-01 deferred: Needs manual verification against a known manager's entry points and history.",
+      "note": "Needs manual verification against a known manager's entry points and history.",
+      "updated_utc": "2026-12-30T08:56:52.295379+00:00"
+    },
+    "F-SW-02": {
+      "status": "done",
+      "plan": "stale-while-revalidate network fetch falls back to the cached copy on failure",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.132128+00:00"
+    },
+    "F-CAP-01": {
+      "status": "deferred",
+      "plan": "F-CAP-01 deferred: Needs @capacitor/filesystem dependency and a device share-sheet check.",
+      "note": "Needs @capacitor/filesystem dependency and a device share-sheet check.",
+      "updated_utc": "2026-12-30T08:56:52.366512+00:00"
+    },
+    "F-THEME-01": {
+      "status": "done",
+      "plan": "index.html shell colours aligned with the native bridge palette",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.202936+00:00"
+    },
+    "F-DUP-01": {
+      "status": "done",
+      "plan": "LEGAL_FORMATIONS moved to src/lib/constants.js; MAX_BATCH_IDS moved to api/_lib/http.js; HARD_OUT replaced by UNAVAILABLE_STATUSES",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.272029+00:00"
+    },
+    "F-LINT-01": {
+      "status": "done",
+      "plan": "no-empty set to error; eqeqeq set to warn with a recorded deadline for the 70 existing uses",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.350686+00:00"
+    },
+    "F-REPO-01": {
+      "status": "deferred",
+      "plan": "F-REPO-01 deferred: Order: first publish a release-signed APK (GitHub keystore secrets), then remove the binary and agent_ifix_prompt.md from git.",
+      "note": "Order: first publish a release-signed APK (GitHub keystore secrets), then remove the binary and agent_ifix_prompt.md from git.",
+      "updated_utc": "2026-12-30T08:56:52.438229+00:00"
+    },
+    "F-ENV-01": {
+      "status": "done",
+      "plan": "created .env.example documenting VITE_FPL_PROXY_BASE",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.432881+00:00"
+    },
+    "F-SMOKE-01": {
+      "status": "done",
+      "plan": "smoke test now checks fixtures and the live feed in addition to bootstrap",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.505924+00:00"
+    },
+    "F-SEASON-01": {
+      "status": "done",
+      "plan": "season cache signature uses season year and gameweek count",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.575439+00:00"
+    },
+    "F-CACHE-01": {
+      "status": "done",
+      "plan": "edge cache key strips arbitrary query parameters",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.656355+00:00"
+    },
+    "F-PROJ-02": {
+      "status": "deferred",
+      "plan": "F-PROJ-02 deferred: Needs calibration logs to fit the 0.01-0.9 sanity bound and record clamp hits.",
+      "note": "Needs calibration logs to fit the 0.01-0.9 sanity bound and record clamp hits.",
+      "updated_utc": "2026-12-30T08:56:52.517762+00:00"
+    },
+    "F-PROJ-03": {
+      "status": "deferred",
+      "plan": "F-PROJ-03 deferred: Needs at least 20 gameweeks of fitted recovery constants.",
+      "note": "Needs at least 20 gameweeks of fitted recovery constants.",
+      "updated_utc": "2026-12-30T08:56:52.590181+00:00"
+    },
+    "F-PROJ-04": {
+      "status": "deferred",
+      "plan": "F-PROJ-04 deferred: Needs fitted bonus thresholds from historical BPS ranking outcomes.",
+      "note": "Needs fitted bonus thresholds from historical BPS ranking outcomes.",
+      "updated_utc": "2026-12-30T08:56:52.660464+00:00"
+    },
+    "F-PERF-01": {
+      "status": "done",
+      "plan": "news name-match regexes compiled once per request",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.727778+00:00"
+    },
+    "F-INTEL-02": {
+      "status": "done",
+      "plan": "fallback chips no longer claim live monitoring; fallback responses are no-store",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.796325+00:00"
+    },
+    "F-CAREER-01": {
+      "status": "done",
+      "plan": "avgRank counts only seasons with a rank",
+      "note": "",
+      "updated_utc": "2026-12-30T08:56:51.868887+00:00"
+    },
+    "F-TEST-01": {
+      "status": "deferred",
+      "plan": "F-TEST-01 deferred: Money-moving tests (computeSellPrice, budget-constrained optimizer, share fallback, risk badge) still to write.",
+      "note": "Money-moving tests (computeSellPrice, budget-constrained optimizer, share fallback, risk badge) still to write.",
+      "updated_utc": "2026-12-30T08:56:52.738197+00:00"
+    }
+  }
+}
