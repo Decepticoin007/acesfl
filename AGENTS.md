@@ -56,6 +56,12 @@ current workflow below.
   bundled `dist/` assets (no remote page URL); native API calls target
   `https://acesfl.vercel.app/api/fpl` unless `VITE_FPL_PROXY_BASE` is set at
   build time. After web changes run `npx cap sync android` before APK builds.
+  Direct-install builds are debug-signed and **debug signing on `main` is
+  intentional** until Play Store release (owner decision 2026-12-31): the CI
+  workflow falls back to a debug APK when `ACESFL_KEYSTORE_BASE64` is unset and
+  only switches to release signing when the keystore secrets exist. Do not
+  re-add a failing keystore gate on `main` before Play Store distribution is
+  actually planned.
 - **State:** browser/device `localStorage` only. There is **no database, no
   login, no paid API** — keep it that way (zero-cost constraint).
 

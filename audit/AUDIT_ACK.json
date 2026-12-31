@@ -44,9 +44,9 @@
     },
     "F-CI-01": {
       "status": "done",
-      "plan": "Keystore gate on main added (no debug fallback); release-signed APK still pending GitHub keystore secrets",
-      "note": "Release-signed APK (debug-signed build committed) still pending GitHub keystore secrets.",
-      "updated_utc": "2026-12-30T08:57:30.079210+00:00"
+      "plan": "Keystore gate on main added 2026-12-30; superseded by owner decision 2026-12-31 — gate removed so main builds a debug-signed APK for direct install when ACESFL_KEYSTORE_BASE64 is unset; release signing stays available via the same secrets and is required before any Play Store release.",
+      "note": "Owner is not releasing on Play Store yet; debug-signed direct-install APKs are intentional. Do not re-add a failing main-branch keystore gate until Play Store release is planned.",
+      "updated_utc": "2026-12-31T13:15:00+00:00"
     },
     "F-ABUSE-01": {
       "status": "done",
@@ -212,9 +212,9 @@
     },
     "F-REPO-01": {
       "status": "deferred",
-      "plan": "F-REPO-01 deferred: Order: first publish a release-signed APK (GitHub keystore secrets), then remove the binary and agent_ifix_prompt.md from git.",
-      "note": "Order: first publish a release-signed APK (GitHub keystore secrets), then remove the binary and agent_ifix_prompt.md from git.",
-      "updated_utc": "2026-12-30T08:56:52.438229+00:00"
+      "plan": "F-REPO-01 deferred: owner decision 2026-12-31 — keep public/downloads/acesfl.apk committed for direct Android downloads (debug-signed, no Play Store release yet); agent_ifix_prompt.md is kept but bannered as superseded historical context.",
+      "note": "No longer gated on a release-signed APK; revisit only if Play Store distribution or repo-size limits become a concern.",
+      "updated_utc": "2026-12-31T13:15:00+00:00"
     },
     "F-ENV-01": {
       "status": "done",
