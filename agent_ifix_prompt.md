@@ -1,5 +1,18 @@
 # AGENT PROMPT: Verify, then fix AcesFL (Decepticoin007/acesfl)
 
+> **⚠️ SUPERSEDED (2026-12-31) — historical document, do not execute.**
+> This one-off Dec-2026 audit prompt has been fully carried out. Its workflow
+> instructions (branch `audit-fixes`, "never commit to `main`", `REPORT.md`
+> deliverable, phase gates) are **no longer in force**. Current canonical
+> instructions are in [`AGENTS.md`](AGENTS.md) and [`README.md`](README.md):
+> `main` is the only branch, work is verified (typecheck/lint/test/build) and
+> pushed directly to `main` with no pending commits or PRs, and the single
+> production URL is https://acesfl.vercel.app. Everything below is retained
+> only as audit history for context on past decisions (audit IDs referenced in
+> code comments, e.g. `F-SIM-01`, `C1`).
+
+---
+
 You are a senior full-stack engineer working in the AcesFL repo (Vite + React + TypeScript/JS, Vercel serverless `api/`, Cloudflare worker, Capacitor Android). Work in phases. Do not skip ahead. Stop and report if a gate fails.
 
 ## 0. Non-negotiable rules

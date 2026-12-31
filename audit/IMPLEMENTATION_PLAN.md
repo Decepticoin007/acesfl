@@ -1,5 +1,14 @@
 # ACESFL Audit — Implementation Plan
 
+> **Status update (2026-12-31) — this plan is a historical record.** The audit
+> work below was completed, merged to `main`, and superseded by later owner
+> direction. Current canonical instructions live in [`../AGENTS.md`](../AGENTS.md)
+> and [`../README.md`](../README.md): work lands directly on `main` (the only
+> branch), there are no pending PRs/commits, and the single production URL is
+> https://acesfl.vercel.app. Test counts below (147) are the audit-time counts;
+> the suite has since grown (169 tests as of 2026-12-31). Do not act on the
+> branch instruction in the next line.
+
 Branch: `audit-fixes` (never `main`). APK v2.1.1 (sha256 `3e31605c…b454`) is untouched;
 all code, tests and audit artifacts are committed here.
 
