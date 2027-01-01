@@ -103,10 +103,10 @@
       "updated_utc": "2026-12-30T08:56:50.779903+00:00"
     },
     "F-FT-01": {
-      "status": "deferred",
-      "plan": "F-FT-01 deferred: Needs confirmation against the official FPL rules page (Wildcard/Free Hit weeks still accrue the weekly FT).",
-      "note": "Needs confirmation against the official FPL rules page (Wildcard/Free Hit weeks still accrue the weekly FT).",
-      "updated_utc": "2026-12-30T08:56:52.013261+00:00"
+      "status": "applied",
+      "plan": "F-FT-01 confirmed against official FPL rules: Wildcard/Free Hit weeks do NOT accrue a new FT; they freeze the existing balance (5-transfer cap still applies). `estimateFreeTransfers` in xpEngine.js already preserves FTs across WC/FH weeks (no +1); regression test added to tests/fixes.test.ts.",
+      "note": "Owner-pasted rule text confirmed: no gain, no loss on chip weeks; 5-transfer cap still applies. Code + test now lock this in.",
+      "updated_utc": "2027-01-01T00:00:00Z"
     },
     "F-SIM-01": {
       "status": "done",

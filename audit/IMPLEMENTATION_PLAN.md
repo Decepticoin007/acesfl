@@ -47,11 +47,17 @@ all code, tests and audit artifacts are committed here.
 - H1–H8, M1–M20, L1–L5 (own audit): see ledger notes in `audit/AUDIT_ACK.json`.
 
 ## Deferred (needs owner action / external verification) — explicit notes in the ledger
-F-FT-01 (FPL rules text), F-TS-01 (phased strict mode), F-APP-02 (hook extraction),
-F-PROJ-01 / F-PROJ-02 / F-PROJ-03 / F-PROJ-04 (calibration data), F-CAL-01 (manual
+F-TS-01 (phased strict mode), F-APP-02 (hook extraction),
+F-PROJ-01 / F-PROJ-03 / F-PROJ-04 (calibration data), F-CAL-01 (manual
 verification), F-CAP-01 (@capacitor/filesystem + device), F-REPO-01 (release-signed APK
 first), F-TEST-01 (money-moving tests), F-CI-01/F-ABUSE-01 (release APK / platform rate
 limits).
+
+### Resolved since the plan was written
+F-FT-01: confirmed against official FPL rules — Wildcard/Free Hit weeks do NOT accrue a
+new FT; they freeze the existing balance (5-transfer cap still applies).
+`estimateFreeTransfers` in xpEngine.js already preserves FTs across WC/FH weeks; regression
+test added to tests/fixes.test.ts.
 
 ## Gates
 - `npm test`: 147 passed (6 files).

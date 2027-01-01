@@ -375,6 +375,20 @@ describe('planning', () => {
     expect(estimateFreeTransfers({ current: [{ event: 1, event_transfers: 0 }], chips: [] }, 2)).toBe(1)
     expect(estimateFreeTransfers({ current: [{ event: 1, event_transfers: 0 }, { event: 2, event_transfers: 0 }], chips: [] }, 3)).toBe(2)
   })
+  it('preserves FTs across Wildcard / Free Hit weeks (no accrual, F-FT-01)', () => {
+    const base = [
+      { event: 10, event_transfers: 0 }, // first GW: skipped, banks nothing
+      { event: 11, event_transfers: 0 }, // second GW: accrues unless a chip is played
+    ]
+    // No chip in GW11 -> FT accrues 1 -> 2
+    expect(estimateFreeTransfers({ current: base, chips: [] }, 12)).toBe(2)
+    // Wildcard in GW11 -> FT preserved 1 -> 1 (no accrual)
+    expect(estimateFreeTransfers({ current: base, chips: [{ name: 'wildcard', event: 11 }] }, 12)).toBe(1)
+    // Free Hit in GW11 -> FT preserved 1 -> 1 (no accrual)
+    expect(estimateFreeTransfers({ current: base, chips: [{ name: 'freehit', event: 11 }] }, 12)).toBe(1)
+    // 5-transfer cap still applies on chip weeks
+    expect(estimateFreeTransfers({ current: base, chips: [{ name: 'wildcard', event: 11 }] }, 12)).toBeLessThanOrEqual(5)
+  })
   it('plans from the squad before a Free Hit', async () => {
     const res = await fetchPermanentPicks(async (gw) => ({ gw, active_chip: gw === 17 ? 'freehit' : null }), 17)
     expect(res.gw).toBe(16)
