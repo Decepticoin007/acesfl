@@ -28,6 +28,99 @@ const RARE_EVENT_SHRINK_90 = 3
 const PROJ_CACHE_PREFIX = 'acesfl_proj_cache_'
 const PROJ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
+// Dixon-Coles strengths cache
+const DC_STRENGTHS_CACHE_PREFIX = 'acesfl_dc_strengths_'
+const DC_STRENGTHS_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+
+// Serialize strengths Map to array for localStorage
+function strengthsToObjects(strengths: Map<number, TeamStrength>): Array<[number, TeamStrength]> {
+  return Array.from(strengths.entries())
+}
+
+// Deserialize strengths array back to Map
+function objectsToStrengths(arr: Array<[number, TeamStrength]>): Map<number, TeamStrength> {
+  return new Map(arr)
+}
+
+// Create cache key for Dixon-Coles strengths
+function createDcStrengthsCacheKey(bootstrap: any, allFixtures: any[]): string {
+  // Hash only finished fixtures and completed GWs (these affect strengths)
+  const finishedFx = (allFixtures || [])
+    .filter((f) => f.finished || f.finished_provisional)
+    .map((fx) => ({
+      id: fx.id,
+      event: fx.event,
+      team_h: fx.team_h,
+      team_a: fx.team_a,
+      team_h_score: fx.team_h_score,
+      team_a_score: fx.team_a_score,
+    }))
+    .sort((a, b) => a.id - b.id)
+  const fixturesHash = hashInput(finishedFx)
+  
+  const completedGws = Math.max(1, (bootstrap?.events || []).filter((e: any) => e.finished).length)
+  
+  // Hash bootstrap teams and elements (for season xG/xGC)
+  const bootstrapHash = hashInput({
+    teams: bootstrap?.teams?.map((t: any) => ({ id: t.id, short_name: t.short_name })),
+    elements: bootstrap?.elements?.map((e: any) => ({
+      id: e.id,
+      team: e.team,
+      element_type: e.element_type,
+      minutes: e.minutes,
+      expected_goals: e.expected_goals,
+      expected_goals_conceded: e.expected_goals_conceded,
+    })),
+  })
+  
+  return `${fixturesHash}_${completedGws}_${bootstrapHash}`
+}
+
+// Cached wrapper for computeDixonColesStrengths
+export function computeDixonColesStrengthsCached(bootstrap: any, allFixtures: any[]): {
+  strengths: Map<number, TeamStrength>
+  leagueAvgGoals: number
+} {
+  const cacheKey = createDcStrengthsCacheKey(bootstrap, allFixtures)
+  const storageKey = `${DC_STRENGTHS_CACHE_PREFIX}${cacheKey}`
+
+  // Try to read from cache
+  try {
+    const cached = localStorage.getItem(storageKey)
+    if (cached) {
+      const parsed = JSON.parse(cached)
+      const age = Date.now() - (parsed.savedAt || 0)
+      if (age < DC_STRENGTHS_CACHE_MAX_AGE_MS && parsed.data) {
+        console.log('[quantEngine] Cache hit for Dixon-Coles strengths', { cacheKey, ageMs: age })
+        return {
+          strengths: objectsToStrengths(parsed.data.strengths),
+          leagueAvgGoals: parsed.data.leagueAvgGoals,
+        }
+      } else {
+        localStorage.removeItem(storageKey)
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  console.log('[quantEngine] Cache miss, computing Dixon-Coles strengths', { cacheKey })
+  const result = computeDixonColesStrengths(bootstrap, allFixtures)
+
+  // Write to cache
+  try {
+    const serialized = {
+      strengths: strengthsToObjects(result.strengths),
+      leagueAvgGoals: result.leagueAvgGoals,
+    }
+    localStorage.setItem(storageKey, JSON.stringify({ data: serialized, savedAt: Date.now() }))
+  } catch {
+    // Ignore storage errors
+  }
+
+  return result
+}
+
 // Simple hash function for cache keys
 function hashInput(input: any): string {
   const str = JSON.stringify(input)
@@ -788,7 +881,7 @@ export function computeQuantProjections(
   const deadlines = new Map<number, string>(events.map((e: any) => [e.id, e.deadline_time]))
 
   const teamsMap = new Map<number, any>((bootstrap.teams || []).map((t: any) => [t.id, t]))
-  const { strengths, leagueAvgGoals } = computeDixonColesStrengths(bootstrap, allFixtures)
+  const { strengths, leagueAvgGoals } = computeDixonColesStrengthsCached(bootstrap, allFixtures)
   const matchProbsByFixture = new Map<number, MatchProbabilities>()
 
   // League-wide BPS/90 priors by position (derived from bootstrap)
