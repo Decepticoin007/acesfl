@@ -1,6 +1,7 @@
 import { Download, LogOut, Settings, Smartphone, X } from 'lucide-react'
 import { hapticTap, isNativePlatform, type NotificationPermissionState } from '../lib/capacitorBridge'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { useFocusTrap } from '../lib/useFocusTrap'
 import type { NotificationPrefs } from '../lib/notifications'
 import type { SeasonTargetType } from './OnboardingView'
 
@@ -34,6 +35,7 @@ export function NotificationPrefsModal({
   onSwitchTeam: () => void
 }) {
   useEscapeKey(onClose, open)
+  const prefsRef = useFocusTrap(open)
   if (!open) return null
 
   const toggle = (key: keyof NotificationPrefs) => {
@@ -57,6 +59,7 @@ export function NotificationPrefsModal({
       aria-label="Settings & Notification Preferences"
     >
       <div
+        ref={prefsRef}
         className="w-full max-w-md glass-sheet-light rounded-t-3xl border-t border-[var(--aces-card-border)] p-4 pb-[max(2rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >

@@ -28,9 +28,10 @@ describe('player portrait sources', () => {
     ])
   })
 
-  it('uses an absolute photo URL first and does not invent a URL from malformed photo data', () => {
+  it('rejects untrusted absolute photo URLs and falls back to official photo ID', () => {
     expect(getPlayerPhotoUrls('https://images.example/player.png', 123)).toEqual([
-      'https://images.example/player.png',
+      'https://resources.premierleague.com/premierleague/photos/players/110x140/p123.png',
+      'https://resources.premierleague.com/premierleague/photos/players/250x250/p123.png',
     ])
     expect(getPlayerPhotoUrls('unknown.jpg')).toEqual([])
   })
@@ -522,14 +523,14 @@ describe('official rules engine (game_config)', () => {
       defconThreshold: { 1: null, 2: 10, 3: 12, 4: 12 },
     }
     expect(
-      R.scoreEventDelta({ element_type: 2 }, { goals: 1, assists: 1, cleanSheet: 1, played: true }, null, custom)
+      R.scoreEventDelta({ element_type: 2 }, { goals: 1, assists: 1, cleanSheet: 1, played: true }, custom)
     ).toBe(6 + 3 + 4 + 2)
     expect(
-      R.scoreEventDelta({ element_type: 1 }, { saves: 6, penaltySaved: 1, goalsConceded: 2, played: true }, null, custom)
+      R.scoreEventDelta({ element_type: 1 }, { saves: 6, penaltySaved: 1, goalsConceded: 2, played: true }, custom)
     ).toBe(2 + 5 + 2)
-    expect(R.scoreEventDelta({ element_type: 3 }, { yellow: 1, red: 1, ownGoal: 1 }, null, custom)).toBe(-6)
-    expect(R.scoreEventDelta({ element_type: 1 }, { defcon: true }, null, custom)).toBe(0)
-    expect(R.scoreEventDelta({ element_type: 4 }, { defcon: true }, null, custom)).toBe(2)
+    expect(R.scoreEventDelta({ element_type: 3 }, { yellow: 1, red: 1, ownGoal: 1 }, custom)).toBe(-6)
+    expect(R.scoreEventDelta({ element_type: 1 }, { defcon: true }, custom)).toBe(0)
+    expect(R.scoreEventDelta({ element_type: 4 }, { defcon: true }, custom)).toBe(2)
   })
 
   it('applies bootstrap game_config to live scoring and What-If', async () => {

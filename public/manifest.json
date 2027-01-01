@@ -2,7 +2,7 @@
   "id": "/",
   "name": "AcesFL",
   "short_name": "AcesFL",
-  "description": "Aces Fantasy League — Live FPL tracker, Dixon-Coles projections, Monte Carlo win probability, DEFCON, Rival Spy & AI Copilot.",
+  "description": "Aces Fantasy League — Live FPL tracker, Dixon-Coles projections, DEFCON, Rival Spy & AI Copilot.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

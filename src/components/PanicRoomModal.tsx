@@ -1,6 +1,7 @@
 import { AlertTriangle, Bell, BellRing, CheckCircle2, Eye, Info, Settings, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react'
 import { hapticTap } from '../lib/capacitorBridge'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { useFocusTrap } from '../lib/useFocusTrap'
 import { groupPanicAlerts, type PanicAlert, type PanicAlertTier } from '../lib/panicRoom'
 import type { NotificationEvent } from '../lib/notifications'
 
@@ -73,6 +74,7 @@ export function PanicRoomModal({
   onNavigate: (target: 'planner' | 'lineups' | 'prices' | 'leagues') => void
 }) {
   useEscapeKey(onClose, open)
+  const panicRef = useFocusTrap(open)
   if (!open) return null
   const activeAlerts = alerts.filter((a) => !dismissedIds.has(a.id))
   const groups = groupPanicAlerts(activeAlerts)
@@ -87,6 +89,7 @@ export function PanicRoomModal({
       aria-label="Notifications and Panic Alerts"
     >
       <div
+        ref={panicRef}
         className="w-full max-w-md glass-sheet-light rounded-t-3xl border-t border-[var(--aces-card-border)] p-4 pb-[max(2rem,env(safe-area-inset-bottom))] text-[var(--aces-text)] max-h-[85dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >

@@ -164,7 +164,8 @@ describe('intel feed handler', () => {
     const { res: res1, state: s1 } = createRes()
     await intelHandler({ method: 'OPTIONS' }, res1)
     expect(s1.status).toBe(204)
-    expect(s1.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
+    // No origin provided → no ACAO header (untrusted/missing origins are not echoed)
+    expect(s1.headers['access-control-allow-origin']).toBeUndefined()
     const { res: res2, state: s2 } = createRes()
     await intelHandler({ method: 'POST' }, res2)
     expect(s2.status).toBe(405)
@@ -545,7 +546,7 @@ describe('fpl proxy handler', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { res, state } = createRes()
     await fplHandler(
-      { method: 'GET', query: { path: 'bootstrap-static/', foo: 'bar' } },
+      { method: 'GET', query: { path: 'bootstrap-static/' } },
       res
     )
     expect(state.status).toBe(200)
@@ -567,7 +568,6 @@ describe('fpl proxy handler', () => {
           path: 'fixtures/',
           event: '18',
           page_standings: '2',
-          unexpected: 'ignored',
         },
       },
       res
@@ -641,8 +641,8 @@ describe('fpl proxy handler', () => {
     const { res: r1, state: s1 } = createRes()
     await fplHandler({ method: 'OPTIONS' }, r1)
     expect(s1.status).toBe(204)
-    // F-ABUSE-01: untrusted origins are never echoed; the default is the app origin.
-    expect(s1.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
+    // No origin → no ACAO header
+    expect(s1.headers['access-control-allow-origin']).toBeUndefined()
     const { res: r2, state: s2 } = createRes()
     await fplHandler({ method: 'POST', query: {} }, r2)
     expect(s2.status).toBe(405)
@@ -655,7 +655,8 @@ describe('fpl proxy handler', () => {
       r
     )
     expect(s.headers['access-control-allow-origin']).not.toBe('https://evil.example')
-    expect(s.headers['access-control-allow-origin']).toBe('https://acesfl.vercel.app')
+    // Untrusted origin → no ACAO header at all
+    expect(s.headers['access-control-allow-origin']).toBeUndefined()
   })
 })
 
@@ -663,7 +664,7 @@ describe('cloudflare worker parity', () => {
   it('handles methods, traversal and unknown routes', async () => {
     const options = await worker.fetch(new Request('https://worker.test/api/fpl/entry/1/', { method: 'OPTIONS' }))
     expect(options.status).toBe(204)
-    expect(options.headers.get('access-control-allow-origin')).toBe('https://acesfl.vercel.app')
+    expect(options.headers.get('access-control-allow-origin')).toBeNull()
     expect(options.headers.get('x-content-type-options')).toBe('nosniff')
     expect(options.headers.get('x-frame-options')).toBe('DENY')
 

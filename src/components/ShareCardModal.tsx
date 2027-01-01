@@ -5,6 +5,7 @@ import { shareGeneratedImage, hapticSuccess, hapticTap } from '../lib/capacitorB
 import { formatRank } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { useFocusTrap } from '../lib/useFocusTrap'
 
 export type ShareCardVariant = 'brag' | 'hindsight' | 'career' | 'podium'
 
@@ -48,6 +49,7 @@ export function ShareCardModal({
   const cardRef = useRef<HTMLDivElement | null>(null)
 
   useEscapeKey(onClose, open)
+  const shareRef = useFocusTrap(open)
 
   if (!open) return null
 
@@ -91,6 +93,7 @@ export function ShareCardModal({
       aria-label="Share AcesFL Card"
     >
       <div
+        ref={shareRef}
         className="w-full max-w-md glass-sheet rounded-3xl border border-white/15 p-4 text-white max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >

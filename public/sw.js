@@ -1,10 +1,11 @@
-const CACHE_NAME = 'acesfl-shell-v5'
+const CACHE_NAME = 'acesfl-shell-v6'
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-512-maskable.png',
   '/icons/apple-touch-icon.png',
 ]
 
@@ -34,15 +35,18 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for navigation / HTML so app updates arrive immediately
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
+    const network = fetch(request)
+      .then((res) => {
+        if (res.ok) {
           const copy = res.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', copy))
-          return res
-        })
-        .catch(() => caches.match('/index.html'))
-    )
+          const write = caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy))
+          if (typeof event.waitUntil === 'function') event.waitUntil(write)
+          else void write.catch(() => {})
+        }
+        return res
+      })
+      .catch(() => caches.match('/index.html'))
+    event.respondWith(network)
     return
   }
 
@@ -54,7 +58,9 @@ self.addEventListener('fetch', (event) => {
           .then((res) => {
             if (res.ok) {
               const copy = res.clone()
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+              const write = caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+              if (typeof event.waitUntil === 'function') event.waitUntil(write)
+              else void write.catch(() => {})
             }
             return res
           })

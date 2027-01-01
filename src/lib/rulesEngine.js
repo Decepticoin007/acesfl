@@ -188,7 +188,7 @@ export function allocateBonusFromBps(rows, bonusTiers = FALLBACK_RULES.bonusTier
 }
 
 /** Points delta for a single simulated/actual event under the supplied rules. */
-export function scoreEventDelta(player, event, stat, rules, options = {}) {
+export function scoreEventDelta(player, event, rules, options = {}) {
   const r = rules || FALLBACK_RULES
   const pos = Number(player?.element_type)
   const defconEligible = defconPointsFor(r, pos) > 0

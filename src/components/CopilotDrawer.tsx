@@ -5,6 +5,7 @@ import { formatPrice } from '../utils/clubColors'
 import { AcesLogo } from './AcesLogo'
 import { hapticTap } from '../lib/capacitorBridge'
 import { useEscapeKey } from '../lib/useEscapeKey'
+import { useFocusTrap } from '../lib/useFocusTrap'
 
 const STORAGE_AI_KEY = 'acesfl_ai_key'
 const STORAGE_AI_PROVIDER = 'acesfl_ai_provider'
@@ -168,6 +169,7 @@ export function CopilotDrawer({
   }, [])
 
   useEscapeKey(onClose, open)
+  const copilotRef = useFocusTrap(open)
   if (!open) return null
 
   const sendQuestion = async (q: string) => {
@@ -201,6 +203,7 @@ export function CopilotDrawer({
       aria-label="AcesFL Copilot"
     >
       <div
+        ref={copilotRef}
         className="w-full max-w-md glass-sheet-light rounded-t-3xl overflow-hidden max-h-[86dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >

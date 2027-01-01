@@ -1,8 +1,10 @@
 // Server-side batch entry histories endpoint: /api/fpl-batch/history?ids=1,2,3
 // Used by mini-league standings to show every rival's used chips without
 // making 50 separate browser calls to the FPL API.
-import { applyCors, handleOptions, fetchFplWithRetry, MAX_BATCH_IDS } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
+
+const QUERY_ALLOWLIST = new Set(['ids'])
 
 /** Keeps only the fields AcesFL uses (chip history + gameweek summary). */
 export function trimHistory(history) {
@@ -78,6 +80,8 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  if (checkRateLimit(req, res, 'fpl-batch-history')) return
+  if (rejectUnknownQuery(req, res, QUERY_ALLOWLIST)) return
 
   const idsRaw = req.query?.ids
   const idTokens = (Array.isArray(idsRaw) ? idsRaw.join(',') : String(idsRaw ?? '')).split(',')
@@ -91,7 +95,12 @@ export default async function handler(req, res) {
 
   try {
     const { histories, unavailable, missing } = await fetchHistoriesBatch(ids)
-    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    // H4: a partial batch (some ids unavailable or missing) must not be cached.
+    const partial = (unavailable || []).length > 0 || (missing || []).length > 0
+    res.setHeader(
+      'Cache-Control',
+      partial ? 'no-store' : 'public, s-maxage=300, stale-while-revalidate=600'
+    )
     return res.status(200).json({
       count: Object.keys(histories).length,
       histories,

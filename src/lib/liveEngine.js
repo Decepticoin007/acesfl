@@ -182,7 +182,6 @@ export function getSimDeltaForPlayer(player, simOverride, stat, rules = /** @typ
       red: simOverride.red || 0,
       played: Boolean(simOverride.played),
     },
-    stat,
     rules,
     {
       defconAlreadyAwarded: Boolean(single && stat?.defconAwarded),

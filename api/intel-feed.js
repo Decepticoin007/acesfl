@@ -1,6 +1,6 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
 // Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
-import { applyCors, handleOptions, fetchWithTimeout } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
@@ -276,6 +276,8 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  if (checkRateLimit(req, res, 'intel-feed')) return
+  if (rejectUnknownQuery(req, res, new Set())) return
 
   try {
     const [fplResult, redditResult, ffResult, ...extraResults] = await Promise.allSettled([

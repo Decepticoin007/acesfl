@@ -1,9 +1,10 @@
 // Zero-cost Vercel Serverless Function proxy for the official public FPL API.
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
-import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 
 const QUERY_ALLOWLIST = new Set(['event', 'page_standings'])
+const REQUEST_QUERY_ALLOWLIST = new Set(['path', 'event', 'page_standings'])
 const ALLOWED_PREFIXES = [
   'bootstrap-static/',
   'fixtures/',
@@ -33,6 +34,8 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
+  if (checkRateLimit(req, res, 'fpl')) return
+  if (rejectUnknownQuery(req, res, REQUEST_QUERY_ALLOWLIST)) return
 
   const { path = '', ...rest } = req.query || {}
   const rawPath = Array.isArray(path) ? path.join('/') : String(path)
@@ -65,7 +68,7 @@ export default async function handler(req, res) {
       retries: 1,
       retryDelayMs: 200,
     })
-    const data = await upstream.text()
+    const data = await readTextLimited(upstream, 2_000_000)
     const isLive =
       normalizedPath.startsWith('event/') ||
       normalizedPath.startsWith('fixtures/') ||

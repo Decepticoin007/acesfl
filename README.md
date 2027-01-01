@@ -75,11 +75,11 @@ npm run build       # typecheck + production bundle in dist/
 
 ## Android APK
 
-The current APK is committed at **`public/downloads/acesfl.apk`** and linked from Settings and the page footer on the web app. The APK bundles the built web app, so it works as an offline-capable shell that fetches live data from the Vercel API over HTTPS. It requests `INTERNET`, `VIBRATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK` and `SCHEDULE_EXACT_ALARM` for live updates and deadline notifications.
+The current APK is committed at **`public/downloads/acesfl.apk`** and linked from Settings and the page footer on the web app. The APK bundles the built web app, so it works as an offline-capable shell that fetches live data from the Vercel API over HTTPS. It requests `INTERNET`, `VIBRATE`, and `POST_NOTIFICATIONS` for live updates and deadline notifications.
 
 ### Build Locally
 
-Requirements: Node 20+, **JDK 21**, Android SDK with platform 36 and build-tools 36.0.0 (set `ANDROID_HOME`).
+Requirements: Node 20+, **JDK 21**, Android SDK with platform 37 and build-tools 36.0.0 (set `ANDROID_HOME`).
 
 ```bash
 # 1. Build a clean web bundle — remove the old APK first so it is not embedded inside the new APK
