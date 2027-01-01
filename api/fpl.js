@@ -41,13 +41,22 @@ export default async function handler(req, res) {
   const rawPath = Array.isArray(path) ? path.join('/') : String(path)
   const cleanPath = rawPath.replace(/^\/+/, '')
 
+  // Reject empty, path traversal, scheme injection, backslash, and any percent-encoding
+  // (decoded once). Double-encoded payloads like %252e%252e become %2e%2e after one decode.
+  let decodedOnce = cleanPath
+  try {
+    decodedOnce = decodeURIComponent(cleanPath)
+  } catch {
+    // invalid percent-encoding -> reject
+    return res.status(400).json({ error: 'Invalid FPL path' })
+  }
+
   if (
-    !cleanPath ||
-    cleanPath.includes('..') ||
-    cleanPath.includes('://') ||
-    cleanPath.includes('\\') ||
-    /%2e%2e/i.test(cleanPath) ||
-    /%2f/i.test(cleanPath)
+    !decodedOnce ||
+    decodedOnce.includes('..') ||
+    decodedOnce.includes('://') ||
+    decodedOnce.includes('\\') ||
+    decodedOnce.includes('%')
   ) {
     return res.status(400).json({ error: 'Invalid FPL path' })
   }

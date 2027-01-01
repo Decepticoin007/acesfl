@@ -12,13 +12,9 @@ export const FPL_HEADERS = {
   'Accept-Language': 'en-GB,en;q=0.9',
 }
 
-// AUDIT F-ABUSE-01: echo only trusted origins. The Android WebView sends
-// https://localhost by default; Capacitor schemes are listed too.
+// AUDIT F-ABUSE-01: echo only trusted origins. Only production origin allowed.
 const ALLOWED_ORIGINS = new Set([
   'https://acesfl.vercel.app',
-  'http://localhost:5173',
-  'https://localhost',
-  'capacitor://localhost',
 ])
 
 export function corsHeadersFor(req) {

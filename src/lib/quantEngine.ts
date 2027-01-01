@@ -276,16 +276,6 @@ function clampCleanSheetProbability(value: number): number {
     console.warn(
       `[F-PROJ-02] clean-sheet probability ${value.toFixed(4)} outside [0.01, 0.9]; clamped to ${bounded} (hit #${cleanSheetClampHits})`
     )
-    // Record the clamp hit in the calibration log so it is never silent.
-    try {
-      const raw = readJson('acesfl_calib_v4') || {}
-      localStorage.setItem(
-        'acesfl_calib_v4',
-        JSON.stringify({ ...raw, clampHits: Number(raw.clampHits || 0) + 1 })
-      )
-    } catch {
-      // storage unavailable; the console warning above still records the hit
-    }
     return bounded
   }
   return value
