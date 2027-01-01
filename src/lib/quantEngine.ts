@@ -24,6 +24,174 @@ const RANGE_Z = 1.28 // ~10th-90th percentile band for floor / ceiling
 // AUDIT F-QE-01: virtual 90-minute blocks with zero events, shrinking small-sample card/own-goal rates.
 const RARE_EVENT_SHRINK_90 = 3
 
+// Projection cache key prefix
+const PROJ_CACHE_PREFIX = 'acesfl_proj_cache_'
+const PROJ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+
+// Simple hash function for cache keys
+function hashInput(input: any): string {
+  const str = JSON.stringify(input)
+  let hash = 0
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i)
+    hash |= 0 // Convert to 32bit integer
+  }
+  return Math.abs(hash).toString(36)
+}
+
+// Convert Maps to plain objects for serialization
+function mapsToObjects(result: any): any {
+  const serialized = { ...result }
+  if (result.byPlayer instanceof Map) {
+    serialized.byPlayer = Array.from(result.byPlayer.entries())
+  }
+  if (result.teamFixturesByGw instanceof Map) {
+    serialized.teamFixturesByGw = Array.from(result.teamFixturesByGw.entries()).map(([teamId, gwMap]) => [
+      teamId,
+      Array.from(gwMap.entries())
+    ])
+  }
+  if (result.matchProbsByFixture instanceof Map) {
+    serialized.matchProbsByFixture = Array.from(result.matchProbsByFixture.entries())
+  }
+  if (result.strengths instanceof Map) {
+    serialized.strengths = Array.from(result.strengths.entries())
+  }
+  return serialized
+}
+
+// Convert plain objects back to Maps
+function objectsToMaps(serialized: any): any {
+  const result = { ...serialized }
+  if (Array.isArray(serialized.byPlayer)) {
+    result.byPlayer = new Map(serialized.byPlayer)
+  }
+  if (Array.isArray(serialized.teamFixturesByGw)) {
+    result.teamFixturesByGw = new Map(
+      serialized.teamFixturesByGw.map(([teamId, gwMap]) => [
+        teamId,
+        new Map(gwMap)
+      ])
+    )
+  }
+  if (Array.isArray(serialized.matchProbsByFixture)) {
+    result.matchProbsByFixture = new Map(serialized.matchProbsByFixture)
+  }
+  if (Array.isArray(serialized.strengths)) {
+    result.strengths = new Map(serialized.strengths)
+  }
+  return result
+}
+
+// Create cache key from inputs
+function createProjectionCacheKey(
+  bootstrap: any,
+  allFixtures: any[],
+  startGw: number,
+  horizon: number,
+  options: any
+): string {
+  // Hash the relevant parts of bootstrap that affect projections
+  const bootstrapHash = hashInput({
+    elements: bootstrap?.elements?.map((e: any) => ({
+      id: e.id,
+      element_type: e.element_type,
+      team: e.team,
+      now_cost: e.now_cost,
+      minutes: e.minutes,
+      bps: e.bps,
+      bonus: e.bonus,
+      expected_goals_per_90: e.expected_goals_per_90,
+      expected_assists_per_90: e.expected_assists_per_90,
+      defensive_contribution_per_90: e.defensive_contribution_per_90,
+      chance_of_playing_next_round: e.chance_of_playing_next_round,
+      chance_of_playing_this_round: e.chance_of_playing_this_round,
+      status: e.status,
+      news: e.news,
+      news_added: e.news_added,
+    })),
+    teams: bootstrap?.teams?.map((t: any) => ({ id: t.id, short_name: t.short_name })),
+    events: bootstrap?.events?.map((e: any) => ({
+      id: e.id,
+      finished: e.finished,
+      is_current: e.is_current,
+      is_next: e.is_next,
+      deadline_time: e.deadline_time,
+    })),
+    game_config: bootstrap?.game_config,
+  })
+  // Hash fixtures relevant to the horizon
+  const gws = []
+  for (let g = startGw; g < startGw + horizon && g <= 38; g++) gws.push(g)
+  const fixturesHash = hashInput(
+    allFixtures
+      .filter((fx) => fx.event && gws.includes(fx.event))
+      .map((fx) => ({
+        id: fx.id,
+        event: fx.event,
+        team_h: fx.team_h,
+        team_a: fx.team_a,
+        team_h_difficulty: fx.team_h_difficulty,
+        team_a_difficulty: fx.team_a_difficulty,
+      }))
+  )
+  // Include options that affect computation
+  const optionsHash = hashInput({
+    startGw,
+    horizon,
+    flagField: options?.flagField,
+    hasLineupStartMap: !!options?.lineupStartMap,
+  })
+  return `${bootstrapHash}_${fixturesHash}_${optionsHash}`
+}
+
+// Cached wrapper for computeQuantProjections (synchronous - localStorage is sync)
+export function computeQuantProjectionsCached(
+  bootstrap: any,
+  allFixtures: any[],
+  startGw: number,
+  horizon = 6,
+  lineupStartMap?: Map<number, number>,
+  options: {
+    flagField?: 'chance_of_playing_next_round' | 'chance_of_playing_this_round'
+    lineupInfo?: Map<number, { startProb: number; startConfidence?: number; newsConfidence?: number }>
+  } = {}
+): any {
+  const cacheKey = createProjectionCacheKey(bootstrap, allFixtures, startGw, horizon, options)
+  const storageKey = `${PROJ_CACHE_PREFIX}${cacheKey}`
+
+  // Try to read from cache
+  try {
+    const cached = localStorage.getItem(storageKey)
+    if (cached) {
+      const parsed = JSON.parse(cached)
+      const age = Date.now() - (parsed.savedAt || 0)
+      if (age < PROJ_CACHE_MAX_AGE_MS && parsed.data) {
+        console.log('[quantEngine] Cache hit for projections', { cacheKey, ageMs: age })
+        return objectsToMaps(parsed.data)
+      } else {
+        // Expired - remove
+        localStorage.removeItem(storageKey)
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  console.log('[quantEngine] Cache miss, computing projections', { cacheKey })
+  const result = computeQuantProjections(bootstrap, allFixtures, startGw, horizon, lineupStartMap, options)
+
+  // Write to cache
+  try {
+    const serialized = mapsToObjects(result)
+    localStorage.setItem(storageKey, JSON.stringify({ data: serialized, savedAt: Date.now() }))
+  } catch {
+    // Ignore storage errors (quota, etc.)
+  }
+
+  return result
+}
+
 export interface TeamStrength {
   teamId: number
   shortName: string

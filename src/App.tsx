@@ -22,7 +22,6 @@ import {
 import { computeChipStatus, computePricePredictions } from './lib/xpEngine'
 import { recommendChips } from './lib/optimizer'
 import {
-  computeQuantProjections,
   getCalibrationSummary,
   gradeDecision,
   readDecisionPlan,
@@ -31,6 +30,7 @@ import {
   saveDecisionGrade,
   saveDecisionPlan,
   savePreDeadlineSnapshot,
+  computeQuantProjectionsCached,
 } from './lib/quantEngine'
 import {
   computeAutoStrategyMode,
@@ -385,14 +385,14 @@ export default function App() {
   }, [lineupsData])
 
   const projections = useMemo(
-    () => computeQuantProjections(bootstrap, allFixtures, planStartGw, 6, lineupStartMap),
+    () => computeQuantProjectionsCached(bootstrap, allFixtures, planStartGw, 6, lineupStartMap),
     [bootstrap, allFixtures, planStartGw, lineupStartMap]
   )
 
   // The gameweek on screen needs its own match probabilities
   const liveProjections = useMemo(
     () =>
-      computeQuantProjections(bootstrap, allFixtures, selectedGw || planStartGw, 1, undefined, {
+      computeQuantProjectionsCached(bootstrap, allFixtures, selectedGw || planStartGw, 1, undefined, {
         flagField: 'chance_of_playing_this_round',
       }),
     [bootstrap, allFixtures, selectedGw, planStartGw]
