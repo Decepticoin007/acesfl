@@ -52,10 +52,24 @@ export function handleOptions(req, res) {
 export async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  // If external signal provided, abort when it aborts
+  const externalSignal = options.signal
+  let externalAbortHandler = null
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort()
+    } else {
+      externalAbortHandler = () => controller.abort()
+      externalSignal.addEventListener('abort', externalAbortHandler)
+    }
+  }
   try {
     return await fetch(url, { ...options, signal: controller.signal })
   } finally {
     clearTimeout(timer)
+    if (externalAbortHandler && externalSignal) {
+      externalSignal.removeEventListener('abort', externalAbortHandler)
+    }
   }
 }
 
@@ -143,6 +157,7 @@ async function fetchFplWithRetryUnshared(subPath, options) {
     retryDelayMs = 250,
     deadline = 0,
     headers = FPL_HEADERS,
+    signal,
   } = options
   const attempts = Math.max(1, retries + 1)
   let lastResponse = null
@@ -150,19 +165,21 @@ async function fetchFplWithRetryUnshared(subPath, options) {
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (deadline && Date.now() >= deadline) break
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     const remaining = deadline
       ? Math.max(500, Math.min(timeoutMs, deadline - Date.now()))
       : timeoutMs
     try {
       const res = await fetchWithTimeout(
         `${FPL_BASE}/${subPath}`,
-        { headers },
+        { headers, signal },
         remaining
       )
       if (!RETRYABLE_STATUS.has(res.status)) return res
       lastResponse = res
     } catch (err) {
       lastError = err
+      if (err?.name === 'AbortError') throw err
     }
     if (attempt < attempts - 1) {
       if (deadline && Date.now() + retryDelayMs * (attempt + 1) >= deadline) break

@@ -37,7 +37,7 @@ function chunkArray(arr, size) {
 
 export async function fetchHistoriesBatch(
   ids,
-  { concurrency = 8, deadlineMs = 6000, timeoutMs = 2500 } = {}
+  { concurrency = 4, deadlineMs = 6000, timeoutMs = 4000 } = {}
 ) {
   const deadline = Date.now() + deadlineMs
   const histories = {}
@@ -49,6 +49,7 @@ export async function fetchHistoriesBatch(
   const chunks = chunkArray(ids, Math.ceil(ids.length / workerConcurrency))
 
   const workers = chunks.map(async (chunk) => {
+    const controller = new AbortController()
     for (const id of chunk) {
       if (Date.now() >= deadline) {
         unavailable.add(id)
@@ -59,6 +60,7 @@ export async function fetchHistoriesBatch(
           timeoutMs,
           retries: 0,
           deadline,
+          signal: controller.signal,
         })
         if (upstream.ok) {
           histories[id] = trimHistory(await upstream.json())

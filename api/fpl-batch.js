@@ -16,7 +16,7 @@ function chunkArray(arr, size) {
 export async function fetchPicksBatch(
   ids,
   gw,
-  { concurrency = 8, deadlineMs = 7000, timeoutMs = 2500 } = {}
+  { concurrency = 4, deadlineMs = 7000, timeoutMs = 4000 } = {}
 ) {
   const deadline = Date.now() + deadlineMs
   const picks = {}
@@ -28,6 +28,7 @@ export async function fetchPicksBatch(
   const chunks = chunkArray(ids, Math.ceil(ids.length / workerConcurrency))
 
   const workers = chunks.map(async (chunk) => {
+    const controller = new AbortController()
     for (const id of chunk) {
       if (Date.now() >= deadline) {
         unavailable.add(id)
@@ -38,6 +39,7 @@ export async function fetchPicksBatch(
           timeoutMs,
           retries: 0,
           deadline,
+          signal: controller.signal,
         })
         if (upstream.ok) {
           picks[id] = await upstream.json()
