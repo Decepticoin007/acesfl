@@ -69,7 +69,7 @@ export function PlayerModal({
   const historyRows = (summary?.history || []).slice(-6)
   const allPlayedHistory = (summary?.history || []).filter((h: any) => (h.minutes || 0) > 0)
   const seasonDefconHits =
-    threshold != null
+    threshold !== null
       ? allPlayedHistory.filter((h: any) => (h.defensive_contribution || 0) >= threshold).length
       : 0
   const seasonHitRate = allPlayedHistory.length
@@ -205,7 +205,7 @@ export function PlayerModal({
                   <span className="text-[#00FF87]">({Math.round(bd.pCs * 100)}% CS)</span>
                 </div>
               </div>
-              {threshold != null ? (
+              {threshold !== null ? (
                 <div className="rounded-xl bg-[var(--aces-obsidian-slate)]/80 border border-[#04F5FF]/35 p-2.5">
                   <div className="text-[10.5px] text-[#04F5FF] font-bold">4. xDEFCON</div>
                   <div className="font-mono text-[12px] font-bold tabular-nums mt-0.5">
@@ -237,7 +237,7 @@ export function PlayerModal({
                 <span className="text-[11px] font-bold text-white/80">4-GW Horizon</span>
                 <span className="font-mono text-[11.5px] font-bold text-[#04F5FF] tabular-nums">
                   {projection?.fourGwXp.toFixed(1)} xP • {projection?.fourGwXgi.toFixed(2)} xGI
-                  {threshold != null ? ` • ${projection?.fourGwXdc.toFixed(1)} xDC` : ''}
+                  {threshold !== null ? ` • ${projection?.fourGwXdc.toFixed(1)} xDC` : ''}
                 </span>
               </div>
             </div>

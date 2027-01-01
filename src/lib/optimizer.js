@@ -320,7 +320,7 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
   const gws = projections.gws
   const squadTeamIds = squadIds
     .map((id) => projections.byPlayer.get(id)?.player?.team)
-    .filter((t) => t != null)
+    .filter((t) => t !== null)
   // AUDIT F-BUDGET-01: selling value + bank, not current value (entry_history.value is current value).
   const budgetTenths = options.budgetTenths ?? squadSellingBudget(squadIds, projections, myPicks)
   const freeTransfers = options.freeTransfers ?? 1

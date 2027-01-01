@@ -341,15 +341,15 @@ export function PitchView({
     if (metric === 'live') return null
     const id = pick.element
     const m = metricByPlayer?.get(id)
-    if (metric === 'eo') return m?.eo != null ? `${m.eo.toFixed(0)}%` : '—%'
+    if (metric === 'eo') return m?.eo !== null ? `${m.eo.toFixed(0)}%` : '—%'
     if (metric === 'xp') {
       const xp = projections?.byPlayer?.get(id)?.gwScores?.[gw]
-      return xp != null ? xp.toFixed(1) : '—'
+      return xp !== null ? xp.toFixed(1) : '—'
     }
-    if (metric === 'fdr') return m?.fdr != null ? m.fdr.toFixed(1) : '—'
+    if (metric === 'fdr') return m?.fdr !== null ? m.fdr.toFixed(1) : '—'
     if (metric === 'price') {
       const d = m?.priceDelta
-      if (d == null) return '—'
+      if (d === null) return '—'
       const millions = d / 10
       return `${millions > 0 ? '+' : ''}${millions.toFixed(1)}`
     }
@@ -582,16 +582,16 @@ export function PitchView({
           </div>
           <div className="text-[11.5px] text-white/85 font-mono tabular-nums">
             Predicted {acesBotScorecard.predictedXp.toFixed(1)} xP ({acesBotScorecard.predictedFormation})
-            {acesBotScorecard.dreamOfficialPoints != null
+            {acesBotScorecard.dreamOfficialPoints !== null
               ? ` • Dream Team ${acesBotScorecard.dreamOfficialPoints.toFixed(1)} pts (you ${
                   acesBotScorecard.beatDreamTeam >= 0 ? '+' : ''
                 }${acesBotScorecard.beatDreamTeam.toFixed(1)})`
               : ''}
-            {acesBotScorecard.captureRatePct != null ? ` • Capture ${acesBotScorecard.captureRatePct}%` : ''}
+            {acesBotScorecard.captureRatePct !== null ? ` • Capture ${acesBotScorecard.captureRatePct}%` : ''}
           </div>
           <div className="text-[11.5px] text-white/70">
             Overlap with your XI: {acesBotScorecard.overlapPredicted} predicted
-            {acesBotScorecard.overlapDream != null ? ` • ${acesBotScorecard.overlapDream} dream team` : ''}
+            {acesBotScorecard.overlapDream !== null ? ` • ${acesBotScorecard.overlapDream} dream team` : ''}
           </div>
         </div>
       )}

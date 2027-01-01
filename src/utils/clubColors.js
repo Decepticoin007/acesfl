@@ -51,11 +51,11 @@ export function formatChipName(chip) {
 }
 
 export function formatRank(n) {
-  if (n == null || Number.isNaN(Number(n))) return '—'
+  if (n === null || Number.isNaN(Number(n))) return '—'
   return Number(n).toLocaleString('en-GB')
 }
 
 export function formatPrice(costTenths) {
-  if (costTenths == null) return '—'
+  if (costTenths === null) return '—'
   return `£${(costTenths / 10).toFixed(1)}m`
 }

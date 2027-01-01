@@ -541,7 +541,7 @@ export function LeagueView({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/70 font-mono tabular-nums px-0.5">
-                  <span>Last 5: {rivalIntel.avgLast5 == null ? '—' : `${rivalIntel.avgLast5} pts`}</span>
+                  <span>Last 5: {rivalIntel.avgLast5 === null ? '—' : `${rivalIntel.avgLast5} pts`}</span>
                   <span>{rivalIntel.seasonTransfers} transfers</span>
                   <span>{rivalIntel.hitsTaken} hits</span>
                 </div>
@@ -590,7 +590,7 @@ export function LeagueView({
                               className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold border ${chipTone}`}
                             >
                               {cell.label}
-                              {cell.event != null ? ` G${cell.event}` : ''}
+                              {cell.event !== null ? ` G${cell.event}` : ''}
                             </span>
                           )
                         })}

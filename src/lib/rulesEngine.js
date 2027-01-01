@@ -43,7 +43,7 @@ function posMap(raw, fallbackMap) {
   const out = {}
   for (const pos of [1, 2, 3, 4]) {
     const key = POS_KEYS[pos]
-    out[pos] = raw && raw[key] != null ? num(raw[key], fallbackMap[pos]) : fallbackMap[pos]
+    out[pos] = raw && raw[key] !== null ? num(raw[key], fallbackMap[pos]) : fallbackMap[pos]
   }
   return out
 }
@@ -87,7 +87,7 @@ export function resolveOfficialRules(bootstrapOrConfig) {
     for (const pos of [1, 2, 3, 4]) {
       const key = POS_KEYS[pos]
       if (config.defcon_thresholds[key] !== undefined) {
-        defconThreshold[pos] = config.defcon_thresholds[key] == null ? null : num(config.defcon_thresholds[key], defconThreshold[pos])
+        defconThreshold[pos] = config.defcon_thresholds[key] === null ? null : num(config.defcon_thresholds[key], defconThreshold[pos])
       }
     }
   }
@@ -147,7 +147,7 @@ export function defconThresholdFor(rules, pos) {
 
 export function defconPointsFor(rules, pos) {
   const r = rules || FALLBACK_RULES
-  const eligible = defconThresholdFor(r, pos) != null
+  const eligible = defconThresholdFor(r, pos) !== null
   if (!eligible) return 0
   return num(r.defconPoints?.[pos], FALLBACK_RULES.defconPoints[pos] ?? 2)
 }

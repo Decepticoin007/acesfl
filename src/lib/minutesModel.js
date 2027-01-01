@@ -23,11 +23,11 @@ export function baseStartProbability(player, completedGws) {
   const gws = Math.max(1, Number(completedGws) || 1)
   const minutes = Number(player?.minutes) || 0
   const avgMins = Math.min(90, minutes / gws)
-  const hasStartsData = player?.starts != null && Number.isFinite(Number(player.starts))
+  const hasStartsData = player?.starts !== null && Number.isFinite(Number(player.starts))
   const starts = hasStartsData ? Math.max(0, Number(player.starts)) : null
 
   let prob
-  if (starts != null) {
+  if (starts !== null) {
     // 4 "prior" matches at 65% start rate: 17/17 ≈ 93%, 10/17 ≈ 60%.
     prob = Math.round(((starts + 2.6) / (gws + 4)) * 100)
     if (starts === 0 && avgMins > 0) prob = Math.min(prob, 35)
@@ -55,11 +55,11 @@ export function estimateStartProbability(player, options = {}) {
   const status = String(player?.status || 'a').toLowerCase()
   const hardOut = UNAVAILABLE_STATUSES.has(status)
   const chanceRaw = player?.[chanceField]
-  const chance = chanceRaw == null || chanceRaw === '' ? null : Number(chanceRaw)
+  const chance = chanceRaw === null || chanceRaw === '' ? null : Number(chanceRaw)
 
   if (hardOut) {
     prob = 0
-  } else if (chance != null && Number.isFinite(chance)) {
+  } else if (chance !== null && Number.isFinite(chance)) {
     prob = Math.min(prob, chance)
   } else if (status === 'd') {
     prob = Math.min(prob, 50)
@@ -169,7 +169,7 @@ export function minutesFromStartProbability(player, pStart, completedGws) {
 export function estimateMinutesModel(player, options = {}) {
   const completedGws = Math.max(1, Number(options.completedGws) || 1)
   const lineupStartProb =
-    options.lineupStartProb == null || !Number.isFinite(Number(options.lineupStartProb))
+    options.lineupStartProb === null || !Number.isFinite(Number(options.lineupStartProb))
       ? null
       : clamp(Number(options.lineupStartProb), 0, 100)
 
@@ -177,14 +177,14 @@ export function estimateMinutesModel(player, options = {}) {
   // news and match fatigue. Only blend it with the historical baseline here so
   // we never apply the same fatigue penalty twice.
   const baseOptions =
-    lineupStartProb != null
+    lineupStartProb !== null
       ? { ...options, fatigueRisk: false, newsSignal: options.newsSignal || null }
       : options
   const probInfo = estimateStartProbability(player, baseOptions)
 
   let pStart = probInfo.startProb / 100
   let source = 'fpl-minutes'
-  if (lineupStartProb != null) {
+  if (lineupStartProb !== null) {
     const conf = clamp(Number(options.lineupConfidence ?? 0.86), 0.5, 1)
     const lineupP = lineupStartProb / 100
     // Lineup probability already folds in status/news/fatigue: use it as the

@@ -63,7 +63,7 @@ function createAdapterRes() {
           return respond(JSON.stringify(obj))
         },
         send(body) {
-          return respond(typeof body === 'string' ? body : body == null ? '' : String(body))
+          return respond(typeof body === 'string' ? body : body === null ? '' : String(body))
         },
       }
     },

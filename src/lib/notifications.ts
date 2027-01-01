@@ -158,7 +158,7 @@ export function diffPriceChanges(
   for (const p of bootstrap?.elements || []) {
     if (!squadIds.has(p.id)) continue
     const before = prevCosts[String(p.id)]
-    if (before == null || before === p.now_cost) continue
+    if (before === null || before === p.now_cost) continue
     const team = teams.get(p.team) || ''
     events.push({
       key: `price-${p.id}-${p.now_cost}`,

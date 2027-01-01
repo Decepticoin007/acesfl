@@ -230,7 +230,7 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
       .filter((p) => p.team === team.id)
       .map((p) => {
         const chance = p.chance_of_playing_next_round
-        const hasStartsData = p.starts != null && Number.isFinite(Number(p.starts))
+        const hasStartsData = p.starts !== null && Number.isFinite(Number(p.starts))
         const starts = hasStartsData ? Math.max(0, Number(p.starts)) : null
         const signal = newsSignals.get(p.id) || null
 

@@ -361,7 +361,7 @@ export default function App() {
       const usedSnapshotTimes = [
         !freshBootstrap ? cachedBootstrap?.savedAt : null,
         !freshFixtures ? cachedFixtures?.savedAt : null,
-      ].filter((timestamp): timestamp is number => timestamp != null)
+      ].filter((timestamp): timestamp is number => timestamp !== null)
       setCoreSnapshotAt(usedSnapshotTimes.length ? Math.min(...usedSnapshotTimes) : null)
 
       const failedSources = [
@@ -1057,7 +1057,7 @@ export default function App() {
     if (
       !panicAutoTriggered &&
       notifPrefs.deadlinePanic90m &&
-      minutesToDeadline != null &&
+      minutesToDeadline !== null &&
       minutesToDeadline <= 90 &&
       activePanicAlerts.length > 0
     ) {
@@ -1088,13 +1088,13 @@ export default function App() {
 
   const safetyDelta = mySquad && eoData?.sampleSize > 0 ? mySquad.netPoints - eoData.safetyScore : 0
   const prevOverallTotal =
-    entry?.summary_overall_points != null && currentGwObj?.id === selectedGw
+    entry?.summary_overall_points !== null && currentGwObj?.id === selectedGw
       ? entry.summary_overall_points - (entry.summary_event_points || 0)
-      : myBaseHistory.total_points != null
+      : myBaseHistory.total_points !== null
       ? myBaseHistory.total_points - (myBaseHistory.points || 0)
       : null
   const provOverallTotal =
-    prevOverallTotal != null && mySquad ? prevOverallTotal + mySquad.netPoints : myBaseHistory.total_points
+    prevOverallTotal !== null && mySquad ? prevOverallTotal + mySquad.netPoints : myBaseHistory.total_points
 
   // Season Target Progress Calculation (shown in Leagues > Standings)
   const targetMeta = useMemo(() => {
@@ -1570,7 +1570,7 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="px-2.5 pt-2 pb-16 flex-1 flex flex-col gap-3">
-        {coreSnapshotAt != null && (
+        {coreSnapshotAt !== null && (
           <div
             role="status"
             aria-live="polite"
@@ -1603,7 +1603,7 @@ export default function App() {
           <div className="rounded-2xl bg-[#FF2882]/15 border border-[#FF2882] px-3 py-2 text-[12px] font-bold flex items-center justify-between gap-2">
             <span>{error}</span>
             <span className="flex items-center gap-2 shrink-0">
-              {(!bootstrap || !entry || coreSnapshotAt != null || teamSnapshotStatus != null) && (
+              {(!bootstrap || !entry || coreSnapshotAt !== null || teamSnapshotStatus !== null) && (
                 <button
                   type="button"
                   onClick={() => {

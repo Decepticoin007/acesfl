@@ -170,15 +170,15 @@ export function IntelView({
                       </div>
                       <span
                         className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
-                          team.avgFdr == null
+                          team.avgFdr === null
                             ? 'bg-black/10 opacity-60'
                             : getFdrBg(team.avgFdr)
                         }`}
                         aria-label={`${team.shortName} average fixture difficulty ${
-                          team.avgFdr == null ? 'unavailable' : team.avgFdr.toFixed(1)
+                          team.avgFdr === null ? 'unavailable' : team.avgFdr.toFixed(1)
                         }`}
                       >
-                        {team.avgFdr == null ? '—' : team.avgFdr.toFixed(1)}
+                        {team.avgFdr === null ? '—' : team.avgFdr.toFixed(1)}
                       </span>
                     </div>
                   ))}
@@ -261,7 +261,7 @@ export function IntelView({
                           )
                         })}
                         <td className="px-2 py-1.5 text-right font-mono font-extrabold tabular-nums">
-                          {avgVal == null ? '—' : avgVal.toFixed(1)}
+                          {avgVal === null ? '—' : avgVal.toFixed(1)}
                         </td>
                       </tr>
                     )

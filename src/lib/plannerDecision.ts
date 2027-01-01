@@ -269,13 +269,13 @@ export function computeBenchAutosubRisk(params: {
 
     let pStart = 1
     if (lp && Number.isFinite(Number(lp.startProb))) pStart = Math.min(pStart, Number(lp.startProb) / 100)
-    if (chance != null && chance !== '' && Number.isFinite(Number(chance))) {
+    if (chance !== null && chance !== '' && Number.isFinite(Number(chance))) {
       pStart = Math.min(pStart, Number(chance) / 100)
     }
     if (['i', 's', 'u', 'n'].includes(status)) pStart = 0
     if (pStart >= 1) {
       const modelP = proj?.gwBreakdowns?.[gw]?.pStart ?? proj?.pStart
-      if (modelP != null && Number.isFinite(Number(modelP))) pStart = Math.min(pStart, Number(modelP))
+      if (modelP !== null && Number.isFinite(Number(modelP))) pStart = Math.min(pStart, Number(modelP))
     }
     // Only surface genuine risk rows, not every rotation-priced defender.
     if (pStart >= 0.75 && !(lp && (lp.startProb < 75 || lp.clubFatigueRisk))) continue
@@ -294,7 +294,7 @@ export function computeBenchAutosubRisk(params: {
     const expectedLoss = round2((1 - pStart) * Math.max(0, starterXp - effectiveSubXp))
 
     let reason = `${Math.round(pStart * 100)}% to start`
-    if (chance != null && chance !== '' && Number(chance) < 75) {
+    if (chance !== null && chance !== '' && Number(chance) < 75) {
       reason = `${chance}% chance${pl.news ? ` — ${pl.news}` : ''}`
     } else if (lp && lp.startProb < 75) {
       reason = lp.statusLabel || `Predicted ${lp.startProb}% to start`
@@ -381,9 +381,9 @@ function newsRiskForMove(move: TransferMoveOption): string[] {
     const p = row.player || {}
     const status = String(p.status || 'a').toLowerCase()
     const chance = p.chance_of_playing_next_round
-    if (['i', 's', 'u', 'n'].includes(status) || (chance != null && chance !== '' && Number(chance) < 75)) {
+    if (['i', 's', 'u', 'n'].includes(status) || (chance !== null && chance !== '' && Number(chance) < 75)) {
       out.push(
-        `${p.web_name} is already flagged (${chance != null && chance !== '' ? `${chance}% chance` : 'unavailable'}) — selling removes the risk.`
+        `${p.web_name} is already flagged (${chance !== null && chance !== '' ? `${chance}% chance` : 'unavailable'}) — selling removes the risk.`
       )
     }
   }
@@ -391,9 +391,9 @@ function newsRiskForMove(move: TransferMoveOption): string[] {
     const p = row.player || {}
     const status = String(p.status || 'a').toLowerCase()
     const chance = p.chance_of_playing_next_round
-    if (['i', 's', 'u', 'n'].includes(status) || (chance != null && chance !== '' && Number(chance) < 75)) {
+    if (['i', 's', 'u', 'n'].includes(status) || (chance !== null && chance !== '' && Number(chance) < 75)) {
       out.push(
-        `${p.web_name} arrives flagged (${chance != null && chance !== '' ? `${chance}% chance` : 'unavailable'}) — check team news before locking.`
+        `${p.web_name} arrives flagged (${chance !== null && chance !== '' ? `${chance}% chance` : 'unavailable'}) — check team news before locking.`
       )
     }
   }
@@ -432,11 +432,11 @@ function enrichTransferCard(params: {
   const reasons: string[] = [
     `${hitLabel}: ${outNames} → ${inNames}; squad XI swing ${move.netGain4Gw >= 0 ? '+' : ''}${move.netGain4Gw.toFixed(1)} xP over GW${ctx.gws[0]}–GW${ctx.gws[ctx.gws.length - 1]}.`,
     `Player-level projected change: ${outgoingXp.toFixed(1)} → ${incomingXp.toFixed(1)} xP (${playerDelta >= 0 ? '+' : ''}${playerDelta}) across the same window.`,
-    breakEvenGw != null
+    breakEvenGw !== null
       ? `Break-even in GW${breakEvenGw}.`
       : `Does not break even inside the ${ctx.gws.length}-GW window.`,
   ]
-  if (move.nextGwGain != null) reasons.push(`Next GW swing: ${move.nextGwGain >= 0 ? '+' : ''}${move.nextGwGain.toFixed(1)} xP.`)
+  if (move.nextGwGain !== null) reasons.push(`Next GW swing: ${move.nextGwGain >= 0 ? '+' : ''}${move.nextGwGain.toFixed(1)} xP.`)
   if (move.hit > 0) reasons.push(hitHurdle.note)
   if (priceRisk && priceRisk.note) reasons.push(priceRisk.note)
 

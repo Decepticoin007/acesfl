@@ -257,11 +257,11 @@ function pickLegalSlots(
     const club = Number(row.player?.team || 0)
     if ((nextClubs.get(club) || 0) >= maxPerClub) continue
     const cost = Number(row.player?.now_cost || 0)
-    if (left != null && cost > left) continue
+    if (left !== null && cost > left) continue
     picked.push(row)
     excluded.add(row.id)
     nextClubs.set(club, (nextClubs.get(club) || 0) + 1)
-    if (left != null) left -= cost
+    if (left !== null) left -= cost
   }
   if (picked.length < count) return null
   return { picked, clubCounts: nextClubs, budgetLeft: left }
@@ -406,9 +406,9 @@ export function parseDreamTeam(raw: any): DreamTeamEntry[] {
     .map((e: any) => ({
       element: Number(e.element ?? e.id ?? e.element_id ?? 0),
       points: Number(e.points ?? e.total_points ?? 0),
-      position: e.position != null ? Number(e.position) : null,
+      position: e.position !== null ? Number(e.position) : null,
       multiplier: Number(e.multiplier ?? 1),
-      team: e.team != null ? Number(e.team) : null,
+      team: e.team !== null ? Number(e.team) : null,
     }))
     .filter((e: DreamTeamEntry) => e.element > 0)
 }
@@ -450,7 +450,7 @@ export function computeAcesBotScorecard(params: {
     actualDreamSolved: solved,
     yourNetPoints: myNetPoints,
     beatPredictedBot: round2(myNetPoints - (predicted?.totalScore ?? 0)),
-    beatDreamTeam: official != null ? round2(myNetPoints - official) : null,
+    beatDreamTeam: official !== null ? round2(myNetPoints - official) : null,
     captureRatePct:
       official && official > 0 ? Math.round((myNetPoints / official) * 1000) / 10 : null,
     overlapPredicted,

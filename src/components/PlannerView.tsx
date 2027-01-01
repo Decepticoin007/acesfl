@@ -117,7 +117,7 @@ function PlannerDecisionCard({ card, primary }: { card: PlannerActionCard; prima
             <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
               <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Break-even</div>
               <div className="font-mono text-[13.5px] font-extrabold tabular-nums">
-                {card.breakEvenGw != null ? `GW${card.breakEvenGw}` : '—'}
+                {card.breakEvenGw !== null ? `GW${card.breakEvenGw}` : '—'}
               </div>
             </div>
           </div>
@@ -335,7 +335,7 @@ export function PlannerView({
               <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
                 <div className="text-[9px] font-bold uppercase tracking-wide opacity-60">Template Score</div>
                 <div className="font-mono text-[15px] font-extrabold tabular-nums">
-                  {templateScore != null ? `${templateScore}%` : '—'}
+                  {templateScore !== null ? `${templateScore}%` : '—'}
                 </div>
               </div>
               <div className="rounded-xl bg-[var(--aces-pill-bg)] p-2 text-center">
@@ -359,7 +359,7 @@ export function PlannerView({
                 </span>
                 <span className="font-mono text-[10px] opacity-65 tabular-nums shrink-0">
                   Cap-{decisionGrade.captainRegret} • Bench-{decisionGrade.benchRegret}
-                  {decisionGrade.transferRoi4Gw != null
+                  {decisionGrade.transferRoi4Gw !== null
                     ? ` • ROI ${decisionGrade.transferRoi4Gw >= 0 ? '+' : ''}${decisionGrade.transferRoi4Gw}`
                     : ''}
                 </span>
@@ -647,7 +647,7 @@ export function PlannerView({
               </section>
             )}
 
-            {seasonalAvg != null && bestLineup.totalXp != null && (
+            {seasonalAvg !== null && bestLineup.totalXp !== null && (
               <div className="text-[10px] text-white/60 tabular-nums mt-2">
                 {bestLineup.totalXp >= seasonalAvg ? ('Currently ') : ('Below seasonal avg ')}
                 {bestLineup.totalXp >= seasonalAvg
@@ -1115,7 +1115,7 @@ export function PlannerView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[11.5px] font-extrabold text-[#00FF87] tabular-nums">
                         {c.available ? `${c.expectedGain >= 0 ? '+' : ''}${c.expectedGain} xP` : 'Unavailable'}
-                        {c.vsNextBest != null && c.chip === '3xc'
+                        {c.vsNextBest !== null && c.chip === '3xc'
                           ? ` • vs next ${c.vsNextBest >= 0 ? '+' : ''}${c.vsNextBest}`
                           : ''}
                         {c.hitsAvoided ? ` • ${c.hitsAvoided} pts hits avoided` : ''}

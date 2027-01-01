@@ -46,7 +46,7 @@ export function computeTemplateScore(
   let sum = 0
   for (const id of xiIds) {
     const eo = eoMap.get(id)
-    if (eo == null) continue
+    if (eo === null) continue
     known += 1
     sum += Math.min(eo / 100, 1)
   }
@@ -61,7 +61,7 @@ export function computeTemplateScore(
  * - Sword: too much overlap makes the leader impossible to catch.
  */
 export function templateWarningFor(mode: StrategyMode, templateScore: number | null): string | null {
-  if (templateScore == null) return null
+  if (templateScore === null) return null
   if (mode === 'shield' && templateScore < 60) {
     return `Template ${templateScore}% < 60% — too risky for defending. Mirror the league template.`
   }
@@ -88,11 +88,11 @@ export function computeAutoStrategyMode(params: {
 }): AutoStrategyDecision | null {
   const gap = params.gapToTarget
   const gw = params.currentGw
-  if (gap == null || !gw || gw < 1) return null
+  if (gap === null || !gw || gw < 1) return null
 
   const gwsRemaining = Math.max(38 - gw, 1)
   const pace = Math.round((Math.max(0, gap) / gwsRemaining) * 100) / 100
-  const leading = gap <= 0 || (params.myRank != null && params.myRank === 1)
+  const leading = gap <= 0 || (params.myRank !== null && params.myRank === 1)
 
   // Gap band and pace band can disagree (e.g. 20 pts behind early = Balanced
   // by gap but Shield by pace). Take the more aggressive trigger so a big gap

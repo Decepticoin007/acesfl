@@ -180,11 +180,11 @@ async function loadFplFlags() {
     for (const p of flaggedStars) {
       const team = teamsById.get(p.team) || ''
       const chance = p.chance_of_playing_next_round
-      const tone = chance === 0 ? 'danger' : chance != null && chance <= 75 ? 'warn' : 'info'
+      const tone = chance === 0 ? 'danger' : chance !== null && chance <= 75 ? 'warn' : 'info'
       if (chips.length < 2) {
         chips.push({
           id: `fpl-news-${p.id}`,
-          label: `${p.web_name} (${team}): ${chance != null ? `${chance}%` : 'Flag'}`,
+          label: `${p.web_name} (${team}): ${chance !== null ? `${chance}%` : 'Flag'}`,
           detail: p.news,
           tone,
           source: 'Official FPL',
@@ -334,7 +334,7 @@ export default async function handler(req, res) {
           title: post.title,
           url: post.url,
           publishedAt: post.publishedAt,
-          ...(post.score != null ? { score: post.score } : {}),
+          ...(post.score !== null ? { score: post.score } : {}),
           tag,
         })
       }

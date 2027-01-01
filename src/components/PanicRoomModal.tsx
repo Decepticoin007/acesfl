@@ -110,7 +110,7 @@ export function PanicRoomModal({
                 {activeAlerts.length > 0
                   ? `${actNowCount} act now · ${groups.watch.length} watch · ${groups.info.length} info`
                   : 'All Clear — Squad Passes Deadline Audit'}
-                {minutesToDeadline != null && minutesToDeadline > 0 && minutesToDeadline <= 180
+                {minutesToDeadline !== null && minutesToDeadline > 0 && minutesToDeadline <= 180
                   ? ` • ${minutesToDeadline}m to Lock`
                   : ''}
               </p>
