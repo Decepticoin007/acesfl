@@ -311,10 +311,15 @@ export const fplApi = {
   async getElementSummary(playerId) {
     const key = String(playerId)
     const hit = elementSummaryCache.get(key)
-    if (hit && Date.now() - hit.ts < 120_000) return hit.data
+    if (hit && Date.now() - hit.ts < 120_000) {
+      // True LRU: move to end on hit
+      elementSummaryCache.delete(key)
+      elementSummaryCache.set(key, hit)
+      return hit.data
+    }
     const data = await getJson(`element-summary/${key}/`)
     elementSummaryCache.set(key, { ts: Date.now(), data })
-    // M11: bound the cache (LRU-ish; oldest entries are dropped).
+    // M11: bound the cache (LRU; oldest entries dropped).
     if (elementSummaryCache.size >= 200) {
       const oldest = elementSummaryCache.keys().next().value
       if (oldest != null) elementSummaryCache.delete(oldest)
