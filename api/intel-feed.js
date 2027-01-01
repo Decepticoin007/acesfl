@@ -170,104 +170,105 @@ export function extractRedditRssPosts(xmlText, limit = 8) {
 }
 
 async function loadFplFlags() {
-  try {
-    const res = await fetchWithTimeout(FPL_BOOTSTRAP, { headers: BROWSER_HEADERS }, 6000)
-    if (!res.ok) return null
-    const bs = await res.json()
-    const teamsById = new Map((bs.teams || []).map((t) => [t.id, t.short_name]))
-    const flaggedStars = (bs.elements || [])
-      .filter((p) => p.news && p.news.trim().length > 0 && Number(p.selected_by_percent || 0) >= 6)
-      .sort((a, b) => Number(b.selected_by_percent || 0) - Number(a.selected_by_percent || 0))
-      .slice(0, 6)
+  const json = await raceWithTimeout(
+    fetchWithTimeout(FPL_BOOTSTRAP, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))),
+    SOURCE_TIMEOUT_MS,
+    'FPL Bootstrap'
+  )
+  if (!json) return null
+  const bs = json
+  const teamsById = new Map((bs.teams || []).map((t) => [t.id, t.short_name]))
+  const flaggedStars = (bs.elements || [])
+    .filter((p) => p.news && p.news.trim().length > 0 && Number(p.selected_by_percent || 0) >= 6)
+    .sort((a, b) => Number(b.selected_by_percent || 0) - Number(a.selected_by_percent || 0))
+    .slice(0, 6)
 
-    const items = []
-    const chips = []
-    for (const p of flaggedStars) {
-      const team = teamsById.get(p.team) || ''
-      const chance = p.chance_of_playing_next_round
-      const tone = chance === 0 ? 'danger' : chance !== null && chance <= 75 ? 'warn' : 'info'
-      if (chips.length < 2) {
-        chips.push({
-          id: `fpl-news-${p.id}`,
-          label: `${p.web_name} (${team}): ${chance !== null ? `${chance}%` : 'Flag'}`,
-          detail: p.news,
-          tone,
-          source: 'Official FPL',
-        })
-      }
-      items.push({
-        source: 'FPL Official Flag',
-        title: `${p.web_name} (${team}) — ${p.news}`,
-        url: 'https://fantasy.premierleague.com',
-        publishedAt: p.news_added || null,
-        tag: chance === 0 ? 'Out' : 'Injury Watch',
-        ownership: Number(p.selected_by_percent || 0),
+  const items = []
+  const chips = []
+  for (const p of flaggedStars) {
+    const team = teamsById.get(p.team) || ''
+    const chance = p.chance_of_playing_next_round
+    const tone = chance === 0 ? 'danger' : chance !== null && chance <= 75 ? 'warn' : 'info'
+    if (chips.length < 2) {
+      chips.push({
+        id: `fpl-news-${p.id}`,
+        label: `${p.web_name} (${team}): ${chance !== null ? `${chance}%` : 'Flag'}`,
+        detail: p.news,
+        tone,
+        source: 'Official FPL',
       })
     }
-    return { items, chips }
-  } catch {
+    items.push({
+      source: 'FPL Official Flag',
+      title: `${p.web_name} (${team}) — ${p.news}`,
+      url: 'https://fantasy.premierleague.com',
+      publishedAt: p.news_added || null,
+      tag: chance === 0 ? 'Out' : 'Injury Watch',
+      ownership: Number(p.selected_by_percent || 0),
+    })
+  }
+  return { items, chips }
+}
+
+const SOURCE_TIMEOUT_MS = 3000
+
+async function raceWithTimeout(promise, timeoutMs, sourceName) {
+  const timeoutPromise = new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(`${sourceName} timeout after ${timeoutMs}ms`)), timeoutMs)
+  })
+  try {
+    return await Promise.race([promise, timeoutPromise])
+  } catch (err) {
+    console.warn(`[intel-feed] ${sourceName} failed:`, err.message)
     return null
   }
 }
 
-async function loadReddit(deadlineMs = 6500) {
-  const deadline = Date.now() + deadlineMs
-
+async function loadReddit() {
+  // Try JSON sources first with race timeout
   for (const url of REDDIT_JSON_SOURCES) {
-    if (Date.now() >= deadline) break
-    try {
-      const remaining = Math.min(3000, Math.max(800, deadline - Date.now()))
-      const res = await fetchWithTimeout(url, { headers: REDDIT_HEADERS }, remaining)
-      if (!res.ok) continue
-      const json = await res.json()
-      const posts = extractRedditJsonPosts(json, 8)
-      if (posts.length > 0) return posts
-    } catch {
-      // try the next mirror
+    const posts = await raceWithTimeout(
+      fetchWithTimeout(url, { headers: REDDIT_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))),
+      SOURCE_TIMEOUT_MS,
+      `Reddit JSON ${url}`
+    )
+    if (posts) {
+      const extracted = extractRedditJsonPosts(posts, 8)
+      if (extracted.length > 0) return extracted
     }
   }
 
-  if (Date.now() < deadline) {
-    try {
-      const remaining = Math.min(3000, Math.max(800, deadline - Date.now()))
-      const res = await fetchWithTimeout(REDDIT_RSS, { headers: BROWSER_HEADERS }, remaining)
-      if (res.ok) {
-        const posts = extractRedditRssPosts(await res.text(), 8)
-        if (posts.length > 0) return posts
-      }
-    } catch {
-      // Reddit unavailable; FFScout + official flags still populate the feed
-    }
+  // Fallback to RSS with race timeout
+  const posts = await raceWithTimeout(
+    fetchWithTimeout(REDDIT_RSS, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    SOURCE_TIMEOUT_MS,
+    'Reddit RSS'
+  )
+  if (posts) {
+    const extracted = extractRedditRssPosts(posts, 8)
+    if (extracted.length > 0) return extracted
   }
   return null
 }
 
 async function loadExtraRssSource({ source, url, fallbackUrl }) {
-  try {
-    const res = await fetchWithTimeout(
-      url,
-      { headers: BROWSER_HEADERS, redirect: 'follow' },
-      4500
-    )
-    if (!res.ok) return null
-    return extractRssItems(await res.text(), { source, limit: 6, tag: 'News', fallbackUrl })
-  } catch {
-    return null
-  }
+  const xml = await raceWithTimeout(
+    fetchWithTimeout(url, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    SOURCE_TIMEOUT_MS,
+    source
+  )
+  if (!xml) return null
+  return extractRssItems(xml, { source, limit: 6, tag: 'News', fallbackUrl })
 }
 
 async function loadFfScout() {
-  try {
-    const res = await fetchWithTimeout(
-      FPL_SCOUT_RSS,
-      { headers: BROWSER_HEADERS, redirect: 'follow' },
-      5500
-    )
-    if (!res.ok) return null
-    return extractRssItems(await res.text(), { source: 'FFScout RSS', limit: 10, tag: 'News' })
-  } catch {
-    return null
-  }
+  const xml = await raceWithTimeout(
+    fetchWithTimeout(FPL_SCOUT_RSS, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    SOURCE_TIMEOUT_MS,
+    'FFScout RSS'
+  )
+  if (!xml) return null
+  return extractRssItems(xml, { source: 'FFScout RSS', limit: 10, tag: 'News' })
 }
 
 // F-INTEL-02: the fallback must not claim live monitoring that is not happening.
