@@ -237,7 +237,11 @@ export interface AcesBotScorecard {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/** Greedy legal pick for one position slot pool, respecting club/budget caps. */
+/** Greedy legal pick for one position slot pool, respecting club/budget caps.
+ * Note: greedy by score can miss optimal combinations where a high-score player
+ * from a club at 2/3 blocks two slightly lower-score players from that club.
+ * For 15 slots with small search space this is acceptable; a full knapsack DP
+ * would be needed for exact optimality. */
 function pickLegalSlots(
   pool: PlayerProjection[],
   count: number,

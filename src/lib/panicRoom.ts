@@ -43,15 +43,23 @@ export function computePanicRoomAlerts(params: {
     }
   }
 
-  // 1. Flagged/injured starters (<75%)
+  // 1. Flagged/injured starters (use FPL status: 'd'=doubtful, 'i'/'s'/'u'=injured/suspended/unavailable)
   for (const pk of starters) {
     const chance = pk.player.chance_of_playing_next_round
-    if (chance != null && chance !== '' && chance < 75) {
-      const critical = Number(chance) < 50 || Number(chance) === 0
+    const status = String(pk.player.status || 'a').toLowerCase()
+    const isDoubtful = status === 'd'
+    const isUnavailable = ['i', 's', 'u'].includes(status)
+    const lowChance = chance != null && chance !== '' && Number(chance) <= 50
+
+    // Critical if: unavailable (i/s/u) OR low chance (<=50%) AND not just doubtful
+    // Doubtful (d) is always 'watch' regardless of chance percentage
+    const critical = isUnavailable || (lowChance && !isDoubtful)
+
+    if (isUnavailable || lowChance || isDoubtful) {
       alerts.push({
         id: `inj-${pk.element}`,
         category: 'INJURY FLAG',
-        title: `${pk.player.web_name} (${pk.player.teamObj?.short_name || ''}) — ${chance}% Chance`,
+        title: `${pk.player.web_name} (${pk.player.teamObj?.short_name || ''}) — ${isUnavailable ? 'Unavailable' : isDoubtful ? 'Doubtful' : `${chance}%`}`,
         detail: pk.player.news || 'Flagged doubtful before deadline. Check bench cover or sell.',
         severity: critical ? 'critical' : 'warning',
         tier: critical ? 'act_now' : 'watch',

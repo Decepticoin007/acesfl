@@ -198,7 +198,7 @@ describe('predicted lineups', () => {
   })
 
   it('handles incomplete squads and missing goalkeepers safely', () => {
-    expect(pickStartingEleven([p(1, 2, 90)])).toEqual({ starters: [], formation: '—' })
+    expect(pickStartingEleven([p(1, 2, 90)])).toEqual({ starters: [], formation: null })
     const partial = pickStartingEleven([
       p(1, 1, 100),
       p(2, 2, 90),
@@ -291,7 +291,7 @@ describe('predicted lineups', () => {
     // team 3 has no players but appears with safe empty data
     const tot = payload.clubs.find((c: any) => c.id === 3)
     expect(tot.starters).toEqual([])
-    expect(tot.formation).toBe('—')
+    expect(tot.formation).toBeNull()
   })
 
   it('blends FPL start counts with the minutes fallback', () => {
@@ -592,19 +592,18 @@ describe('fpl proxy handler', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('retries a transient 403 and serves the retry', async () => {
+  it('does not retry 403 (datacenter IP block)', async () => {
     let calls = 0
     const fetchMock = vi.fn(async () => {
       calls++
-      if (calls === 1) return new Response('blocked', { status: 403 })
-      return textResponse(JSON.stringify({ events: [] }))
+      return new Response('blocked', { status: 403 })
     })
     vi.stubGlobal('fetch', fetchMock)
     const { res, state } = createRes()
     await fplHandler({ method: 'GET', query: { path: 'entry/123/' } }, res)
-    expect(state.status).toBe(200)
-    expect(calls).toBe(2)
-    expect(state.body).toBe(JSON.stringify({ events: [] }))
+    expect(state.status).toBe(403)
+    expect(calls).toBe(1)
+    expect(state.headers['cache-control']).toBe('no-store')
   })
 
   it('coalesces identical concurrent upstream requests', async () => {

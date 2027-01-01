@@ -296,10 +296,12 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
   const vice = enriched.find((p) => p.is_vice_captain)
   let vicePromoted = false
 
-  if (captain && vice) {
+  function tryPromoteVice() {
+    if (!captain || !vice || vicePromoted) return
     const capCannotPlay =
       (!captain.stat.unknown && captain.stat.allFinished && captain.effectiveMinutes === 0) ||
-      (!captain.stat.unknown && isRealBlank(captain.stat) && captain.effectiveMinutes === 0)
+      (!captain.stat.unknown && isRealBlank(captain.stat) && captain.effectiveMinutes === 0) ||
+      captain.autoSubOut === true
     if (capCannotPlay) {
       const targetMult = isTripleCaptain ? 3 : 2
       captain.effectiveMultiplier = 0
@@ -308,6 +310,8 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
       vicePromoted = true
     }
   }
+
+  tryPromoteVice()
 
   // Provisional Automatic Substitutions (skipped on Bench Boost)
   const starters = enriched.filter((p) => p.position <= 11).sort((a, b) => a.position - b.position)
@@ -379,6 +383,9 @@ export function evaluateSquad(picksData, statsMap, index, simOverrides = {}, rul
       }
     }
   }
+
+  // Re-check vice-captain promotion in case captain was auto-subbed out
+  tryPromoteVice()
 
   let grossPoints = 0
   let provBonusPoints = 0

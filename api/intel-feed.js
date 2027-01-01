@@ -90,9 +90,9 @@ function tagForTitle(title) {
  * Parses RSS <item> blocks or Atom <entry> blocks. HTML entities and CDATA are
  * decoded so titles render cleanly in the UI.
  */
-// AUDIT F-INTEL-01: only http(s) links leave the server.
+// AUDIT F-INTEL-01: only https links leave the server (no mixed-content).
 function isHttpUrl(value) {
-  return /^https?:\/\//i.test(String(value ?? ''))
+  return /^https:\/\//i.test(String(value ?? ''))
 }
 
 export function extractRssItems(
@@ -134,6 +134,11 @@ export function extractRssItems(
   return items
 }
 
+function isValidRedditPermalink(permalink) {
+  const p = String(permalink ?? '')
+  return p.startsWith('/r/') || p.startsWith('/comments/')
+}
+
 export function extractRedditJsonPosts(rj, limit = 8) {
   const rows = (rj?.data?.children || [])
     .map((c) => c?.data)
@@ -146,7 +151,7 @@ export function extractRedditJsonPosts(rj, limit = 8) {
     id: String(d.id || ''),
     title: cleanText(d.title),
     score: Number(d.ups || 0),
-    url: d.permalink ? `${REDDIT_BASE}${d.permalink}` : REDDIT_BASE,
+    url: d.permalink && isValidRedditPermalink(d.permalink) ? `${REDDIT_BASE}${d.permalink}` : REDDIT_BASE,
     publishedAt: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : null,
   }))
 }

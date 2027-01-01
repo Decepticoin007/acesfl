@@ -184,9 +184,10 @@ export function computeSellPrice(
     if (nowCost <= purchasePrice) return nowCost
     return purchasePrice + Math.floor((nowCost - purchasePrice) / 2)
   }
-  // Fallback when purchase price is unavailable on public API: assume minor profit if positive event change
-  const estRise = Math.max(0, player.cost_change_start || 0)
-  return nowCost - Math.ceil(estRise / 2)
+  // Fallback when purchase price is unavailable on public API: assume zero profit
+  // (sell at current cost) rather than estimating from cost_change_start which
+  // reflects total season change, not change since purchase.
+  return nowCost
 }
 
 /**
@@ -196,11 +197,17 @@ function evaluateSquadHorizonWithBench(
   squadIds: number[],
   projections: { byPlayer: Map<number, PlayerProjection>; gws: number[] },
   gws: number[],
-  benchBoostGw: number | null = null
+  benchBoostGw: number | null = null,
+  solveCache?: Map<string, ReturnType<typeof solveProspectiveLineup>>
 ): number {
   let sum = 0
   for (const gw of gws) {
-    const solved = solveProspectiveLineup(squadIds, projections, gw, benchBoostGw === gw ? 'bboost' : null)
+    const key = [...squadIds].sort((a, b) => a - b).join(',') + `|${gw}|${benchBoostGw === gw ? 'bboost' : ''}`
+    let solved = solveCache?.get(key)
+    if (!solved) {
+      solved = solveProspectiveLineup(squadIds, projections, gw, benchBoostGw === gw ? 'bboost' : null)
+      solveCache?.set(key, solved)
+    }
     let benchWeighted = 0
     if (benchBoostGw === gw) {
       benchWeighted = solved.bench.reduce((s, r) => s + (r.gwScores[gw] || 0), 0)
@@ -273,9 +280,20 @@ export function runBeamSearchOptimizer(params: {
     clubCounts.set(r.player.team, (clubCounts.get(r.player.team) || 0) + 1)
   }
 
+  // Memoization for solveProspectiveLineup within this search run
+  const lineupCache = new Map<string, ReturnType<typeof solveProspectiveLineup>>()
+  function cachedSolveProspectiveLineup(squad: number[], gw: number, bbGw: number | null) {
+    const key = [...squad].sort((a, b) => a - b).join(',') + `|${gw}|${bbGw ?? ''}`
+    let cached = lineupCache.get(key)
+    if (cached) return cached
+    cached = solveProspectiveLineup(squad, projections, gw, bbGw === gw ? 'bboost' : null)
+    lineupCache.set(key, cached)
+    return cached
+  }
+
   const score4Gw = (row: PlayerProjection) => gws4.reduce((s, g) => s + (row.gwScores[g] || 0), 0)
-  const base4GwXp = evaluateSquadHorizonWithBench(squadIds, projections, gws4, benchBoostGw)
-  const nextGwBase = solveProspectiveLineup(squadIds, projections, gws4[0]).totalXp
+  const base4GwXp = evaluateSquadHorizonWithBench(squadIds, projections, gws4, benchBoostGw, lineupCache)
+  const nextGwBase = cachedSolveProspectiveLineup(squadIds, gws4[0], benchBoostGw).totalXp
 
   // Shortlist candidates per position
   const candidatesByPos: Record<number, PlayerProjection[]> = { 1: [], 2: [], 3: [], 4: [] }
@@ -313,11 +331,11 @@ export function runBeamSearchOptimizer(params: {
       if (effClub >= 3) continue
 
       const nextIds = squadIds.map((id: number) => (id === outRow.id ? inRow.id : id))
-      const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw)
+      const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw, lineupCache)
       const grossGain4Gw = Math.round((newXp - base4GwXp) * 100) / 100
       const netGain4Gw = Math.round((grossGain4Gw - hit1) * 100) / 100
       const nextGwGain =
-        Math.round((solveProspectiveLineup(nextIds, projections, gws4[0]).totalXp - nextGwBase) * 100) / 100
+        Math.round((cachedSolveProspectiveLineup(nextIds, gws4[0], benchBoostGw).totalXp - nextGwBase) * 100) / 100
 
       if (grossGain4Gw > 0.4) {
         singleMoves.push({
@@ -375,7 +393,7 @@ export function runBeamSearchOptimizer(params: {
           const nextIds = squadIds.map((id: number) =>
             id === outA.id ? inA.id : id === outB.id ? inB.id : id
           )
-          const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw)
+          const newXp = evaluateSquadHorizonWithBench(nextIds, projections, gws4, benchBoostGw, lineupCache)
           const grossGain4Gw = Math.round((newXp - base4GwXp) * 100) / 100
           const netGain4Gw = Math.round((grossGain4Gw - hit2) * 100) / 100
           const hitRecommended = hit2 === 0 || netGain4Gw > hitHurdle
@@ -391,7 +409,7 @@ export function runBeamSearchOptimizer(params: {
               grossGain4Gw,
               netGain4Gw,
               nextGwGain:
-                Math.round((solveProspectiveLineup(nextIds, projections, gws4[0]).totalXp - nextGwBase) * 100) / 100,
+                Math.round((cachedSolveProspectiveLineup(nextIds, gws4[0], benchBoostGw).totalXp - nextGwBase) * 100) / 100,
               newTotalXp: newXp,
             })
           }
@@ -436,7 +454,7 @@ export function runBeamSearchOptimizer(params: {
       }
     }
     const finalIds = squadIds.map((id) => inByOut.get(id) ?? id)
-    const finalXp = evaluateSquadHorizonWithBench(finalIds, projections, gws4, benchBoostGw)
+    const finalXp = evaluateSquadHorizonWithBench(finalIds, projections, gws4, benchBoostGw, lineupCache)
     const hitTotal = chosen.reduce((s, c) => s + c.hit, 0)
     return {
       chosen,
@@ -564,9 +582,10 @@ export function computeCaptaincyLeverage(
     const proj = projections?.byPlayer?.get(id)
     if (!proj) continue
     const xp = proj.gwScores[gw] ?? proj.nextXp ?? 0
-    const eoPct = eoMap.get(id) ?? Number(proj.player.selected_by_percent || 0)
-    const swordScore = Math.round(xp * (1 - Math.min(0.95, eoPct / 100) * 0.55) * 100) / 100
-    const shieldScore = Math.round(xp * (1 + Math.min(1.5, eoPct / 100) * 0.25) * 100) / 100
+    // eoPercent is 0-100 (e.g., 12.3 for 12.3%), not a fraction
+    const eoPercent = eoMap.get(id) ?? Number(proj.player.selected_by_percent || 0)
+    const swordScore = Math.round(xp * (1 - Math.min(0.95, eoPercent / 100) * 0.55) * 100) / 100
+    const shieldScore = Math.round(xp * (1 + Math.min(1.5, eoPercent / 100) * 0.25) * 100) / 100
     // Balanced sits exactly between defending the template and chasing leverage.
     const balancedScore = Math.round(((swordScore + shieldScore) / 2) * 100) / 100
     const leverageScore =
@@ -578,7 +597,7 @@ export function computeCaptaincyLeverage(
     rows.push({
       row: proj,
       xp,
-      eoPct: Math.round(eoPct * 10) / 10,
+      eoPct: Math.round(eoPercent * 10) / 10, // eoPercent is 0-100
       leverageScore,
       shieldScore,
       swordScore,

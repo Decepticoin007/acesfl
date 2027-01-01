@@ -55,6 +55,10 @@ export function writeLastKnownGoodSnapshot(name, data, savedAt = Date.now()) {
     )
     return true
   } catch (error) {
+    if (error?.name === 'QuotaExceededError' || error?.name === 'SecurityError') {
+      // Propagate storage failures so callers can handle fallback
+      throw error
+    }
     console.warn('Could not save an offline FPL snapshot', error)
     return false
   }
@@ -172,7 +176,38 @@ async function getJsonUrl(url, { timeoutMs = 12000, retries = 1, retryDelayMs = 
 }
 
 async function getJson(path) {
-  return getJsonUrl(`${PROXY_BASE}/${path.replace(/^\/+/, '')}`)
+  const cleanPath = path.replace(/^\/+/, '')
+  // Client-side path validation (mirrors server-side ALLOWED_PREFIXES)
+  const ALLOWED_PREFIXES = [
+    'bootstrap-static/',
+    'fixtures/',
+    'event/',
+    'entry/',
+    'leagues-classic/',
+    'leagues-h2h/',
+    'element-summary/',
+    'dream-team/',
+  ]
+  const normalizedPath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`
+  if (!ALLOWED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix))) {
+    throw new Error('Invalid proxy path')
+  }
+  // Reject path traversal, scheme injection, backslash, and any percent-encoding
+  let decodedOnce = cleanPath
+  try {
+    decodedOnce = decodeURIComponent(cleanPath)
+  } catch {
+    throw new Error('Invalid proxy path')
+  }
+  if (
+    decodedOnce.includes('..') ||
+    decodedOnce.includes('://') ||
+    decodedOnce.includes('\\') ||
+    decodedOnce.includes('%')
+  ) {
+    throw new Error('Invalid proxy path')
+  }
+  return getJsonUrl(`${PROXY_BASE}/${cleanPath}`)
 }
 
 export function checkAndClearStaleSeasonCache(bootstrap) {
@@ -280,22 +315,23 @@ export const fplApi = {
     const data = await getJson(`element-summary/${key}/`)
     elementSummaryCache.set(key, { ts: Date.now(), data })
     // M11: bound the cache (LRU-ish; oldest entries are dropped).
-    if (elementSummaryCache.size > 200) {
+    if (elementSummaryCache.size >= 200) {
       const oldest = elementSummaryCache.keys().next().value
       if (oldest != null) elementSummaryCache.delete(oldest)
     }
     return data
   },
 
-  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`, { timeoutMs: 12000, retries: 1 }),
+  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`, { timeoutMs: 8000, retries: 1 }),
   getPredictedLineups: () =>
-    getJsonUrl(`${API_ROOT}/predicted-lineups`, { timeoutMs: 12000, retries: 1 }),
+    getJsonUrl(`${API_ROOT}/predicted-lineups`, { timeoutMs: 8000, retries: 1 }),
 
   async getBatchPicks(teamIds, gw) {
     const ids = [...new Set(teamIds.map((id) => String(id).trim()).filter((id) => /^\d+$/.test(id)))]
     const out = {}
     // AUDIT F-NET-01: chunks run concurrently (each is already bounded server-side).
-    const parts = await Promise.all(chunk(ids, 50).map((batchIds) => this.getBatchPicksBatch(batchIds, gw)))
+    // Use fplApi.getBatchPicksBatch directly to avoid 'this' binding issues if destructured.
+    const parts = await Promise.all(chunk(ids, 50).map((batchIds) => fplApi.getBatchPicksBatch(batchIds, gw)))
     for (const part of parts) Object.assign(out, part)
     return out
   },

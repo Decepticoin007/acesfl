@@ -227,25 +227,85 @@ export function solveOptimalSquad(projections, gws, budgetTenths) {
   }
 
   if (spend > budget) {
-    // Fallback: build the cheapest feasible legal 15 (same club/position limits)
-    // and keep whichever squad is cheaper. Guarantees spend <= budget when legal.
-    selected.clear()
-    clubCounts.clear()
-    spend = 0
-    for (const pos of [1, 2, 3, 4]) {
-      const cheapest = eligible
-        .filter((x) => x.row.player.element_type === pos)
-        .sort(
-          (a, b) =>
-            (a.row.player.now_cost || 0) - (b.row.player.now_cost || 0) ||
-            b.value - a.value
-        )
-      let added = 0
-      for (const x of cheapest) {
-        if (added >= required[pos]) break
-        if (selected.has(x.row.id) || !canAdd(x.row)) continue
-        add(x.row)
-        added++
+    // Fallback: instead of rebuilding cheapest from scratch, iteratively swap
+    // out highest-cost players for best valuePerMillion cheaper options
+    // that close the gap while preserving as much xP value as possible.
+    let fallbackGuard = 0
+    while (spend > budget && fallbackGuard++ < 50) {
+      const chosen = [...selected.values()].sort(
+        (a, b) => (b.player.now_cost || 0) - (a.player.now_cost || 0)
+      )
+      let swapped = false
+      for (const out of chosen) {
+        const outCost = out.player.now_cost || 0
+        const pos = out.player.element_type
+        const options = eligible
+          .filter((x) => x.row.player.element_type === pos)
+          .filter((x) => !selected.has(x.row.id))
+          .filter((x) => (x.row.player.now_cost || 0) < outCost)
+          .filter((x) => {
+            const sameClub = x.row.player.team === out.player.team
+            return sameClub || canAdd(x.row)
+          })
+          .map((x) => ({
+            x,
+            saving: outCost - (x.row.player.now_cost || 0),
+            valuePerMillion: x.value / Math.max(0.1, (x.row.player.now_cost || 0) / 10),
+          }))
+          .sort((a, b) => b.valuePerMillion - a.valuePerMillion)
+        for (const option of options) {
+          if (option.saving >= spend - budget || spend - option.saving <= budget) {
+            remove(out)
+            add(option.x.row)
+            swapped = true
+            break
+          }
+        }
+        if (swapped) break
+      }
+      if (!swapped) {
+        // Last resort: remove the most expensive player we can afford to lose
+        for (const out of chosen) {
+          const pos = out.player.element_type
+          const options = eligible
+            .filter((x) => x.row.player.element_type === pos)
+            .filter((x) => !selected.has(x.row.id))
+            .filter((x) => (x.row.player.now_cost || 0) < out.player.now_cost)
+            .filter((x) => {
+              const sameClub = x.row.player.team === out.player.team
+              return sameClub || canAdd(x.row)
+            })
+            .sort((a, b) => (b.row.player.now_cost || 0) - (a.row.player.now_cost || 0))
+          if (options.length > 0) {
+            remove(out)
+            add(options[0].row)
+            swapped = true
+            break
+          }
+        }
+        if (!swapped) break
+      }
+    }
+    // If still over budget, do the cheap rebuild as absolute last resort
+    if (spend > budget) {
+      selected.clear()
+      clubCounts.clear()
+      spend = 0
+      for (const pos of [1, 2, 3, 4]) {
+        const cheapest = eligible
+          .filter((x) => x.row.player.element_type === pos)
+          .sort(
+            (a, b) =>
+              (a.row.player.now_cost || 0) - (b.row.player.now_cost || 0) ||
+              b.value - a.value
+          )
+        let added = 0
+        for (const x of cheapest) {
+          if (added >= required[pos]) break
+          if (selected.has(x.row.id) || !canAdd(x.row)) continue
+          add(x.row)
+          added++
+        }
       }
     }
   }
@@ -352,7 +412,10 @@ export function recommendChips(myPicks, chipStatus, projections, allFixtures = [
           ) / benchRows.length
         : 0.8
     const rotationFactor = Math.max(0, Math.min(1, avgStart))
-    const adjusted = round2(raw * (0.55 + 0.45 * rotationFactor))
+    // Use pStart directly as rotation factor (0-1). The previous 0.55 floor
+    // assumed 55% bench xP for non-starters, but pStart already captures
+    // auto-sub and rotation probability. For confirmed DGWs, pStart ~ 1.
+    const adjusted = round2(raw * rotationFactor)
     const candidate = {
       gw,
       gain: adjusted,

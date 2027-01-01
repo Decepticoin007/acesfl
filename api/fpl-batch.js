@@ -5,6 +5,14 @@ import { logEvent } from './_lib/log.js'
 
 const QUERY_ALLOWLIST = new Set(['gw', 'ids'])
 
+function chunkArray(arr, size) {
+  const chunks = []
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size))
+  }
+  return chunks
+}
+
 export async function fetchPicksBatch(
   ids,
   gw,
@@ -15,14 +23,15 @@ export async function fetchPicksBatch(
   const unavailable = new Set()
   const missing = new Set()
   let answered = 0
-  let cursor = 0
 
-  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
-    while (cursor < ids.length) {
-      const id = ids[cursor++]
+  const workerConcurrency = Math.min(concurrency, ids.length)
+  const chunks = chunkArray(ids, Math.ceil(ids.length / workerConcurrency))
+
+  const workers = chunks.map(async (chunk) => {
+    for (const id of chunk) {
       if (Date.now() >= deadline) {
         unavailable.add(id)
-        return
+        continue
       }
       try {
         const upstream = await fetchFplWithRetry(`entry/${id}/event/${gw}/picks/`, {
@@ -34,16 +43,13 @@ export async function fetchPicksBatch(
           picks[id] = await upstream.json()
           answered++
         } else if (upstream.status === 404) {
-          // 404 simply means that team has no picks for this gameweek yet.
           answered++
           missing.add(id)
         } else {
-          // Auth/rate-limit/upstream failures are reported back so the client can retry them.
           unavailable.add(id)
         }
       } catch {
         unavailable.add(id)
-        // Skip this manager; the rest of the batch still succeeds.
       }
     }
   })

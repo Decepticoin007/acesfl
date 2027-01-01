@@ -419,8 +419,13 @@ export function availabilityFor(player: any, k: number, deadlineIso?: string, ch
   if (a0 >= 1) return 1
   const news = String(player.news || '')
   const recovery = parseNewsRecovery(news)
-  const deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
-  if (recovery && Number.isFinite(deadline) && MONTHS.includes(recovery.month)) {
+  let deadline = deadlineIso ? Date.parse(deadlineIso) : NaN
+  if (!Number.isFinite(deadline)) {
+    // Fallback: assume next GW deadline is ~1 week away
+    deadline = Date.now() + 7 * 86_400_000
+    console.warn('[quantEngine] availabilityFor: invalid deadlineIso, using fallback', { deadlineIso, deadline })
+  }
+  if (recovery && MONTHS.includes(recovery.month)) {
     const year = new Date(deadline).getUTCFullYear()
     const half = 183 * 86_400_000
     let back = Date.UTC(year, MONTHS.indexOf(recovery.month), recovery.day)
@@ -468,8 +473,13 @@ function quantile(sorted: number[], q: number): number {
  */
 export function computeBpsBonusModel(bootstrap: any): BpsBonusModel {
   const rates = (bootstrap?.elements || [])
-    .filter((p: any) => (p.minutes || 0) >= 300 && (p.bps || 0) > 0)
-    .map((p: any) => ((p.bps || 0) / Math.max(1, p.minutes || 1)) * 90)
+    .filter((p: any) => (p.minutes || 0) >= 540 && (p.bps || 0) > 0)
+    .map((p: any) => {
+      const bps = p.bps || 0
+      const mins = p.minutes || 1
+      // Shrinkage: add 10 BPS prior over 90 mins to prevent inflation from low minutes
+      return ((bps + 10) / (mins + 90)) * 90
+    })
     .sort((a: number, b: number) => a - b)
   if (rates.length < 12) {
     return { thresholds: [26, 30, 34], source: 'fallback' }
@@ -520,6 +530,43 @@ export function getProjectionRangeForGw(proj: PlayerProjection | undefined, gw: 
   if (proj.gwRanges && proj.gwRanges[gw]) return proj.gwRanges[gw]
   const expected = proj.gwScores?.[gw] || 0
   return { expected, floor: Math.round(expected * 0.35 * 10) / 10, ceiling: Math.round(expected * 1.7 * 10) / 10 }
+}
+
+/**
+ * Computes league-wide BPS/90 priors by position from bootstrap elements.
+ * Caches result in localStorage keyed by season signature.
+ */
+function getLeagueBps90Priors(bootstrap: any): { gk: number; def: number; mid: number; fwd: number } {
+  const seasonKey = bootstrap?.events?.[0]?.deadline_time?.slice(0, 4) || '2024'
+  const cacheKey = `acesfl_bps90_priors_${seasonKey}`
+  try {
+    const cached = localStorage.getItem(cacheKey)
+    if (cached) return JSON.parse(cached)
+  } catch {
+    // ignore
+  }
+  const elements = bootstrap?.elements || []
+  const sums = { 1: { bps: 0, mins: 0 }, 2: { bps: 0, mins: 0 }, 3: { bps: 0, mins: 0 }, 4: { bps: 0, mins: 0 } }
+  for (const p of elements) {
+    const pos = p.element_type
+    if (!sums[pos]) continue
+    const mins = p.minutes || 0
+    if (mins < 270) continue // min 3 matches
+    sums[pos].bps += p.bps || 0
+    sums[pos].mins += mins
+  }
+  const priors = {
+    gk: sums[1].mins > 0 ? Math.round((sums[1].bps / sums[1].mins) * 90) : 11,
+    def: sums[2].mins > 0 ? Math.round((sums[2].bps / sums[2].mins) * 90) : 11,
+    mid: sums[3].mins > 0 ? Math.round((sums[3].bps / sums[3].mins) * 90) : 11,
+    fwd: sums[4].mins > 0 ? Math.round((sums[4].bps / sums[4].mins) * 90) : 14,
+  }
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify(priors))
+  } catch {
+    // ignore
+  }
+  return priors
 }
 
 /**
@@ -575,6 +622,9 @@ export function computeQuantProjections(
   const teamsMap = new Map<number, any>((bootstrap.teams || []).map((t: any) => [t.id, t]))
   const { strengths, leagueAvgGoals } = computeDixonColesStrengths(bootstrap, allFixtures)
   const matchProbsByFixture = new Map<number, MatchProbabilities>()
+
+  // League-wide BPS/90 priors by position (derived from bootstrap)
+  const bps90Priors = getLeagueBps90Priors(bootstrap)
 
   const teamFixturesByGw = new Map<number, Map<number, any[]>>()
   for (const fx of allFixtures) {
@@ -714,7 +764,8 @@ export function computeQuantProjections(
     const saves90 = pos === 1 ? ((p.saves || 0) / mins90) * sampleWeight + 2.7 * (1 - sampleWeight) : 0
     const bonus90 =
       ((p.bonus || 0) / mins90) * sampleWeight + (pos === 4 ? 0.14 : 0.09) * (1 - sampleWeight)
-    const bps90 = ((p.bps || 0) / mins90) * sampleWeight + (pos === 4 ? 14 : 11) * (1 - sampleWeight)
+    const bps90Prior = pos === 1 ? bps90Priors.gk : pos === 2 ? bps90Priors.def : pos === 3 ? bps90Priors.mid : bps90Priors.fwd
+    const bps90 = ((p.bps || 0) / mins90) * sampleWeight + bps90Prior * (1 - sampleWeight)
     const yc90 = Math.min(0.42, (p.yellow_cards || 0) / mins90)
     // points lost per 90 to cards, own goals and missed penalties
     const rareDeductions90 =
@@ -952,8 +1003,7 @@ export function computeQuantProjections(
 // ---- Prediction record -------------------------------------------------------
 // A prediction is stored only while the deadline is still ahead. It is scored
 // later against the picks actually fielded. Nothing is shown until that happens.
-// v4 adds per-position predicted vs actual rows (v3 snapshots/logs still read).
-const CALIB_STORAGE_KEY_V3 = 'acesfl_calib_v3'
+// v4 adds per-position predicted vs actual rows.
 const CALIB_STORAGE_KEY_V4 = 'acesfl_calib_v4'
 
 export interface PositionCalibrationRow {
@@ -1015,6 +1065,19 @@ export function savePreDeadlineSnapshot(
   }
   if (!Object.keys(playerXp).length) return false
   try {
+    // TTL cleanup: remove snapshots for GWs older than current GW - 2
+    const keysToRemove = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(SNAPSHOT_PREFIX)) {
+        const snapGw = Number(k.slice(SNAPSHOT_PREFIX.length))
+        if (Number.isFinite(snapGw) && snapGw < gw - 2) {
+          keysToRemove.push(k)
+        }
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k))
+
     localStorage.setItem(
       `${SNAPSHOT_PREFIX}${gw}`,
       JSON.stringify({ gw, playerXp, playerMeta, savedAt: new Date(now).toISOString() })
@@ -1026,7 +1089,8 @@ export function savePreDeadlineSnapshot(
 }
 
 export function getCalibrationSummary(): CalibrationSummary {
-  const raw = readJson(CALIB_STORAGE_KEY_V4) || readJson(CALIB_STORAGE_KEY_V3)
+  // Only use v4 logs which have byPosition; v3 logs lack position breakdown
+  const raw = readJson(CALIB_STORAGE_KEY_V4)
   const logs: CalibrationLog[] = Array.isArray(raw?.logs) ? raw.logs : []
   if (!logs.length) return { logs: [], avgAbsError: null }
 

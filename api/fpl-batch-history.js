@@ -27,6 +27,14 @@ export function trimHistory(history) {
   return { chips, current }
 }
 
+function chunkArray(arr, size) {
+  const chunks = []
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size))
+  }
+  return chunks
+}
+
 export async function fetchHistoriesBatch(
   ids,
   { concurrency = 8, deadlineMs = 6000, timeoutMs = 2500 } = {}
@@ -36,14 +44,15 @@ export async function fetchHistoriesBatch(
   const unavailable = new Set()
   const missing = new Set()
   let answered = 0
-  let cursor = 0
 
-  const workers = Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
-    while (cursor < ids.length) {
-      const id = ids[cursor++]
+  const workerConcurrency = Math.min(concurrency, ids.length)
+  const chunks = chunkArray(ids, Math.ceil(ids.length / workerConcurrency))
+
+  const workers = chunks.map(async (chunk) => {
+    for (const id of chunk) {
       if (Date.now() >= deadline) {
         unavailable.add(id)
-        return
+        continue
       }
       try {
         const upstream = await fetchFplWithRetry(`entry/${id}/history/`, {
@@ -55,14 +64,12 @@ export async function fetchHistoriesBatch(
           histories[id] = trimHistory(await upstream.json())
           answered++
         } else if (upstream.status === 404) {
-          // Unknown manager; nothing to show for this entry.
           answered++
           missing.add(id)
         } else {
           unavailable.add(id)
         }
       } catch {
-        // Skip this manager; the rest of the batch still succeeds.
         unavailable.add(id)
       }
     }

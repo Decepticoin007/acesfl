@@ -51,9 +51,12 @@ function playerNameTokens(player) {
   return [...tokens]
 }
 
-// F-PERF-01: regexes are compiled once per request, not per player per headline.
+// F-PERF-01: regexes are compiled once per bootstrap load and cached.
+const nameMatcherCache = new Map()
 function buildNameMatchers(elements) {
-  return new Map(
+  const key = elements.map((p) => `${p.id}:${p.web_name}`).join('|')
+  if (nameMatcherCache.has(key)) return nameMatcherCache.get(key)
+  const matchers = new Map(
     elements.map((p) => [
       p.id,
       {
@@ -62,6 +65,9 @@ function buildNameMatchers(elements) {
       },
     ])
   )
+  if (nameMatcherCache.size > 2) nameMatcherCache.clear() // keep only latest
+  nameMatcherCache.set(key, matchers)
+  return matchers
 }
 
 /**
@@ -145,7 +151,7 @@ export function pickStartingEleven(squad) {
   const mids = squad.filter((p) => p.element_type === 3).sort(rankFn)
   const fwds = squad.filter((p) => p.element_type === 4).sort(rankFn)
 
-  if (gks.length === 0) return { starters: [], formation: '—' }
+  if (gks.length === 0) return { starters: [], formation: null }
 
   let best = null
   for (const [d, m, f] of LEGAL_FORMATIONS) {

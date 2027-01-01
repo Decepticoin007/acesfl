@@ -61,7 +61,39 @@ export function resolveOfficialRules(bootstrapOrConfig) {
     root.game_settings ||
     config.game_settings ||
     {}
-  if (!scoring) {
+
+  // Lightweight schema validation: verify scoring fields that are present
+  // have the expected structure (position keys GKP/DEF/MID/FWD).
+  // Missing fields fall back to FALLBACK_RULES.
+  let scoringValid = !!scoring
+  if (scoringValid) {
+    const requiredPosKeys = ['GKP', 'DEF', 'MID', 'FWD']
+    const knownFields = ['goals_scored', 'clean_sheets', 'defensive_contribution', 'goals_conceded']
+    for (const field of knownFields) {
+      const obj = scoring[field]
+      if (obj === undefined) continue // missing field -> fallback
+      if (!obj || typeof obj !== 'object') {
+        scoringValid = false
+        break
+      }
+      for (const key of requiredPosKeys) {
+        if (obj[key] === undefined) {
+          scoringValid = false
+          break
+        }
+      }
+      if (!scoringValid) break
+    }
+    // Also verify bonus_tiers is array of 3 numbers if present
+    if (scoringValid && config.bonus_tiers !== undefined) {
+      if (!Array.isArray(config.bonus_tiers) || config.bonus_tiers.length !== 3 ||
+          !config.bonus_tiers.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+        scoringValid = false
+      }
+    }
+  }
+
+  if (!scoringValid) {
     // A bootstrap with rules but no scoring still supplies FT/sell-on limits.
     const hasRules = Object.keys(gameRules).length > 0
     if (!hasRules) return { ...FALLBACK_RULES }
@@ -129,23 +161,35 @@ export function resolveOfficialRules(bootstrapOrConfig) {
   }
 }
 
+function validatePos(pos) {
+  if (!Number.isInteger(pos) || pos < 1 || pos > 4) {
+    console.warn('[rulesEngine] Invalid position', pos)
+    return false
+  }
+  return true
+}
+
 export function goalPointsFor(rules, pos) {
+  if (!validatePos(pos)) return FALLBACK_RULES.goalPoints[3] ?? 5
   const r = rules || FALLBACK_RULES
   return num(r.goalPoints?.[pos], FALLBACK_RULES.goalPoints[pos] ?? 4)
 }
 
 export function cleanSheetPointsFor(rules, pos) {
+  if (!validatePos(pos)) return FALLBACK_RULES.csPoints[3] ?? 1
   const r = rules || FALLBACK_RULES
   return num(r.csPoints?.[pos], FALLBACK_RULES.csPoints[pos] ?? 0)
 }
 
 export function defconThresholdFor(rules, pos) {
+  if (!validatePos(pos)) return null
   const r = rules || FALLBACK_RULES
   if (r.defconThreshold && pos in r.defconThreshold) return r.defconThreshold[pos]
   return FALLBACK_RULES.defconThreshold[pos] ?? null
 }
 
 export function defconPointsFor(rules, pos) {
+  if (!validatePos(pos)) return 0
   const r = rules || FALLBACK_RULES
   const eligible = defconThresholdFor(r, pos) !== null
   if (!eligible) return 0

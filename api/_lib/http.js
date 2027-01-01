@@ -59,7 +59,7 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
   }
 }
 
-const RETRYABLE_STATUS = new Set([403, 408, 425, 429, 500, 502, 503, 504])
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 const inFlightFplRequests = new Map()
 
 /** @type {Map<string, { count: number; resetAt: number }>} */
@@ -100,13 +100,14 @@ export function rejectUnknownQuery(req, res, allowed) {
   const unknown = Object.keys(query).filter((key) => !allowed.has(key))
   if (unknown.length === 0) return false
   res.setHeader('Cache-Control', 'no-store')
-  res.status(400).json({ error: 'Unknown query parameter', parameter: unknown[0] })
+  res.status(400).json({ error: 'Invalid query parameters' })
   return true
 }
 
 /**
- * In-memory per-IP rate limiter. Note: serverless instances do not share state,
- * so for production this should be backed by an edge/WAF rate-limit rule.
+ * In-memory per-IP rate limiter. NOTE: serverless instances do not share state,
+ * so this is BEST-EFFORT ONLY and NOT a security control. For production,
+ * rely on Vercel/Cloudflare WAF rate-limit rules or a shared store (Redis/Upstash).
  * @param {any} req
  * @param {any} res
  * @param {string} scope
