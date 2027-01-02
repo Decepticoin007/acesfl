@@ -37,7 +37,7 @@ Browser / Android WebView
 ```
 
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS (`src/`).
-- **Backend:** Vercel Serverless Functions in `api/` using Web-standard `fetch` (no database, no API keys required). Shared handlers live in `api/_lib/http.js`.
+- **Backend:** Vercel Serverless Functions in `api/` using Web-standard `fetch`. Shared handlers live in `api/_lib/http.js`. API rate limits use Upstash Redis when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set; without them the limiter falls back to in-memory per-instance buckets (dev/tests/CF worker).
 - **Android:** Capacitor 9 project in `android/`. The WebView loads bundled assets from `dist/` (no remote website URL) and points API calls at `https://acesfl.vercel.app/api`. Override at build time with `VITE_FPL_PROXY_BASE` if you host the API elsewhere.
 - **Cloudflare alternative:** `cloudflare-worker/worker.js` imports the exact same Vercel handlers and serves `/api/fpl/*`, `/api/fpl-batch/picks`, `/api/fpl-batch/history`, `/api/intel-feed` and `/api/predicted-lineups`.
 

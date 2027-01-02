@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RATE_BUCKETS, checkRateLimit, clientIp } from '../api/_lib/http.js'
+import { RATE_BUCKETS, checkRateLimit, checkRateLimitAsync, clientIp } from '../api/_lib/http.js'
 import intelHandler from '../api/intel-feed.js'
 
 function createRes() {
@@ -30,6 +30,8 @@ function createRes() {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  delete process.env.UPSTASH_REDIS_REST_URL
+  delete process.env.UPSTASH_REDIS_REST_TOKEN
 })
 
 describe('clientIp (limiter identity)', () => {
@@ -131,5 +133,35 @@ describe('intel-feed scope rate limit', () => {
     expect(last.status).toBe(429)
     expect(last.headers['retry-after']).toBeDefined()
     expect(last.body).toEqual({ error: 'Too many requests' })
+  })
+})
+
+describe('checkRateLimitAsync (Upstash)', () => {
+  it('blocks via Upstash once the limit is exceeded', async () => {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.example'
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'tok'
+    let upstashCount = 0
+    const fetchMock = vi.fn(async () => {
+      upstashCount += 1
+      return { ok: true, json: async () => [upstashCount] }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const req = { headers: { 'x-forwarded-for': '198.51.100.7' } }
+    const opts = { limit: 1, windowMs: 60_000 }
+    expect(await checkRateLimitAsync(req, createRes().res, 'fpl', opts)).toBe(false)
+    const second = createRes()
+    expect(await checkRateLimitAsync(req, second.res, 'fpl', opts)).toBe(true)
+    expect(second.state.status).toBe(429)
+    expect(second.state.headers['retry-after']).toBeDefined()
+    expect(second.state.body).toEqual({ error: 'Too many requests' })
+  })
+
+  it('falls back to the in-memory limiter when Upstash env is missing', async () => {
+    delete process.env.UPSTASH_REDIS_REST_URL
+    delete process.env.UPSTASH_REDIS_REST_TOKEN
+    const req = { headers: { 'x-forwarded-for': '198.51.100.8' } }
+    const opts = { limit: 1, windowMs: 60_000 }
+    expect(await checkRateLimitAsync(req, createRes().res, 'fpl', opts)).toBe(false)
+    expect(await checkRateLimitAsync(req, createRes().res, 'fpl', opts)).toBe(true)
   })
 })

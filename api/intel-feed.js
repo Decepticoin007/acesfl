@@ -1,6 +1,6 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
 // Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
-import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, readJsonLimited, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimitAsync, fetchWithTimeout, handleOptions, readJsonLimited, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
@@ -304,7 +304,7 @@ export default async function handler(req, res) {
   }
   // F-ABUSE-02: this scope fans out to ~7 upstream sources per request, so it
   // gets a much tighter budget than the generic 120/min default.
-  if (checkRateLimit(req, res, 'intel-feed', { limit: 30, windowMs: 60_000 })) return
+  if (await checkRateLimitAsync(req, res, 'intel-feed', { limit: 30, windowMs: 60_000 })) return
   if (rejectUnknownQuery(req, res, new Set())) return
 
   try {

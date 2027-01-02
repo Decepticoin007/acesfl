@@ -1,6 +1,6 @@
 // Server-side batch picks endpoint: /api/fpl-batch/picks?gw=17&ids=1,2,3
 // Replaces up to 50 browser requests to the FPL API with one same-origin call.
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimitAsync, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 import { chunkArray } from './_lib/chunk.js'
 
@@ -63,7 +63,7 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
-  if (checkRateLimit(req, res, 'fpl-batch-picks')) return
+  if (await checkRateLimitAsync(req, res, 'fpl-batch-picks')) return
   if (rejectUnknownQuery(req, res, QUERY_ALLOWLIST)) return
 
   const gwRaw = String(req.query?.gw ?? '').trim()

@@ -1,6 +1,6 @@
 // Zero-cost Vercel Serverless Function proxy for the official public FPL API.
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimitAsync, fetchFplWithRetry, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 import { ALLOWED_PREFIXES } from './_lib/fplPaths.js'
 
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
   applyCors(res, req)
   if (handleOptions(req, res)) return
   // Rate limit before any other work so non-GET probing costs a bucket too.
-  if (checkRateLimit(req, res, 'fpl')) return
+  if (await checkRateLimitAsync(req, res, 'fpl')) return
   if (rejectUnknownQuery(req, res, REQUEST_QUERY_ALLOWLIST)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })

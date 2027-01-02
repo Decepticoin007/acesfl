@@ -1,7 +1,7 @@
 // Server-side batch entry histories endpoint: /api/fpl-batch/history?ids=1,2,3
 // Used by mini-league standings to show every rival's used chips without
 // making 50 separate browser calls to the FPL API.
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimitAsync, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 import { chunkArray } from './_lib/chunk.js'
 
@@ -82,7 +82,7 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
-  if (checkRateLimit(req, res, 'fpl-batch-history')) return
+  if (await checkRateLimitAsync(req, res, 'fpl-batch-history')) return
   if (rejectUnknownQuery(req, res, QUERY_ALLOWLIST)) return
 
   const idsRaw = req.query?.ids

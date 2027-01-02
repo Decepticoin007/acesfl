@@ -168,6 +168,52 @@ export function checkRateLimit(req, res, scope, { limit = 120, windowMs = 60_000
   return true
 }
 
+// Shared rate limiting via Upstash Redis (Vercel Hobby has no native
+// rateLimit config). When UPSTASH_REDIS_REST_URL/TOKEN are absent the
+// in-memory checkRateLimit is used (dev, tests, Cloudflare worker).
+async function upstashIncr(url, token, key, windowMs) {
+  const seconds = Math.max(1, Math.round(windowMs / 1000))
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(['INCR', key, 1, 'EXPIRE', key, seconds]),
+  })
+  if (!res.ok) throw new Error(`Upstash request failed: ${res.status}`)
+  const data = await res.json()
+  return data[0]
+}
+
+/**
+ * Async twin of checkRateLimit: uses Upstash when configured, otherwise
+ * delegates to the in-memory checkRateLimit. Same semantics (limit per
+ * scope/IP per window), same 429 + Retry-After response.
+ */
+export async function checkRateLimitAsync(req, res, scope, options = {}) {
+  const limit = options.limit ?? 120
+  const windowMs = options.windowMs ?? 60_000
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN
+  if (!upstashUrl || !upstashToken) {
+    return checkRateLimit(req, res, scope, options)
+  }
+  const key = `${scope}:${clientIp(req)}`
+  let count
+  try {
+    count = await upstashIncr(upstashUrl, upstashToken, key, windowMs)
+  } catch {
+    // Upstash unreachable: fail open rather than 429ing legitimate traffic.
+    return false
+  }
+  if (count > limit) {
+    const retryAfter = Math.max(1, Math.ceil(windowMs / 1000))
+    res.setHeader('Retry-After', String(retryAfter))
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(429).json({ error: 'Too many requests' })
+    return true
+  }
+  return false
+}
+
 /**
  * Fetches a path under the public FPL API with bounded timeouts and retries for
  * transient upstream responses (FPL occasionally returns 403 to datacenter IPs).
