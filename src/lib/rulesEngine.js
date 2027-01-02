@@ -43,7 +43,8 @@ function posMap(raw, fallbackMap) {
   const out = {}
   for (const pos of [1, 2, 3, 4]) {
     const key = POS_KEYS[pos]
-    out[pos] = raw && raw[key] !== null ? num(raw[key], fallbackMap[pos]) : fallbackMap[pos]
+    const value = raw?.[key]
+    out[pos] = value === null || value === undefined ? fallbackMap[pos] : num(value, fallbackMap[pos])
   }
   return out
 }
