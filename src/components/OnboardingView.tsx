@@ -22,6 +22,12 @@ const TEAM_ID_RE = /^[1-9]\d{0,9}$/
 export function extractTeamIdFromInput(raw: string): string {
   const value = String(raw || '').trim()
   if (TEAM_ID_RE.test(value)) return value
+  const entryMatch = value.match(/(?:entry|team)\/([1-9]\d{0,9})(?=[/?#\s]|$)/i)
+  if (entryMatch) return entryMatch[1]
+  if (/fantasy\.premierleague\.com/i.test(value)) {
+    const anyNumber = value.match(/\b([1-9]\d{0,9})\b/)
+    if (anyNumber) return anyNumber[1]
+  }
   return ''
 }
 
