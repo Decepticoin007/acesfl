@@ -360,22 +360,33 @@ export function LeagueView({
             </button>
           </form>
 
-          {/* Standings Table */}
+          {/* Standings Table — LiveFPL / FPL Mate Style */}
           <section className="rounded-2xl aces-surface-card overflow-hidden">
             <div className="px-3.5 py-2.5 bg-[var(--aces-header-start)] text-white flex items-center justify-between">
               <span className="text-[13px] font-extrabold truncate">{leagueName || 'Mini-League'}</span>
-              <span className="font-mono text-[11px] font-bold text-[#00FF87]">
-                {loadingLeague ? 'Syncing…' : `${leagueRows.length} Managers`}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] font-bold text-[#00FF87]">
+                  {loadingLeague ? 'Syncing…' : `${leagueRows.length} Managers`}
+                </span>
+                {/* Live Indicator */}
+                {fixtures.some((f: any) => f.started && !f.finished && !f.finished_provisional) && (
+                  <span className="flex items-center gap-1 px-2 py-0.5 bg-[#FF2882]/20 text-[#FF2882] text-[10px] font-bold rounded-full animate-pulse">
+                    ● LIVE
+                  </span>
+                )}
+              </div>
             </div>
 
+            {/* Header Row — 12-col Grid */}
             <div className="grid grid-cols-12 px-3 py-1.5 bg-[var(--aces-pill-bg)] text-[10.5px] font-extrabold opacity-75">
-              <span className="col-span-2">Rank</span>
+              <span className="col-span-1">#</span>
+              <span className="col-span-1">Δ</span>
+              <span className="col-span-1">LIVE</span>
               <span className="col-span-5">Team &amp; Captain</span>
-              <span className="col-span-2 text-right">GW</span>
-              <span className="col-span-1 text-right">FT</span>
-              <span className="col-span-1 text-right">Moves</span>
-              <span className="col-span-1 text-right">Inspect</span>
+              <span className="col-span-1 text-center">GW</span>
+              <span className="col-span-1 text-center">FT</span>
+              <span className="col-span-1 text-center">Moves</span>
+              <span className="col-span-1 text-center">Inspect</span>
             </div>
 
             <div className="divide-y divide-[var(--aces-card-border)]">
