@@ -1,8 +1,9 @@
 // Server-side batch entry histories endpoint: /api/fpl-batch/history?ids=1,2,3
 // Used by mini-league standings to show every rival's used chips without
 // making 50 separate browser calls to the FPL API.
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
+import { chunkArray } from './_lib/chunk.js'
 
 const QUERY_ALLOWLIST = new Set(['ids'])
 
@@ -25,14 +26,6 @@ export function trimHistory(history) {
       }))
     : []
   return { chips, current }
-}
-
-function chunkArray(arr, size) {
-  const chunks = []
-  for (let i = 0; i < arr.length; i += size) {
-    chunks.push(arr.slice(i, i + size))
-  }
-  return chunks
 }
 
 export async function fetchHistoriesBatch(
@@ -63,7 +56,7 @@ export async function fetchHistoriesBatch(
           signal: controller.signal,
         })
         if (upstream.ok) {
-          histories[id] = trimHistory(await upstream.json())
+          histories[id] = trimHistory(await readJsonLimited(upstream))
           answered++
         } else if (upstream.status === 404) {
           answered++

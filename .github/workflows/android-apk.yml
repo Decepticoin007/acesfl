@@ -178,6 +178,14 @@ jobs:
             echo "APK byte-identical — nothing to publish."
           else
             git commit -m "chore: publish latest APK"
-            git pull --rebase origin main
-            git push
+            # Concurrent pushes to main can race this one; rebase and retry.
+            for attempt in 1 2 3; do
+              if git pull --rebase origin main && git push; then
+                exit 0
+              fi
+              echo "publish attempt $attempt failed — retrying"
+              sleep 5
+            done
+            echo "::error::Could not push the APK after 3 attempts."
+            exit 1
           fi

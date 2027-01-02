@@ -256,3 +256,16 @@ export async function readTextLimited(response, maxBytes = 2_000_000) {
   }
   return text
 }
+
+/**
+ * Size-capped JSON read for upstream responses: same byte guard as
+ * readTextLimited, then parse. Replaces bare `res.json()` at fetch sites,
+ * which would buffer an unbounded body first.
+ * @param {any} response
+ * @param {number} [maxBytes]
+ * @returns {Promise<any>}
+ */
+export async function readJsonLimited(response, maxBytes = 2_000_000) {
+  const text = await readTextLimited(response, maxBytes)
+  return JSON.parse(text)
+}

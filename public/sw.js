@@ -11,7 +11,9 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+    // No skipWaiting(): an open tab must keep the SW it loaded with, so old
+    // HTML and its hashed assets never mix with a freshly activated cache.
   )
 })
 

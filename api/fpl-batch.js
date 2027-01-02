@@ -1,17 +1,10 @@
 // Server-side batch picks endpoint: /api/fpl-batch/picks?gw=17&ids=1,2,3
 // Replaces up to 50 browser requests to the FPL API with one same-origin call.
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, MAX_BATCH_IDS, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
+import { chunkArray } from './_lib/chunk.js'
 
 const QUERY_ALLOWLIST = new Set(['gw', 'ids'])
-
-function chunkArray(arr, size) {
-  const chunks = []
-  for (let i = 0; i < arr.length; i += size) {
-    chunks.push(arr.slice(i, i + size))
-  }
-  return chunks
-}
 
 export async function fetchPicksBatch(
   ids,
@@ -42,7 +35,7 @@ export async function fetchPicksBatch(
           signal: controller.signal,
         })
         if (upstream.ok) {
-          picks[id] = await upstream.json()
+          picks[id] = await readJsonLimited(upstream)
           answered++
         } else if (upstream.status === 404) {
           answered++

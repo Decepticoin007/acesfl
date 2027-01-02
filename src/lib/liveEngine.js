@@ -11,8 +11,6 @@ import {
 
 export { POS_LABELS }
 export const DEFCON_THRESHOLD = FALLBACK_RULES.defconThreshold
-export const GOAL_POINTS = FALLBACK_RULES.goalPoints
-export const CS_POINTS = FALLBACK_RULES.csPoints
 
 export function buildIndex(bootstrap) {
   const players = new Map()

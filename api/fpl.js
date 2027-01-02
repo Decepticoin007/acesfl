@@ -2,19 +2,10 @@
 // Paired with vercel.json rewrite: /api/fpl/(.*) -> /api/fpl?path=$1
 import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
+import { ALLOWED_PREFIXES } from './_lib/fplPaths.js'
 
 const QUERY_ALLOWLIST = new Set(['event', 'page_standings'])
 const REQUEST_QUERY_ALLOWLIST = new Set(['path', 'event', 'page_standings'])
-const ALLOWED_PREFIXES = [
-  'bootstrap-static/',
-  'fixtures/',
-  'event/',
-  'entry/',
-  'leagues-classic/',
-  'leagues-h2h/',
-  'element-summary/',
-  'dream-team/',
-]
 
 function buildQueryString(rest) {
   const params = new URLSearchParams()
@@ -31,11 +22,12 @@ function buildQueryString(rest) {
 export default async function handler(req, res) {
   applyCors(res, req)
   if (handleOptions(req, res)) return
+  // Rate limit before any other work so non-GET probing costs a bucket too.
+  if (checkRateLimit(req, res, 'fpl')) return
+  if (rejectUnknownQuery(req, res, REQUEST_QUERY_ALLOWLIST)) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
-  if (checkRateLimit(req, res, 'fpl')) return
-  if (rejectUnknownQuery(req, res, REQUEST_QUERY_ALLOWLIST)) return
 
   const { path = '', ...rest } = req.query || {}
   const rawPath = Array.isArray(path) ? path.join('/') : String(path)
@@ -61,9 +53,12 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid FPL path' })
   }
 
-  const normalizedPath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`
+  // Validate the decoded form and use THAT same string for the allowlist and
+  // the upstream fetch — checking one string and forwarding another leaves a
+  // gap for encoded-but-legal paths.
+  const normalizedPath = decodedOnce.endsWith('/') ? decodedOnce : `${decodedOnce}/`
   if (!ALLOWED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix))) {
-    return res.status(403).json({ error: 'Endpoint not allowed', path: normalizedPath })
+    return res.status(403).json({ error: 'Endpoint not allowed' })
   }
 
   const filteredRest = Object.fromEntries(
@@ -100,8 +95,18 @@ export default async function handler(req, res) {
         ? 'public, s-maxage=25, stale-while-revalidate=60'
         : 'public, s-maxage=120, stale-while-revalidate=300'
     )
-    res.setHeader('Content-Type', 'application/json; charset=utf-8')
-    return res.status(upstream.status).send(data)
+    if (upstream.ok) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      return res.status(upstream.status).send(data)
+    }
+    // Non-2xx: forward the status, but never label a non-JSON body (HTML
+    // error pages) as application/json — parse real JSON errors through,
+    // replace anything else with a structured error.
+    try {
+      return res.status(upstream.status).json(JSON.parse(data))
+    } catch {
+      return res.status(upstream.status).json({ error: 'Upstream FPL API error', status: upstream.status })
+    }
   } catch (err) {
     logEvent('error', 'fpl_upstream_failed', { subPath: subPath || '', message: String(err?.message || err) })
     res.setHeader('Cache-Control', 'no-store')

@@ -1,6 +1,6 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
 // Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
-import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, readJsonLimited, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
@@ -171,7 +171,7 @@ export function extractRedditRssPosts(xmlText, limit = 8) {
 
 async function loadFplFlags() {
   const json = await raceWithTimeout(
-    fetchWithTimeout(FPL_BOOTSTRAP, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))),
+    fetchWithTimeout(FPL_BOOTSTRAP, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? readJsonLimited(res) : Promise.reject(new Error(`${res.status}`))),
     SOURCE_TIMEOUT_MS,
     'FPL Bootstrap'
   )

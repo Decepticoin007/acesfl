@@ -1,4 +1,12 @@
 {
+  "functions": {
+    "api/predicted-lineups.js": {
+      "maxDuration": 30
+    },
+    "api/intel-feed.js": {
+      "maxDuration": 30
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

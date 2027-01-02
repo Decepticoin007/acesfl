@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider paths for Capacitor's Share plugin. Only app-specific
+  locations are exposed: the cache dir (where share cards are written) and
+  the app's own external-files dir. The old <external-path path="." />
+  exposed the ENTIRE shared external storage (DCIM, Downloads, other apps'
+  visible files) through the provider.
+-->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <external-files-path name="my_external_files" path="." />
 </paths>

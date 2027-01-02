@@ -526,10 +526,6 @@ export function computeDixonColesStrengths(bootstrap: any, allFixtures: any[]): 
 // F-PROJ-02: wide sanity bound with visible logging instead of silent hard clamps.
 let cleanSheetClampHits = 0
 
-export function getCleanSheetClampHits(): number {
-  return cleanSheetClampHits
-}
-
 function clampCleanSheetProbability(value: number): number {
   if (value < 0.01 || value > 0.9) {
     cleanSheetClampHits += 1
@@ -1657,9 +1653,4 @@ export function saveDecisionGrade(grade: DecisionGrade): void {
   } catch {
     // storage unavailable
   }
-}
-
-export function readDecisionGrades(): DecisionGrade[] {
-  const raw = readJson(DECISION_GRADE_KEY)
-  return Array.isArray(raw?.grades) ? raw.grades : []
 }

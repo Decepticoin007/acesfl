@@ -1,7 +1,7 @@
 // Zero-cost Vercel Serverless Function for 20-Team Predicted Lineups
 // Combines official FPL appearances/starts, injury flags, <72h turnaround fatigue
 // and public team-news headlines (FFScout/BBC/Sky/r FantasyPL/X mirrors).
-import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, readJsonLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 import { fetchLineupNewsItems } from './_lib/lineupNews.js'
 import { computeClubTurnarounds, estimateStartProbability } from '../src/lib/minutesModel.js'
@@ -339,8 +339,8 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: 'Upstream FPL API unavailable' })
     }
     const [bootstrap, fixtures, newsItems] = await Promise.all([
-      bsRes.json(),
-      fxRes.json(),
+      readJsonLimited(bsRes),
+      readJsonLimited(fxRes),
       newsPromise,
     ])
     const payload = computePredictedLineupsPayload(bootstrap, fixtures, { newsItems })

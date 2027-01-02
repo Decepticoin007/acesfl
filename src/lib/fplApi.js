@@ -1,5 +1,7 @@
 // Client for the official public FPL API + AcesFL zero-cost serverless routes.
 import { Capacitor } from '@capacitor/core'
+import { ALLOWED_PREFIXES } from '../../api/_lib/fplPaths.js'
+import { chunkArray as chunk } from '../../api/_lib/chunk.js'
 
 const REMOTE_API_ORIGIN = 'https://acesfl.vercel.app'
 
@@ -28,12 +30,6 @@ const MAX_STANDINGS_ROWS = 1000
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function chunk(items, size) {
-  const chunks = []
-  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size))
-  return chunks
 }
 
 export function clearPriorGameweekTransferCost(picks, requestedGw, picksGw) {
@@ -177,17 +173,8 @@ async function getJsonUrl(url, { timeoutMs = 12000, retries = 1, retryDelayMs = 
 
 async function getJson(path) {
   const cleanPath = path.replace(/^\/+/, '')
-  // Client-side path validation (mirrors server-side ALLOWED_PREFIXES)
-  const ALLOWED_PREFIXES = [
-    'bootstrap-static/',
-    'fixtures/',
-    'event/',
-    'entry/',
-    'leagues-classic/',
-    'leagues-h2h/',
-    'element-summary/',
-    'dream-team/',
-  ]
+  // Client-side path validation — allowlist shared with the server handler
+  // (api/_lib/fplPaths.js) so the two lists cannot drift.
   const normalizedPath = cleanPath.endsWith('/') ? cleanPath : `${cleanPath}/`
   if (!ALLOWED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix))) {
     throw new Error('Invalid proxy path')
