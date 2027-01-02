@@ -72,7 +72,7 @@ npm install
 npm run dev        # Vite dev server; also mounts the api/ handlers locally
 npm run typecheck  # tsc --noEmit
 npm run lint       # oxlint (eqeqeq is warn-only by recorded decision; no-empty is error)
-npm test           # vitest — 169 tests as of 2026-12-31 (tests/*.test.ts)
+npm test           # vitest — 170 tests as of 2027-01-02 (tests/*.test.ts)
 npm run build      # typecheck + production bundle to dist/
 node scripts/production-smoke.mjs   # checks live https://acesfl.vercel.app/api/fpl/*
 ```

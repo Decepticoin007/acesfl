@@ -3,7 +3,7 @@
 // Football, Sky Sports), r/FantasyPL and
 // public X/Twitter mirrors in parallel with tight timeouts. Any source may fail
 // without affecting the others; failures simply resolve to an empty list.
-import { fetchWithTimeout } from './http.js'
+import { fetchWithTimeout, readTextLimited } from './http.js'
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -166,7 +166,7 @@ export async function fetchLineupNewsItems({ deadlineMs = 3500 } = {}) {
         Math.max(250, timeout)
       )
       if (!res.ok) return []
-      const body = await res.text()
+      const body = await readTextLimited(res, 500_000)
       let titles = []
       if (src.type === 'rss') titles = parseRssTitles(body, 10)
       else if (src.type === 'reddit') titles = parseRedditTitles(body, 12)

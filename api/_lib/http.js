@@ -83,6 +83,7 @@ const inFlightFplRequests = new Map()
 
 /** @type {Map<string, { count: number; resetAt: number }>} */
 const RATE_BUCKETS = new Map()
+let lastRateSweepAt = 0
 
 /**
  * @param {any} headers
@@ -102,6 +103,14 @@ function headerValue(headers, name) {
 function clientIp(req) {
   const cf = headerValue(req?.headers, 'cf-connecting-ip')
   if (cf) return cf.trim()
+  // Vercel does not set cf-connecting-ip; it sets x-forwarded-for. Take the
+  // RIGHTMOST entry: the trusted edge appends the real client IP there, while
+  // any client-supplied spoofed prefix stays to the left.
+  const xff = headerValue(req?.headers, 'x-forwarded-for')
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean)
+    if (parts.length > 0) return parts[parts.length - 1]
+  }
   const remote = req?.socket?.remoteAddress || req?.ip
   return remote ? String(remote) : 'unknown'
 }
@@ -135,6 +144,14 @@ export function rejectUnknownQuery(req, res, allowed) {
  */
 export function checkRateLimit(req, res, scope, { limit = 120, windowMs = 60_000, now = Date.now } = {}) {
   const current = now()
+  // Periodically evict expired buckets so the map cannot grow without bound
+  // (serverless instances are short-lived, but warm instances can last hours).
+  if (current - lastRateSweepAt > 60_000) {
+    lastRateSweepAt = current
+    for (const [key, entry] of RATE_BUCKETS) {
+      if (entry.resetAt <= current) RATE_BUCKETS.delete(key)
+    }
+  }
   const key = `${scope}:${clientIp(req)}`
   let bucket = RATE_BUCKETS.get(key)
   if (!bucket || bucket.resetAt <= current) {

@@ -1,6 +1,6 @@
 // Zero-cost Vercel Serverless Function for AcesFL Creator & Injury Intel Feed
 // Aggregates official FPL flags, r/FantasyPL (JSON with RSS fallback) and FFScout RSS.
-import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, rejectUnknownQuery } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchWithTimeout, handleOptions, readTextLimited, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 
 const FPL_BOOTSTRAP = 'https://fantasy.premierleague.com/api/bootstrap-static/'
@@ -213,14 +213,19 @@ async function loadFplFlags() {
 const SOURCE_TIMEOUT_MS = 3000
 
 async function raceWithTimeout(promise, timeoutMs, sourceName) {
+  let timer = null
   const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error(`${sourceName} timeout after ${timeoutMs}ms`)), timeoutMs)
+    timer = setTimeout(() => reject(new Error(`${sourceName} timeout after ${timeoutMs}ms`)), timeoutMs)
   })
   try {
     return await Promise.race([promise, timeoutPromise])
   } catch (err) {
     console.warn(`[intel-feed] ${sourceName} failed:`, err.message)
     return null
+  } finally {
+    // Clear the timer when the source settles first so it cannot fire (or
+    // keep the event loop alive) after the race is already decided.
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -240,7 +245,7 @@ async function loadReddit() {
 
   // Fallback to RSS with race timeout
   const posts = await raceWithTimeout(
-    fetchWithTimeout(REDDIT_RSS, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    fetchWithTimeout(REDDIT_RSS, { headers: BROWSER_HEADERS }, SOURCE_TIMEOUT_MS).then(res => res.ok ? readTextLimited(res, 500_000) : Promise.reject(new Error(`${res.status}`))),
     SOURCE_TIMEOUT_MS,
     'Reddit RSS'
   )
@@ -253,7 +258,7 @@ async function loadReddit() {
 
 async function loadExtraRssSource({ source, url, fallbackUrl }) {
   const xml = await raceWithTimeout(
-    fetchWithTimeout(url, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    fetchWithTimeout(url, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? readTextLimited(res, 500_000) : Promise.reject(new Error(`${res.status}`))),
     SOURCE_TIMEOUT_MS,
     source
   )
@@ -263,7 +268,7 @@ async function loadExtraRssSource({ source, url, fallbackUrl }) {
 
 async function loadFfScout() {
   const xml = await raceWithTimeout(
-    fetchWithTimeout(FPL_SCOUT_RSS, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? res.text() : Promise.reject(new Error(`${res.status}`))),
+    fetchWithTimeout(FPL_SCOUT_RSS, { headers: BROWSER_HEADERS, redirect: 'follow' }, SOURCE_TIMEOUT_MS).then(res => res.ok ? readTextLimited(res, 500_000) : Promise.reject(new Error(`${res.status}`))),
     SOURCE_TIMEOUT_MS,
     'FFScout RSS'
   )

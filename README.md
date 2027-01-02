@@ -119,7 +119,7 @@ cd cloudflare-worker
 npx wrangler deploy
 ```
 
-Then build the frontend with `VITE_FPL_PROXY_BASE=https://<your-worker>.workers.dev/api/fpl npm run build` (and optionally pass the same variable when building the Android bundle before `npx cap sync android`). The worker routes all four API endpoints to the shared Vercel handlers with CORS and path-traversal guards.
+Then build the frontend with `VITE_FPL_PROXY_BASE=https://<your-worker>.workers.dev/api/fpl npm run build` (and optionally pass the same variable when building the Android bundle before `npx cap sync android`). The worker routes all five API endpoints to the shared Vercel handlers with CORS and path-traversal guards.
 
 ## Data & Privacy
 

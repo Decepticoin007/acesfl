@@ -1,7 +1,7 @@
 // Zero-cost Vercel Serverless Function for 20-Team Predicted Lineups
 // Combines official FPL appearances/starts, injury flags, <72h turnaround fatigue
 // and public team-news headlines (FFScout/BBC/Sky/r FantasyPL/X mirrors).
-import { applyCors, handleOptions, fetchFplWithRetry } from './_lib/http.js'
+import { applyCors, checkRateLimit, fetchFplWithRetry, handleOptions, rejectUnknownQuery } from './_lib/http.js'
 import { logEvent } from './_lib/log.js'
 import { fetchLineupNewsItems } from './_lib/lineupNews.js'
 import { computeClubTurnarounds, estimateStartProbability } from '../src/lib/minutesModel.js'
@@ -318,6 +318,11 @@ export function computePredictedLineupsPayload(bootstrap, allFixtures, options =
 export default async function handler(req, res) {
   applyCors(res, req)
   if (handleOptions(req, res)) return
+  // Abuse guards: this handler fans out to ~11 upstream feeds on every cache
+  // miss, so rate-limit it and reject unknown query params (which would only
+  // be used to bust the s-maxage edge cache).
+  if (checkRateLimit(req, res, 'predicted-lineups')) return
+  if (rejectUnknownQuery(req, res, new Set())) return
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
