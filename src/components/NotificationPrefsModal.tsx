@@ -20,8 +20,6 @@ export function NotificationPrefsModal({
   notificationPermission,
   onRequestNotificationPermission,
   onSwitchTeam,
-  pitch3d,
-  onChangePitch3d,
 }: {
   open: boolean
   apkAvailable: boolean
@@ -35,8 +33,6 @@ export function NotificationPrefsModal({
   notificationPermission: NotificationPermissionState
   onRequestNotificationPermission: () => void
   onSwitchTeam: () => void
-  pitch3d: boolean
-  onChangePitch3d: (v: boolean) => void
 }) {
   useEscapeKey(onClose, open)
   const prefsRef = useFocusTrap(open)
@@ -130,24 +126,6 @@ export function NotificationPrefsModal({
                 <option value="top10k">Top 10k</option>
                 <option value="ml1">#1 Mini-League</option>
               </select>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold">Pitch View</span>
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap()
-                  onChangePitch3d(!pitch3d)
-                }}
-                aria-pressed={pitch3d}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold cursor-pointer transition-colors ${
-                  pitch3d
-                    ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
-                    : 'bg-[var(--aces-pill-bg)] text-[var(--aces-text-muted)]'
-                }`}
-              >
-                <Box size={12} /> {pitch3d ? '3D' : 'Flat'}
-              </button>
             </div>
           </section>
 

@@ -6,7 +6,7 @@ import { fplApi } from './fplApi'
 export interface UseLeagueDataOptions {
   activeLeagueId: string
   selectedGw: number | null
-  teamId: string
+  _teamId: string
 }
 
 export interface UseLeagueDataReturn {
@@ -24,13 +24,14 @@ const CHIP_CACHE_TTL_MS = 15 * 60_000
 export function useLeagueData({
   activeLeagueId,
   selectedGw,
-  teamId,
+  _teamId,
 }: UseLeagueDataOptions): UseLeagueDataReturn {
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
   const [leaguePicksMap, setLeaguePicksMap] = useState<Record<string, any>>({})
   const [leagueChipHistories, setLeagueChipHistories] = useState<Record<string, any[]>>({})
   const [loadingLeague, setLoadingLeague] = useState(false)
   const [leagueError, setLeagueError] = useState<string | null>(null)
+  const currentLeagueIdRef = useRef<string | null>(null)
 
   const leagueAbortRef = useRef(0)
 
@@ -40,6 +41,13 @@ export function useLeagueData({
     const reqToken = ++leagueAbortRef.current
     setLoadingLeague(true)
     setLeagueError(null)
+    // Reset data immediately when league changes to avoid showing stale data
+    if (currentLeagueIdRef.current !== leagueId) {
+      setLeagueStandings(null)
+      setLeaguePicksMap({})
+      setLeagueChipHistories({})
+      currentLeagueIdRef.current = leagueId
+    }
     try {
       const data = await fplApi.getClassicLeagueAllPages(leagueId)
       if (leagueAbortRef.current !== reqToken) return
@@ -99,13 +107,13 @@ export function useLeagueData({
     }
   }, [])
 
-  // ---- Effect: load league when activeLeagueId, selectedGw, or teamId changes ----
+  // ---- Effect: load league when activeLeagueId or selectedGw changes ----
   useEffect(() => {
-    if (activeLeagueId && selectedGw && teamId) {
+    if (activeLeagueId && selectedGw) {
       // oxlint-disable-next-line
       loadLeagueData(activeLeagueId, selectedGw)
     }
-  }, [activeLeagueId, selectedGw, teamId, loadLeagueData])
+  }, [activeLeagueId, selectedGw, loadLeagueData])
 
   return {
     leagueStandings,

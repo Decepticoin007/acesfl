@@ -50,7 +50,7 @@ import {
 } from './lib/optimalLineup'
 import { evaluateLiveSquadWithAutoSubs } from './lib/autoSubs'
 import { resolveOfficialRules } from './lib/rulesEngine.js'
-import { computeAdaptiveFdrMatrix, computeRotationPairings, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
+import { computeAdaptiveFdrMatrix, scanBgwDgwRoadmap } from './lib/adaptiveFdr'
 import { fetchPermanentPicks, permanentTransfers } from './lib/planSquad'
 import { formatGwCountdown, resolveDisplayGw, resolveNextGw, isSeasonComplete } from './lib/gwSelection'
 import {
@@ -217,7 +217,7 @@ export default function App() {
     setSelectedGw,
     onTeamPicksRefresh: (picks, gw) => teamRefreshRef.current?.(picks, gw),
   })
-  const league = useLeagueData({ activeLeagueId, selectedGw, teamId })
+  const league = useLeagueData({ activeLeagueId, selectedGw, _teamId: teamId })
 
   // When team entry loads and no stored league, pick default from entry
   useEffect(() => {
@@ -237,6 +237,7 @@ export default function App() {
     lineupsData,
     loadingCore,
     loadingLineups,
+    loadingLive,
     coreSnapshotAt,
     lastSuccessfulLiveUpdate,
     liveUpdateFailed,
@@ -681,10 +682,6 @@ export default function App() {
   const chipRoadmap = useMemo(
     () => scanBgwDgwRoadmap(bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus),
     [bootstrap, allFixtures, planTeamIds, planStartGw, chipStatus]
-  )
-  const rotationPairings = useMemo(
-    () => computeRotationPairings(afdrMatrix, { window: 3, limit: 5 }),
-    [afdrMatrix]
   )
 
   const panicAlerts = useMemo(
@@ -1447,7 +1444,6 @@ export default function App() {
                   modeIsAuto={modeIsAuto}
                   onChangeStrategyMode={handleChangeStrategyMode}
                   onClearModeOverride={handleClearModeOverride}
-                  rotationPairings={rotationPairings}
                   decisionGrade={decisionGrade}
                   eoData={eoData}
                   simOverrides={simOverrides}
@@ -1601,15 +1597,6 @@ export default function App() {
               void handleRequestNotificationPermission()
             }}
             onSwitchTeam={() => setShowOnboarding(true)}
-            pitch3d={pitch3d}
-            onChangePitch3d={(v) => {
-              setPitch3d(v)
-              try {
-                localStorage.setItem('acesfl_pitch_mode', v ? '3d' : 'flat')
-              } catch {
-                // storage unavailable
-              }
-            }}
           />
         )}
 

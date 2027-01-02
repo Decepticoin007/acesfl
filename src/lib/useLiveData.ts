@@ -34,6 +34,7 @@ export interface UseLiveDataReturn {
   lineupsData: any
   loadingCore: boolean
   loadingLineups: boolean
+  loadingLive: boolean
   refreshing: boolean
   setRefreshing: (v: boolean) => void
   error: string | null
@@ -55,6 +56,7 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
   const [lineupsData, setLineupsData] = useState<any>(null)
   const [loadingLineups, setLoadingLineups] = useState(true)
   const [loadingCore, setLoadingCore] = useState(true)
+  const [loadingLive, setLoadingLive] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [coreReloadKey, setCoreReloadKey] = useState(0)
@@ -69,6 +71,7 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     if (!gw) return
     const token = ++gwReqRef.current
     if (!silent) setRefreshing(true)
+    setLoadingLive(true)
     try {
       const [liveResult, fixturesResult] = await Promise.allSettled([
         fplApi.getLive(gw),
@@ -125,7 +128,10 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
         }
       }
     } finally {
-      if (gwReqRef.current === token && !silent) setRefreshing(false)
+      if (gwReqRef.current === token) {
+        if (!silent) setRefreshing(false)
+        setLoadingLive(false)
+      }
     }
   }, [])
 
@@ -239,6 +245,7 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     lineupsData,
     loadingCore,
     loadingLineups,
+    loadingLive,
     refreshing,
     setRefreshing,
     error,
