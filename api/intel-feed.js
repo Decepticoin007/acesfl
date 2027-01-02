@@ -404,6 +404,17 @@ export default async function handler(req, res) {
       }
     }
 
+    // Dedupe: the same story can reach the feed via more than one source
+    // (e.g. FFScout and an extra RSS feed). Keep the first occurrence only.
+    const seenItemKeys = new Set()
+    const dedupedItems = []
+    for (const item of feedItems) {
+      const key = item.url || item.title
+      if (seenItemKeys.has(key)) continue
+      seenItemKeys.add(key)
+      dedupedItems.push(item)
+    }
+
     // F-INTEL-02: only a real (non-fallback) response is cacheable.
     const usingFallback = buzzChips.length === 0
     if (usingFallback) buzzChips.push(...FALLBACK_CHIPS)
@@ -413,7 +424,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       updatedAt: new Date().toISOString(),
       buzzChips: buzzChips.slice(0, 3),
-      items: feedItems.slice(0, 20),
+      items: dedupedItems.slice(0, 20),
     })
   } catch (err) {
     logEvent('error', 'intel_feed_failed', { message: String(err?.message || err) })

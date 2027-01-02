@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
 
+      - run: node scripts/check-commit-msg.mjs "$(git log -1 --pretty=%B)"
       - run: npm ci --ignore-scripts
       - run: npx tsc --noEmit
       - run: npx oxlint

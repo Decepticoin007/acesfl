@@ -250,9 +250,33 @@ export async function readTextLimited(response, maxBytes = 2_000_000) {
     await response.body?.cancel?.().catch(() => {})
     throw new Error('Upstream response too large')
   }
-  const text = await response.text()
-  if (new TextEncoder().encode(text).byteLength > maxBytes) {
-    throw new Error('Upstream response too large')
+  // Stream the body instead of buffering it whole: cap bytes as they arrive.
+  if (!response.body) {
+    const text = await response.text()
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error('Upstream response too large')
+    }
+    return text
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let totalBytes = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      totalBytes += value.byteLength
+      if (totalBytes > maxBytes) throw new Error('Upstream response too large')
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } finally {
+    try {
+      await reader.cancel()
+    } catch {
+      // reader already released
+    }
   }
   return text
 }

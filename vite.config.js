@@ -26,9 +26,22 @@ function adaptNodeRes(res) {
   }
 }
 
+// Dev-only CORS headers for proxied /api routes (same-origin fetches do not
+// need them, but the dev proxy must not break cross-origin API checks).
+const DEV_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS, POST, PUT, DELETE, PATCH',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
+}
+
 function fplProxyPlugin() {
   const handle = (req, res, next) => {
     const rawUrl = req.url || ''
+    if (rawUrl.startsWith('/api/')) {
+      for (const [key, value] of Object.entries(DEV_CORS_HEADERS)) {
+        res.setHeader(key, value)
+      }
+    }
 
     if (rawUrl.startsWith('/api/intel-feed')) {
       return intelHandler(req, adaptNodeRes(res))
