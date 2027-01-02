@@ -22,12 +22,6 @@ const TEAM_ID_RE = /^[1-9]\d{0,9}$/
 export function extractTeamIdFromInput(raw: string): string {
   const value = String(raw || '').trim()
   if (TEAM_ID_RE.test(value)) return value
-  const entryMatch = value.match(/(?:entry|team)\/([1-9]\d{0,9})(?=[/?#\s]|$)/i)
-  if (entryMatch) return entryMatch[1]
-  if (/fantasy\.premierleague\.com/i.test(value)) {
-    const anyNumber = value.match(/\b([1-9]\d{0,9})\b/)
-    if (anyNumber) return anyNumber[1]
-  }
   return ''
 }
 
@@ -172,7 +166,7 @@ export function OnboardingView({
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-bold text-[#320042]">Enter Your FPL Team ID</h2>
             <span className="text-[11px] font-bold text-[#006D36]">
-              fantasy.premierleague.com/entry/<strong>ID</strong>
+              fantasy.premierleague.com/entry/<strong>ID</strong> — enter the number only
             </span>
           </div>
 
@@ -181,7 +175,7 @@ export function OnboardingView({
             <input
               type="text"
               inputMode="text"
-              placeholder="ID or paste FPL Points URL"
+              placeholder="Enter FPL Team ID"
               value={teamIdInput}
               onChange={(e) => handleInputChange(e.target.value)}
               aria-label="FPL Team ID"
@@ -191,7 +185,7 @@ export function OnboardingView({
           </div>
 
           <div className="text-[10.5px] text-[#5A4766] -mt-2">
-            Paste your full FPL Points URL (…/entry/ID/event/GW) and we’ll extract the ID for you.
+            Enter your bare numeric FPL Team ID (found in your FPL Points page URL).
           </div>
 
           {lookingUp && (
