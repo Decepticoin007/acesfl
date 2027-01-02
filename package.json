@@ -19,6 +19,8 @@
     "@capacitor/share": "^9.0.3",
     "@capacitor/status-bar": "^9.0.3",
     "@tailwindcss/vite": "^4.3.5",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "html-to-image": "^2.3.39",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
