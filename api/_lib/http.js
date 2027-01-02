@@ -12,9 +12,14 @@ export const FPL_HEADERS = {
   'Accept-Language': 'en-GB,en;q=0.9',
 }
 
-// AUDIT F-ABUSE-01: echo only trusted origins. Only production origin allowed.
+// AUDIT F-ABUSE-01: echo only trusted origins. Production origin plus the
+// Capacitor WebView origins (the Android APK loads bundled assets from
+// https://localhost, so its API calls to the Vercel deployment are cross-origin).
 const ALLOWED_ORIGINS = new Set([
   'https://acesfl.vercel.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost',
 ])
 
 export function corsHeadersFor(req) {
