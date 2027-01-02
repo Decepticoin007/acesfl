@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { toPng } from 'html-to-image'
 import { Award, Copy, Download, Share2, Trophy, X } from 'lucide-react'
 import { shareGeneratedImage, hapticSuccess, hapticTap } from '../lib/capacitorBridge'
 import { formatRank } from '../utils/clubColors'
@@ -61,6 +60,7 @@ export function ShareCardModal({
     setToast(null)
     hapticTap('medium')
     try {
+      const { toPng } = await import('html-to-image')
       const dataUrl = await toPng(cardRef.current, {
         pixelRatio: 3,
         cacheBust: true,
