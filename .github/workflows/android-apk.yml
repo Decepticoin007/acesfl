@@ -131,6 +131,8 @@ jobs:
 
       # Keeps https://acesfl.vercel.app/downloads/acesfl.apk always current:
       # the web footer/Settings links probe this path and hide when it 404s.
+      # NOTE: this workflow only triggers on pushes that touch the paths in
+      # on.push.paths above — an empty commit will not build an APK.
       - name: Publish APK to repo (updates the download link)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
