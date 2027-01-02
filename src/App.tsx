@@ -187,6 +187,10 @@ export default function App() {
       // Move the target to the top of the stack (browser-like history).
       tabHistoryRef.current = [...tabHistoryRef.current.filter((t) => t !== next), next]
       setActiveTab(next)
+      // Web-only: push a history entry so the browser back button can pop tabs.
+      if (typeof window !== 'undefined' && !isNativePlatform()) {
+        history.pushState(null, '', `#${next}`)
+      }
     },
     [activeTab]
   )
@@ -359,13 +363,38 @@ export default function App() {
   // Wire Capacitor hardware/swipe back so it returns to the previous tab
   // instead of exiting the app (Android Capacitor WebView). Registering a
   // backButton listener owns the back button: on the root tab we exit, and on
-  // any other tab we pop back to the previous tab.
+  // any other tab we pop back to the previous tab. No-op on the web.
   useEffect(() => {
     const unregister = registerBackButtonHandler(handleBackButton)
     return () => {
       unregister()
     }
   }, [handleBackButton])
+
+  // Web-only back stack: keep the URL hash in sync with the active tab so the
+  // browser back button navigates between tabs on PWA/web. Coexists with the
+  // native registerBackButtonHandler path (a no-op on web).
+  useEffect(() => {
+    if (isNativePlatform()) return
+    const sync = () => {
+      const hash = window.location.hash.replace(/^#/, '')
+      const tab =
+        hash === 'pitch' || hash === 'leagues' || hash === 'planner' || hash === 'intel'
+          ? (hash as TabId)
+          : null
+      if (tab === null || tab === 'pitch') {
+        // Root tab (or no hash): let the browser handle back normally; sync UI to root.
+        setActiveTab('pitch')
+        return
+      }
+      setActiveTab(tab)
+    }
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
 
   // Lock background scroll while any overlay (player modal, panic room,
   // settings, share card, rival scouting view) is open.
