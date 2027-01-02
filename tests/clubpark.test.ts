@@ -287,11 +287,11 @@ describe('remaining EO', () => {
   })
 })
 
-describe('onboarding URL extraction', () => {
-  it('extracts IDs from full FPL URLs and bare IDs', () => {
-    expect(extractTeamIdFromInput('https://fantasy.premierleague.com/entry/263770/event/19')).toBe('263770')
-    expect(extractTeamIdFromInput('https://fantasy.premierleague.com/a/team/774358/event/3')).toBe('774358')
+describe('onboarding ID extraction', () => {
+  it('accepts bare numeric IDs only', () => {
     expect(extractTeamIdFromInput(' 54837 ')).toBe('54837')
+    expect(extractTeamIdFromInput('263770')).toBe('263770')
+    expect(extractTeamIdFromInput('https://fantasy.premierleague.com/entry/263770/event/19')).toBe('')
     expect(extractTeamIdFromInput('not a url')).toBe('')
   })
 })

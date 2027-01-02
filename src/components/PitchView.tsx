@@ -26,8 +26,6 @@ interface PitchViewProps {
   pitch3d?: boolean
 }
 
-export type PitchMetric = 'live' | 'eo' | 'xp' | 'fdr' | 'price'
-
 function formatOppShort(stat: any, player: any, index: any) {
   if (!stat || stat.isBlank) return 'BLANK'
   const fx = stat.teamFixtures?.[0]
@@ -46,14 +44,12 @@ function PitchNode({
   onSelect,
   highlightOptimal = false,
   metricOverride = null,
-  pitch3d = false,
 }: {
   pick: any
   index: any
   onSelect: (p: any) => void
   highlightOptimal?: boolean
   metricOverride?: string | null
-  pitch3d?: boolean
 }) {
   const { player, stat, effectivePoints, effectiveMultiplier, autoSubIn, autoSubOut, vicePromoted, csWipeoutRiskPct, simDelta } = pick
   const displayPts =
@@ -91,7 +87,7 @@ function PitchNode({
       }}
       className={`w-full min-w-0 flex flex-col items-center cursor-pointer transition-transform active:scale-95 relative ${
         autoSubOut ? 'opacity-45' : ''
-      } ${pitch3d ? 'aces-pitch-card-3d' : ''}`}
+      }`}
     >
       {/* Top Floating Micro Badges — fixed height so every card starts level */}
       <div className="h-[18px] mb-0.5 flex items-center justify-center gap-[1px] flex-nowrap">
@@ -222,15 +218,11 @@ function PitchRow({
   index,
   onSelect,
   highlightOptimal,
-  metricFor,
-  pitch3d = false,
 }: {
   players: any[]
   index: any
   onSelect: (p: any) => void
   highlightOptimal: boolean
-  metricFor?: (pick: any) => string | null
-  pitch3d?: boolean
 }) {
   if (players.length === 0) return null
   return (
@@ -242,8 +234,6 @@ function PitchRow({
             index={index}
             onSelect={onSelect}
             highlightOptimal={highlightOptimal}
-            metricOverride={metricFor ? metricFor(p) : null}
-            pitch3d={pitch3d}
           />
         </div>
       ))}
@@ -272,10 +262,9 @@ export function PitchView({
   pitch3d = false,
 }: PitchViewProps) {
   const [subTab, setSubTab] = useState<
-    'your_xi' | 'optimal_xi' | 'list'
+    'your_xi' | 'optimal_xi' | 'acesbot_xi' | 'list'
   >('your_xi')
   const [showBpsFeed, setShowBpsFeed] = useState(false)
-  const [metric, setMetric] = useState<PitchMetric>('live')
   const [copied, setCopied] = useState(false)
 
   if (!squad) return null
@@ -283,11 +272,13 @@ export function PitchView({
   const hindsight = solveRetrospectiveHindsight(squad)
   const seasonHindsight = computeSeasonHindsightSummary(entryHistory)
   const isOptimal = subTab === 'optimal_xi'
+  const isAcesBot = subTab === 'acesbot_xi' && !!_acesBotPicks?.length
   const optimalCaptainId = hindsight?.optimalCaptain?.element ?? null
   const optimalCaptainMult = squad.activeChip === '3xc' ? 3 : 2
 
   // In Optimal XI mode the armband moves to the best scoring player and the
   // displayed scores reflect that captain doubling (or trebling under Triple Captain).
+  // In AcesBot XI mode show the AcesBot predicted XI.
   const displayStarters =
     isOptimal && hindsight
       ? hindsight.optimalXi.map((p: any) => {
@@ -302,8 +293,10 @@ export function PitchView({
             effectiveMultiplier: isCap ? optimalCaptainMult : 1,
           }
         })
+      : isAcesBot
+      ? _acesBotPicks
       : squad.starters
-  const displayBench =
+  const displayBench = (
     isOptimal && hindsight
       ? hindsight.optimalBench.map((p: any) => ({
           ...p,
@@ -314,26 +307,8 @@ export function PitchView({
           autoSubOut: false,
           effectiveMultiplier: 0,
         }))
-      : squad.bench
-
-  const metricFor = (pick: any): string | null => {
-    if (metric === 'live') return null
-    const id = pick.element
-    const m = metricByPlayer?.get(id)
-    if (metric === 'eo') return m?.eo !== null ? `${m.eo.toFixed(0)}%` : '—%'
-    if (metric === 'xp') {
-      const xp = projections?.byPlayer?.get(id)?.gwScores?.[gw]
-      return xp !== null ? xp.toFixed(1) : '—'
-    }
-    if (metric === 'fdr') return m?.fdr !== null ? m.fdr.toFixed(1) : '—'
-    if (metric === 'price') {
-      const d = m?.priceDelta
-      if (d === null) return '—'
-      const millions = d / 10
-      return `${millions > 0 ? '+' : ''}${millions.toFixed(1)}`
-    }
-    return null
-  }
+      : (isAcesBot ? _acesBotBench || [] : squad.bench)
+  )
 
   const gks = displayStarters.filter((p: any) => p.player.element_type === 1)
   const defs = displayStarters.filter((p: any) => p.player.element_type === 2)
@@ -344,7 +319,7 @@ export function PitchView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pill Bar: My XI | Optimal XI | List + Bench Regret + Share Brag Card */}
+      {/* Sub-Pill Bar: My XI | AcesBot XI | Optimal XI | List + Bench Regret + Share Brag Card */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="group"
@@ -353,6 +328,7 @@ export function PitchView({
         >
           {[
             { id: 'your_xi', label: 'My XI' },
+            ...(_acesBotPicks?.length ? [{ id: 'acesbot_xi', label: 'AcesBot XI' }] : []),
             { id: 'optimal_xi', label: 'Optimal XI' },
             { id: 'list', label: 'List' },
           ].map((t) => {
@@ -444,45 +420,6 @@ export function PitchView({
         </div>
       </div>
 
-      {/* Pitch Metric Selector Pill Bar */}
-      {subTab !== 'list' && (
-        <div
-          role="group"
-          aria-label="Pitch metric"
-          className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5 overflow-x-auto no-scrollbar max-w-full"
-        >
-          {(
-            [
-              { id: 'live', label: 'Live Pts' },
-              { id: 'eo', label: 'EO %' },
-              { id: 'xp', label: 'xP' },
-              { id: 'fdr', label: 'FDR' },
-              { id: 'price', label: 'Price Δ' },
-            ] as Array<{ id: PitchMetric; label: string }>
-          ).map((t) => {
-            const active = metric === t.id
-            return (
-              <button
-                key={t.id}
-                aria-pressed={active}
-                type="button"
-                onClick={() => {
-                  hapticTap()
-                  setMetric(t.id)
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
-                    : 'text-[var(--aces-text-muted)]'
-                }`}
-              >
-                {t.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-
       {/* AcesBot scorecard banner (shows when AcesBot data available) */}
       {acesBotScorecard && (
         <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 shadow-lg border border-[#04F5FF]/40 flex flex-col gap-1.5">
@@ -545,15 +482,11 @@ export function PitchView({
 
       {/* Pitch View (Your XI & Optimal XI) */}
       {subTab !== 'list' ? (
-        <section
-          className={`relative rounded-2xl shadow-lg border border-white/40 ${pitch3d ? 'aces-pitch-scene' : ''}`}
-        >
+        <section className="relative rounded-2xl shadow-lg border border-white/40">
           {/* Pitch background and markings are clipped to the rounded card, while
               player cards/badges are not so nothing can be hidden or truncated. */}
           <div
-            className={`absolute inset-0 rounded-2xl overflow-hidden fpl-pitch-stripes pointer-events-none ${
-              pitch3d ? 'aces-pitch-grass-3d' : ''
-            }`}
+            className="absolute inset-0 rounded-2xl overflow-hidden fpl-pitch-stripes pointer-events-none"
             aria-hidden="true"
           >
             <svg
@@ -576,14 +509,11 @@ export function PitchView({
           </div>
 
           {/* Formation Rows */}
-          <div
-            className="relative z-10 px-2 pt-2 pb-2 flex flex-col gap-2"
-            style={pitch3d ? { transformStyle: 'preserve-3d' } : undefined}
-          >
-            <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-            <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-            <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-            <PitchRow players={fwds} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
+          <div className="relative z-10 px-2 pt-2 pb-2 flex flex-col gap-2">
+            <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
+            <PitchRow players={fwds} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} />
           </div>
 
           {/* Frosted Bench Strip */}
@@ -606,7 +536,7 @@ export function PitchView({
                   <span className="text-[9px] font-mono font-bold text-white/70 mb-0.5">
                     {i === 0 ? 'GKP' : `SUB ${i}`}
                   </span>
-                  <PitchNode pick={p} index={index} onSelect={onSelectPlayer} metricOverride={metricFor(p)} pitch3d={pitch3d} />
+                  <PitchNode pick={p} index={index} onSelect={onSelectPlayer} />
                 </div>
               ))}
             </div>

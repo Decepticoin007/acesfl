@@ -6,7 +6,6 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
-  Sparkles,
   Trophy,
   Users,
   X,
@@ -102,9 +101,6 @@ const LazyNotificationPrefsModal = lazy(() =>
 const LazyShareCardModal = lazy(() =>
   import('./components/ShareCardModal').then((mod) => ({ default: mod.ShareCardModal }))
 )
-const LazyCopilotDrawer = lazy(() =>
-  import('./components/CopilotDrawer').then((mod) => ({ default: mod.CopilotDrawer }))
-)
 
 const STORAGE_TEAM_KEY = 'fpl_command_team_id'
 const STORAGE_LEAGUE_KEY = 'fpl_command_league_id'
@@ -192,7 +188,6 @@ export default function App() {
   const [dismissedPanicIds, setDismissedPanicIds] = useState<Set<string>>(new Set())
   const [panicAutoTriggered, setPanicAutoTriggered] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
-  const [showCopilot, setShowCopilot] = useState(false)
   const [shareModalState, setShareModalState] = useState<{ open: boolean; variant: ShareCardVariant }>({
     open: false,
     variant: 'brag',
@@ -340,7 +335,6 @@ export default function App() {
     showPanicModal ||
     showSettingsModal ||
     shareModalState.open ||
-    showCopilot ||
     !!inspectRivalId
   useEffect(() => {
     if (!anyOverlayOpen) return
@@ -1025,7 +1019,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen min-h-dvh w-full flex flex-col relative">
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col">
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))]">
       {activeTab === 'pitch' && (
         <header className="sticky top-0 z-30 px-2.5 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-1.5 bg-[var(--aces-header-end)]">
           <div className="rounded-2xl aces-hero-card text-white px-3 py-2.5 shadow-xl border border-white/15 flex flex-col gap-2">
@@ -1506,21 +1500,6 @@ export default function App() {
       </main>
       </div>
 
-      {/* FLOATING ACESFL COPILOT ORB (bottom-20 right-4) — hidden on Leagues & Rival inspect */}
-      {!inspectRivalId && activeTab !== 'leagues' && (
-        <button
-          type="button"
-          onClick={() => {
-            hapticTap('medium')
-            setShowCopilot(true)
-          }}
-          aria-label="Open AcesFL AI Copilot"
-          className="copilot-orb fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 w-12 h-12 rounded-full flex items-center justify-center text-[#00FF87] border-2 border-white/80 cursor-pointer transition-transform active:scale-95"
-        >
-          <Sparkles size={21} />
-        </button>
-      )}
-
       {/* STICKY 4-TAB BOTTOM NAVIGATION (in-flow so it can never cover the bench or footer) */}
       {!inspectRivalId && (
       <nav
@@ -1706,30 +1685,6 @@ export default function App() {
             )}
           </div>
         </div>
-      )}
-
-      {showCopilot && (
-        <Suspense fallback={null}>
-          <LazyCopilotDrawer
-            open
-            onClose={() => setShowCopilot(false)}
-            strategyMode={strategyMode}
-            onChangeStrategyMode={handleChangeStrategyMode}
-            buzzChips={intelFeed?.buzzChips ?? []}
-            showBuzz={!!intelFeed}
-            ctx={{
-              gw: selectedGw || 1,
-              mySquad,
-              mySquadIds: planSquadIds,
-              projections,
-              optResult,
-              chipRecs,
-              freeTransfers,
-              bankTenths,
-              eoData,
-            }}
-          />
-        </Suspense>
       )}
     </div>
   )
