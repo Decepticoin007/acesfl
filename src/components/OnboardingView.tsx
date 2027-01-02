@@ -108,10 +108,19 @@ export function OnboardingView({
           setPreviewEntry(ent)
           setLookupError(null)
         }
-      } catch {
+      } catch (err: any) {
         if (active) {
           setPreviewEntry(null)
-          setLookupError('Team ID not found yet — double-check your FPL Points URL.')
+          const message = err?.status === 404
+            ? 'Team ID not found on FPL. Check the ID and try again.'
+            : err?.status === 403
+            ? 'Access denied. The team may be private.'
+            : err?.code === 'TIMEOUT'
+            ? 'Request timed out. Check your connection and try again.'
+            : err?.code === 'NETWORK'
+            ? 'Network error. Check your connection and try again.'
+            : err?.message || 'Failed to load team. Check the ID and try again.'
+          setLookupError(message)
         }
       } finally {
         if (active) setLookingUp(false)
