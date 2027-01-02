@@ -1,4 +1,4 @@
-import { Box, Download, LogOut, Settings, Smartphone, X } from 'lucide-react'
+import { Download, LogOut, Settings, Smartphone, X } from 'lucide-react'
 import { hapticTap, isNativePlatform, type NotificationPermissionState } from '../lib/capacitorBridge'
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useFocusTrap } from '../lib/useFocusTrap'

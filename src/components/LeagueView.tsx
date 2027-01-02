@@ -230,15 +230,14 @@ export function LeagueView({
         </div>
       )}
 
-      {/* Sub-Pills: Standings | Rival Spy | Captain Poll */}
+      {/* Sub-Pills: Standings | Captain Poll */}
       <div
         role="group"
         aria-label="Leagues sub-views"
-        className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
+        className="grid grid-cols-2 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
         {[
           { id: 'standings', label: 'Standings' },
-          { id: 'rival_spy', label: 'Rival Spy' },
           { id: 'captain_poll', label: 'Captain Poll' },
         ].map((t) => {
           const active = subTab === t.id

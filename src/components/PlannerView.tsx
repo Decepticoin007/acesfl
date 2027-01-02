@@ -248,14 +248,6 @@ export function PlannerView({
     () => filterActionableTransferMoves(transferCandidates, transferSearchGws, strategyMode),
     [transferCandidates, transferSearchGws, strategyMode]
   )
-  const eoThreats = useMemo(
-    () =>
-      [...(eoData?.rows || [])]
-        .filter((r: any) => Math.abs(r.diffMult) > 0.05)
-        .sort((a: any, b: any) => Math.abs(b.netSwing) - Math.abs(a.netSwing))
-        .slice(0, 5),
-    [eoData]
-  )
 
   useEscapeKey(() => setShowRoadmapModal(false), showRoadmapModal)
   useEscapeKey(() => setCompareMove(null), compareMove !== null)
@@ -401,33 +393,7 @@ export function PlannerView({
             )}
           </article>
 
-          {/* EO Threat quick list */}
-          {eoThreats.length > 0 && (
-            <section className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-1.5" aria-label="EO threats">
-              <h3 className="text-[12px] font-extrabold">EO Threats &amp; Differentials</h3>
-              {eoThreats.map((r: any) => (
-                <div
-                  key={r.id}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-[var(--aces-pill-bg)] px-2.5 py-2"
-                >
-                  <span className="text-[11.5px] font-bold truncate">
-                    {r.player?.web_name || `#${r.id}`}{' '}
-                    <span className="font-mono text-[10px] opacity-65">
-                      EO {Number(r.eo || 0).toFixed(0)}% • x{r.myMult}
-                    </span>
-                  </span>
-                  <span
-                    className={`font-mono text-[11px] font-extrabold tabular-nums shrink-0 ${
-                      r.netSwing >= 0 ? 'text-[#006D36] dark:text-[#00FF87]' : 'text-[#FF2882]'
-                    }`}
-                  >
-                    {r.netSwing >= 0 ? '+' : ''}
-                    {Number(r.netSwing || 0).toFixed(1)}
-                  </span>
-                </div>
-              ))}
-            </section>
-          )}
+
 
           {/* BGW/DGW Chip Roadmap Pill */}
           <button
