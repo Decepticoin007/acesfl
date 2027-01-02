@@ -13,6 +13,6 @@
       }
     ],
     "no-empty": "error",
-    "eqeqeq": "warn"
+    "eqeqeq": ["error", "smart"]
   }
 }
