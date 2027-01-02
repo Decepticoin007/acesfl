@@ -20,8 +20,8 @@ current workflow below.
   links. The API origin is hard-coded once in `src/lib/fplApi.js`
   (`REMOTE_API_ORIGIN`) and allowlisted in `api/_lib/http.js` — keep them in sync
   if the domain ever changes, and update this table + `README.md` in the same commit.
-- Never print, commit, or log secret tokens/keys (GitHub PATs, AI provider keys,
-  signing passwords). AI provider keys are session-only by design (see below).
+- Never print, commit, or log secret tokens/keys (GitHub PATs, signing
+  passwords).
 
 ## Branch & merge policy (no pending state)
 
@@ -42,7 +42,7 @@ current workflow below.
   Entry: `src/main.jsx` → `src/App.tsx` (all app state lives in `App.tsx`).
 - **Views:** `src/components/PitchView.tsx` (live pitch + list),
   `LeagueView.tsx`, `PlannerView.tsx`, `IntelView.tsx`, plus modals/drawers
-  (`PlayerModal`, `PanicRoomModal`, `CopilotDrawer`, `ShareCardModal`,
+  (`PlayerModal`, `PanicRoomModal`, `ShareCardModal`,
   `NotificationPrefsModal`, `OnboardingView`).
 - **API (Vercel serverless, `api/`):** `fpl.js` (allowlisted FPL proxy),
   `fpl-batch.js` (picks, ≤50 teams/request), `fpl-batch-history.js` (chip
@@ -72,7 +72,7 @@ npm install
 npm run dev        # Vite dev server; also mounts the api/ handlers locally
 npm run typecheck  # tsc --noEmit
 npm run lint       # oxlint (eqeqeq is warn-only by recorded decision; no-empty is error)
-npm test           # vitest — 170 tests as of 2027-01-02 (tests/*.test.ts)
+npm test           # vitest — 179 tests as of 2027-01-02 (tests/*.test.ts)
 npm run build      # typecheck + production bundle to dist/
 node scripts/production-smoke.mjs   # checks live https://acesfl.vercel.app/api/fpl/*
 ```
@@ -98,13 +98,17 @@ https://acesfl.vercel.app matches the new build (check the `index-*.js` asset).
    own entry; rivals, EO, notifications, and grading always use the real squad
    (audit fix C1 in `App.tsx` / `liveEngine.js`).
 5. **Privacy:** Team ID + preferences stay in `localStorage`; rival inspection is
-   read-only; AI keys (Gemini/Groq, CopilotDrawer) are memory/session-only and
-   sent directly to the provider — never to AcesFL servers, never persisted.
+   read-only.
 6. **Feeds are public & best-effort:** intel/lineup sources are the official FPL
    API/bootstrap, FFScout, FF247, Fantasy YIRMA, BBC Sport PL, The Athletic FPL
    RSS, plus r/FantasyPL JSON/RSS in `api/intel-feed.js` and
    `api/_lib/lineupNews.js`. Any source may fail independently; handlers must
-   degrade gracefully, never 500 the whole feed.
+   degrade gracefully, never 500 the whole feed. The app no longer calls
+   `/api/intel-feed` (no UI consumer); the endpoint stays deployed for external
+   use with a low per-IP rate limit.
+7. **AI Copilot was removed from the UI** (owner decision: `CopilotDrawer.tsx`
+   deleted, no importers). Do **not** re-add it without explicit owner
+   approval.
 
 ## Feature status (verified 2026-12-31 — trust code over this list if they differ)
 
@@ -121,8 +125,7 @@ override, Template Score + warnings, mode-aware hit tolerance
 (predicted + actual-from-live) with official Dream Team scorecard, **Decision
 Plan snapshots + Decision Grades** (captain/bench regret, accumulated 4-GW
 transfer ROI) in localStorage, onboarding via bare ID **or pasted FPL Points
-URL** with pin-primary-league step, price predictions, notifications,
-AI Copilot (local quant engine + BYO-key LLM).
+URL** with pin-primary-league step, price predictions, notifications.
 
 ## Documentation map
 

@@ -738,4 +738,31 @@ describe('cloudflare worker parity', () => {
     const body: any = await res.json()
     expect(body.error).toBeTruthy()
   })
+
+  // REGRESSION: handlers reject via `if (rejectUnknownQuery(req, res, ...)) return`,
+  // i.e. they finalize the res shim and return undefined. The adapter used to
+  // discard that and answer 502 "Empty handler response".
+  it('returns the handler-produced 400 instead of 502', async () => {
+    const res = await worker.fetch(new Request('https://worker.test/api/fpl?bogus=1'))
+    expect(res.status).toBe(400)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await res.json()).toEqual({ error: 'Invalid query parameters' })
+  })
+
+  // REGRESSION: same adapter bug swallowed 429s (and their Retry-After header)
+  // from checkRateLimit.
+  it('preserves the handler 429 and its Retry-After header', async () => {
+    const headers = { 'x-forwarded-for': '203.0.113.45' }
+    let last: Response | null = null
+    for (let i = 0; i < 121; i++) {
+      last = await worker.fetch(
+        new Request('https://worker.test/api/fpl?bogus=1', { headers })
+      )
+    }
+    expect(last!.status).toBe(429)
+    expect(Number(last!.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(last!.headers.get('cache-control')).toBe('no-store')
+    expect(await last!.json()).toEqual({ error: 'Too many requests' })
+  })
 })

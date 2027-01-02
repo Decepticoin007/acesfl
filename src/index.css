@@ -231,12 +231,6 @@ body {
   box-shadow: 0 0 0 2px #04F5FF, 0 0 12px rgba(4, 245, 255, 0.5);
 }
 
-/* Floating Copilot Orb */
-.copilot-orb {
-  background: radial-gradient(circle at 30% 25%, #00FF87 0%, #320042 60%, #22002E 100%);
-  box-shadow: 0 10px 26px rgba(50, 0, 66, 0.45), 0 0 18px rgba(0, 255, 135, 0.55);
-}
-
 /* Scrollbars */
 .no-scrollbar {
   scrollbar-width: none;

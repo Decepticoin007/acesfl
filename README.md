@@ -20,10 +20,8 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 - **Decision grades** — recommended captain/transfer are snapshotted to `localStorage` before each deadline; after the GW they are graded (Captain Regret, Bench Regret, and realised 4-GW Transfer ROI accumulated across viewed gameweeks).
 - **What-If simulator** — simulate goals, assists, clean sheets, bonus, position-specific DEFCON, cards and minutes for your squad and live rivals (goalkeepers never receive DEFCON).
 - **Predicted lineups** — best legal XI per club from official FPL starts/minutes, injury flags, quick-turnaround fatigue and public team-news headlines (FFScout, FF247, Fantasy YIRMA, BBC Sport PL, The Athletic, BBC Football, Sky Sports and r/FantasyPL, with graceful per-source fallback).
-- **Intel feed** — official FPL flags plus r/FantasyPL and FFScout/FF247/YIRMA/BBC PL/Athletic RSS with HTML/CDATA cleanup and keyword relevance ranking.
 - **Price tracker** — price predictions and owned-player price changes.
 - **Notifications** — in-app and system notifications (web Notification API or native Android local notifications) for live goals/assists/bonus, auto-subs, price changes and 90/30-minute deadline reminders. Preferences are managed in Settings.
-- **AI Copilot** — local quantitative answers work offline; bring your own Gemini or Groq API key for LLM answers (key held in memory for the current session).
 - **Share cards** — brag/hindsight/career/podium cards via native share sheet or PNG download, plus a one-tap Brag caption copy for group chats (on the pitch and in the share modal).
 - **Onboarding** — paste your bare Team ID **or the full FPL Points URL** (the ID is extracted automatically), pin your primary mini-league (star it later in Leagues too — Auto mode targets its #1), pick a season target and a default strategy posture.
 
@@ -125,7 +123,6 @@ Then build the frontend with `VITE_FPL_PROXY_BASE=https://<your-worker>.workers.
 
 - Public FPL data only; no FPL login or password. Your Team ID is read from a bare ID or extracted from your FPL Points page URL during onboarding.
 - Rival inspection is strictly read-only and never changes your saved Team ID.
-- AI keys (if used) are held in memory for the current session and sent directly from your device to the chosen provider; newly entered keys are not persisted or uploaded to AcesFL. Any key saved by an older version is removed when Copilot opens.
 - Notifications are scheduled locally on your device; there is no push server.
 
 ## Disclaimer

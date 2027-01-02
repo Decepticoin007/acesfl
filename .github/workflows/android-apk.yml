@@ -40,6 +40,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Skip when HEAD is our own publish commit so the workflow cannot loop.
     # (Deliberately no skip-ci marker in that commit message — Vercel must
     # still deploy it so the download link serves the new APK.)
@@ -110,6 +111,9 @@ jobs:
 
       - name: Build APK
         env:
+          # Monotonic per repo → every published APK gets a distinct versionCode
+          # (android/app/build.gradle reads ACESFL_VERSION_CODE, default 4).
+          ACESFL_VERSION_CODE: ${{ github.run_number }}
           ACESFL_KEYSTORE_BASE64: ${{ secrets.ACESFL_KEYSTORE_BASE64 }}
           ACESFL_KEYSTORE_PASSWORD: ${{ secrets.ACESFL_KEYSTORE_PASSWORD }}
           ACESFL_KEY_ALIAS: ${{ secrets.ACESFL_KEY_ALIAS }}
@@ -152,6 +156,7 @@ jobs:
     needs: build-apk
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:

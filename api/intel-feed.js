@@ -276,6 +276,21 @@ async function loadFfScout() {
   return extractRssItems(xml, { source: 'FFScout RSS', limit: 10, tag: 'News' })
 }
 
+// F-ABUSE-02: one request fans out to ~7 upstream sources, so a source that
+// just failed gets a short in-memory cooldown instead of being retried on every
+// request. Best-effort like RATE_BUCKETS (no shared store); the map stays bounded
+// by the fixed set of source names.
+const SOURCE_COOLDOWN_MS = 60_000
+const sourceCooldownUntil = new Map()
+
+async function withSourceCooldown(name, run) {
+  if (Date.now() < (sourceCooldownUntil.get(name) || 0)) return null
+  const value = await run()
+  if (value === null || value === undefined) sourceCooldownUntil.set(name, Date.now() + SOURCE_COOLDOWN_MS)
+  else sourceCooldownUntil.delete(name)
+  return value
+}
+
 // F-INTEL-02: the fallback must not claim live monitoring that is not happening.
 const FALLBACK_CHIPS = [
   { id: 'fallback-1', label: 'No live buzz right now', detail: 'Official flags and news sources did not respond.', tone: 'info', source: 'AcesFL' },
@@ -287,15 +302,17 @@ export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
-  if (checkRateLimit(req, res, 'intel-feed')) return
+  // F-ABUSE-02: this scope fans out to ~7 upstream sources per request, so it
+  // gets a much tighter budget than the generic 120/min default.
+  if (checkRateLimit(req, res, 'intel-feed', { limit: 30, windowMs: 60_000 })) return
   if (rejectUnknownQuery(req, res, new Set())) return
 
   try {
     const [fplResult, redditResult, ffResult, ...extraResults] = await Promise.allSettled([
-      loadFplFlags(),
-      loadReddit(),
-      loadFfScout(),
-      ...EXTRA_RSS_SOURCES.map((s) => loadExtraRssSource(s)),
+      withSourceCooldown('fpl-flags', loadFplFlags),
+      withSourceCooldown('reddit', loadReddit),
+      withSourceCooldown('ffscout', loadFfScout),
+      ...EXTRA_RSS_SOURCES.map((s) => withSourceCooldown(s.source, () => loadExtraRssSource(s))),
     ])
     const fpl = fplResult.status === 'fulfilled' ? fplResult.value : null
     const redditPosts = redditResult.status === 'fulfilled' ? redditResult.value : null

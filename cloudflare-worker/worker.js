@@ -46,10 +46,12 @@ function buildQuery(url) {
 
 function createAdapterRes() {
   let statusCode = 200
+  let finalized = null
   const headers = new Headers({ ...SECURITY_HEADERS })
   const respond = (body) => {
     const nullBody = statusCode === 204 || statusCode === 205 || statusCode === 304
-    return new Response(nullBody ? null : body ?? '', { status: statusCode, headers })
+    finalized = new Response(nullBody ? null : body ?? '', { status: statusCode, headers })
+    return finalized
   }
   const res = {
     setHeader(key, value) {
@@ -68,17 +70,22 @@ function createAdapterRes() {
       }
     },
   }
-  return res
+  // Handlers write early rejections through the res shim and then return
+  // nothing (e.g. `if (checkRateLimit(req, res, ...)) return`), so the shim must
+  // keep the response it produced for runHandler to pick up.
+  return { res, getFinalized: () => finalized }
 }
 
 async function runHandler(handler, request, query) {
-  const res = createAdapterRes()
+  const { res, getFinalized } = createAdapterRes()
   // F-ABUSE-01: pass request headers so the handler origin check works.
   const response = await handler(
     { method: request.method, query, headers: request.headers },
     res
   )
   if (response instanceof Response) return response
+  const shimResponse = getFinalized()
+  if (shimResponse) return shimResponse
   return jsonResponse(502, { error: 'Empty handler response' }, request)
 }
 

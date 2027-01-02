@@ -1,4 +1,4 @@
-// useLiveData.ts — Core FPL data fetching (bootstrap, fixtures, live, intel, lineups).
+// useLiveData.ts — Core FPL data fetching (bootstrap, fixtures, live, lineups).
 // Extracted from App.tsx as part of F-APP-02 (hook extraction).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -30,7 +30,6 @@ export interface UseLiveDataReturn {
   allFixtures: any[]
   liveData: any
   fixtures: any[]
-  intelFeed: any
   lineupsData: any
   loadingCore: boolean
   loadingLineups: boolean
@@ -52,7 +51,6 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
   const [allFixtures, setAllFixtures] = useState<any[]>([])
   const [liveData, setLiveData] = useState<any>(null)
   const [fixtures, setFixtures] = useState<any[]>([])
-  const [intelFeed, setIntelFeed] = useState<any>(null)
   const [lineupsData, setLineupsData] = useState<any>(null)
   const [loadingLineups, setLoadingLineups] = useState(true)
   const [loadingCore, setLoadingCore] = useState(true)
@@ -135,7 +133,7 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     }
   }, [])
 
-  // ---- Initial core fetch: bootstrap, fixtures, intel, lineups ----
+  // ---- Initial core fetch: bootstrap, fixtures, lineups ----
   useEffect(() => {
     let active = true
     async function init() {
@@ -196,7 +194,6 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     }
     init()
 
-    fplApi.getIntelFeed().then((d) => active && setIntelFeed(d)).catch(() => {})
     fplApi
       .getPredictedLineups()
       .then((d) => active && setLineupsData(d))
@@ -250,7 +247,6 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     allFixtures,
     liveData,
     fixtures,
-    intelFeed,
     lineupsData,
     loadingCore,
     loadingLineups,

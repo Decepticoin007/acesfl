@@ -82,7 +82,8 @@ const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
 const inFlightFplRequests = new Map()
 
 /** @type {Map<string, { count: number; resetAt: number }>} */
-const RATE_BUCKETS = new Map()
+// Exported so tests can assert the periodic expired-bucket sweep.
+export const RATE_BUCKETS = new Map()
 let lastRateSweepAt = 0
 
 /**
@@ -100,7 +101,7 @@ function headerValue(headers, name) {
  * @param {any} req
  * @returns {string}
  */
-function clientIp(req) {
+export function clientIp(req) {
   const cf = headerValue(req?.headers, 'cf-connecting-ip')
   if (cf) return cf.trim()
   // Vercel does not set cf-connecting-ip; it sets x-forwarded-for. Take the

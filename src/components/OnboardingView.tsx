@@ -301,11 +301,11 @@ export function OnboardingView({
             </div>
           </div>
 
-          {/* Copilot Default Posture */}
+          {/* Default Posture */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#5A4766]">
               <Sparkles size={13} className="text-[#320042]" />
-              <span>AI Copilot Default Posture</span>
+              <span>Default Posture</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <button

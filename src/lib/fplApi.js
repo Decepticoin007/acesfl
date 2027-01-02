@@ -327,7 +327,6 @@ export const fplApi = {
     return data
   },
 
-  getIntelFeed: () => getJsonUrl(`${API_ROOT}/intel-feed`, { timeoutMs: 8000, retries: 1 }),
   getPredictedLineups: () =>
     getJsonUrl(`${API_ROOT}/predicted-lineups`, { timeoutMs: 8000, retries: 1 }),
 

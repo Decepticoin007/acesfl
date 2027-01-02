@@ -233,7 +233,6 @@ export default function App() {
     allFixtures,
     liveData,
     fixtures,
-    intelFeed: _intelFeed,
     lineupsData,
     loadingCore,
     loadingLineups,
@@ -331,7 +330,7 @@ export default function App() {
   }, [])
 
   // Lock background scroll while any overlay (player modal, panic room,
-  // settings, share card, copilot, rival scouting view) is open.
+  // settings, share card, rival scouting view) is open.
   const anyOverlayOpen =
     !!selectedPlayer ||
     showPanicModal ||
