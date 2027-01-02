@@ -218,6 +218,15 @@ export function useLiveData({ teamId, selectedGw, setSelectedGw, onTeamPicksRefr
     return () => clearInterval(timer)
   }, [])
 
+  // ---- Load live data whenever the selected gameweek changes (incl. launch) ----
+  // REGRESSION: the hook extraction (631a0dd) dropped this effect, so live
+  // points only appeared after the 60s poll or a manual refresh.
+  useEffect(() => {
+    if (!selectedGw) return
+    // oxlint-disable-next-line react/set-state-in-effect
+    loadGwData(selectedGw)
+  }, [selectedGw, loadGwData])
+
   // ---- 60-second live poll (live GW + team picks refresh) ----
   useEffect(() => {
     if (!selectedGw || !teamId) return
