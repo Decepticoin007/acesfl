@@ -376,7 +376,6 @@ export function LeagueView({
               <span className="col-span-1 text-right">FT</span>
               <span className="col-span-1 text-right">Moves</span>
               <span className="col-span-1 text-right">Inspect</span>
-              <span className="col-span-1 text-right">Tot</span>
             </div>
 
             <div className="divide-y divide-[var(--aces-card-border)]">
@@ -508,9 +507,6 @@ export function LeagueView({
                         >
                           Inspect
                         </button>
-                      </span>
-                      <span className="col-span-1 font-mono text-[13px] font-extrabold text-right tabular-nums">
-                        {row.liveTotal}
                       </span>
                     </div>
                     {isSelected && row.squad?.starters?.length && (
