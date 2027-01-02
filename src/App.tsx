@@ -113,6 +113,7 @@ const STORAGE_TARGET_KEY = 'acesfl_season_target'
 const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
 const STORAGE_MODE_OVERRIDE_KEY = 'acesfl_strategy_override'
 const STORAGE_PINNED_LEAGUE_KEY = 'acesfl_pinned_league_id'
+const STORAGE_PINNED_LEAGUES_KEY = 'acesfl_pinned_league_ids'
 
 function gwOptionLabel(ev: any): string {
   if (ev.finished) return `GW${ev.id} (Ended)`
@@ -141,13 +142,32 @@ export default function App() {
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(
     () => (localStorage.getItem(STORAGE_TARGET_KEY) as SeasonTargetType) || 'top100k'
   )
+  const [pitch3d, setPitch3d] = useState(() => {
+    try {
+      return localStorage.getItem('acesfl_pitch_mode') === '3d'
+    } catch {
+      return false
+    }
+  })
   // Manual override wins; otherwise the mode is auto-derived from the pinned
   // league gap each render (see autoStrategy below).
   const [modeOverride, setModeOverride] = useState<StrategyMode | null>(() => {
     const raw = localStorage.getItem(STORAGE_MODE_OVERRIDE_KEY) || localStorage.getItem(STORAGE_MODE_KEY)
     return raw === 'shield' || raw === 'balanced' || raw === 'sword' ? raw : null
   })
-  const [pinnedLeagueId, setPinnedLeagueId] = useState(() => localStorage.getItem(STORAGE_PINNED_LEAGUE_KEY) || '')
+  const [pinnedLeagueIds, setPinnedLeagueIds] = useState<string[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_PINNED_LEAGUES_KEY)
+      if (stored) return JSON.parse(stored)
+      // Migration from old single pinned league
+      const old = localStorage.getItem(STORAGE_PINNED_LEAGUE_KEY)
+      return old ? [old] : []
+    } catch {
+      return []
+    }
+  })
+  // Primary pinned league (first in array) for auto-strategy targeting
+  const pinnedLeagueId = pinnedLeagueIds[0] || ''
   const [dreamTeamEntries, setDreamTeamEntries] = useState<any[]>([])
   const [decisionGrade, setDecisionGrade] = useState<any>(null)
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => readNotifPrefs())
@@ -730,7 +750,7 @@ export default function App() {
 
   const safetyDelta = mySquad && eoData?.sampleSize > 0 ? mySquad.netPoints - eoData.safetyScore : 0
   const prevOverallTotal =
-    entry != null && entry.summary_overall_points !== null && currentGwObj?.id === selectedGw
+    entry !== null && entry.summary_overall_points !== null && currentGwObj?.id === selectedGw
       ? entry.summary_overall_points - (entry.summary_event_points || 0)
       : myBaseHistory.total_points !== null
       ? myBaseHistory.total_points - (myBaseHistory.points || 0)
@@ -873,16 +893,6 @@ export default function App() {
     return map
   }, [eoData, priceData, afdrMatrix, index, planStartGw])
 
-  // Pinned matches: fixtures involving your players' teams or the top rival's captain.
-  const pinnedFixtures = useMemo(() => {
-    const teams = new Set<number>(mySquadTeamIds || [])
-    const topRival = leagueRows.find((r: any) => String(r.entry) !== String(teamId))
-    const rivalCapTeam = topRival?.squad?.captain?.player?.team
-    if (rivalCapTeam) teams.add(rivalCapTeam)
-    if (!teams.size) return []
-    return (fixtures || []).filter((fx: any) => teams.has(fx.team_h) || teams.has(fx.team_a))
-  }, [fixtures, mySquadTeamIds, leagueRows, teamId])
-
   const pitchRivalSquad = useMemo(
     () => leagueRows.find((r: any) => String(r.entry) !== String(teamId))?.squad || null,
     [leagueRows, teamId]
@@ -993,7 +1003,7 @@ export default function App() {
           updateNotifPrefs({ ...notifPrefs, deadlinePanic90m: cfg.enableDeadlineAlerts })
           setSeasonTarget(cfg.seasonTarget)
           handleChangeStrategyMode(cfg.strategyMode)
-          setPinnedLeagueId(pinned)
+          setPinnedLeagueIds([pinned])
           setTeamId(cfg.teamId)
           // Also reset the data pipeline so picks load after onboarding
           setSelectedGw(prev => prev || resolveDisplayGw(bootstrap?.events)?.id || 1)
@@ -1352,12 +1362,12 @@ export default function App() {
                 entryHistory={entryHistory}
                 onSelectPlayer={setSelectedPlayer}
                 onOpenShare={(variant) => setShareModalState({ open: true, variant })}
-                rivalSquad={pitchRivalSquad}
-                acesBotPicks={acesBotPitchPicks.xi}
-                acesBotBench={acesBotPitchPicks.bench}
+                _rivalSquad={pitchRivalSquad}
+                _acesBotPicks={acesBotPitchPicks.xi}
+                _acesBotBench={acesBotPitchPicks.bench}
                 metricByPlayer={pitchMetricByPlayer}
-                pinnedFixtures={pinnedFixtures}
                 acesBotScorecard={acesBotScorecard}
+                pitch3d={pitch3d}
               />
             )}
 
@@ -1389,15 +1399,23 @@ export default function App() {
                     hapticTap()
                     setInspectRivalId(String(id))
                   }}
-                  pinnedLeagueId={pinnedLeagueId}
+                  liveEngineOut={liveEngineOut}
+                  fixtures={fixtures}
+                  pinnedLeagueIds={pinnedLeagueIds}
                   onTogglePinLeague={(id) => {
-                    const next = String(pinnedLeagueId) === String(id) ? '' : String(id)
-                    setPinnedLeagueId(next)
+                    const idStr = String(id)
+                    const isPinned = pinnedLeagueIds.includes(idStr)
+                    const next = isPinned
+                      ? pinnedLeagueIds.filter((x) => x !== idStr)
+                      : [...pinnedLeagueIds, idStr]
+                    setPinnedLeagueIds(next)
                     try {
-                      if (next) {
-                        localStorage.setItem(STORAGE_PINNED_LEAGUE_KEY, next)
-                        localStorage.setItem(STORAGE_LEAGUE_KEY, next)
-                        setActiveLeagueId(next)
+                      localStorage.setItem(STORAGE_PINNED_LEAGUES_KEY, JSON.stringify(next))
+                      // Also update the legacy single pinned league for backward compat
+                      if (next.length > 0) {
+                        localStorage.setItem(STORAGE_PINNED_LEAGUE_KEY, next[0])
+                        localStorage.setItem(STORAGE_LEAGUE_KEY, next[0])
+                        setActiveLeagueId(next[0])
                       } else {
                         localStorage.removeItem(STORAGE_PINNED_LEAGUE_KEY)
                       }
@@ -1443,6 +1461,7 @@ export default function App() {
                   lineupsData={lineupsData}
                   loadingLineups={loadingLineups}
                   seasonalAvg={seasonalAvg}
+                  pitch3d={pitch3d}
                 />
               </Suspense>
             )}
@@ -1458,6 +1477,9 @@ export default function App() {
                   entryHistory={entryHistory}
                   calibration={calibration}
                   onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
+                  fixtures={fixtures}
+                  index={index}
+                  mySquadTeamIdsForMatches={mySquadTeamIds}
                 />
               </Suspense>
             )}
@@ -1482,8 +1504,8 @@ export default function App() {
       </main>
       </div>
 
-      {/* FLOATING ACESFL COPILOT ORB (bottom-20 right-4) */}
-      {!inspectRivalId && (
+      {/* FLOATING ACESFL COPILOT ORB (bottom-20 right-4) — hidden on Leagues & Rival inspect */}
+      {!inspectRivalId && activeTab !== 'leagues' && (
         <button
           type="button"
           onClick={() => {
@@ -1598,6 +1620,15 @@ export default function App() {
               void handleRequestNotificationPermission()
             }}
             onSwitchTeam={() => setShowOnboarding(true)}
+            pitch3d={pitch3d}
+            onChangePitch3d={(v) => {
+              setPitch3d(v)
+              try {
+                localStorage.setItem('acesfl_pitch_mode', v ? '3d' : 'flat')
+              } catch {
+                // storage unavailable
+              }
+            }}
           />
         )}
 
@@ -1663,6 +1694,7 @@ export default function App() {
                 onSelectPlayer={setSelectedPlayer}
                 onOpenShare={() => {}}
                 readOnly
+                pitch3d={pitch3d}
               />
             ) : (
               <div className="rounded-2xl aces-surface-card p-6 text-center text-[12.5px] font-bold">

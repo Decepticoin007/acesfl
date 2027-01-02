@@ -666,7 +666,7 @@ export function availabilityFor(player: any, k: number, deadlineIso?: string, ch
   if (status === 'u' || status === 'n') return 0
   const chance = chanceRaw === undefined ? player.chance_of_playing_next_round : chanceRaw
   let a0: number
-  if (chance != null && Number.isFinite(Number(chance))) {
+  if (chance !== null && Number.isFinite(Number(chance))) {
     a0 = Math.max(0, Math.min(1, Number(chance) / 100))
   } else if (status === 'd') {
     // Doubtful with no chance percentage published: treat as a coin flip.
@@ -980,7 +980,7 @@ export function computeQuantProjections(
       if (isFlagGw) {
         const lineupVal =
           lineupStartMap && lineupStartMap.has(p.id) ? lineupStartMap.get(p.id) : undefined
-        const li = lineupVal != null ? options.lineupInfo?.get(p.id) : undefined
+        const li = lineupVal !== null ? options.lineupInfo?.get(p.id) : undefined
         return estimateMinutesModel(p, {
           completedGws,
           chanceField: flagField,
@@ -1109,7 +1109,7 @@ export function computeQuantProjections(
         const dcMeanIfPlay = defcon90 * (minsInfo.expMinsIfPlay / 90) * oppPressureMult
         const projXdc = minsInfo.pPlay * dcMeanIfPlay
         const pDefcon =
-          defconThresh != null && defconPts > 0 && dcMeanIfPlay > 0
+          defconThresh !== null && defconPts > 0 && dcMeanIfPlay > 0
             ? minsInfo.pPlay * poissonTail(dcMeanIfPlay, defconThresh)
             : 0
         const xDEFCON = pDefcon * defconPts
@@ -1420,7 +1420,7 @@ export function recordOutcome(
       if (mult <= 0) continue
       const meta = snap.playerMeta?.[pick.element]
       const xp = meta?.xp ?? snap.playerXp?.[pick.element]
-      if (xp == null) continue
+      if (xp === null) continue
       const stat = statsMap.get(pick.element)
       if (!stat) continue
       const pos = Number(meta?.pos || 0)
@@ -1506,7 +1506,7 @@ export function readDecisionPlan(gw: number): DecisionPlanSnapshot | null {
   return {
     gw: Number(raw.gw || gw),
     savedAt: String(raw.savedAt || ''),
-    recommendedCaptainId: raw.recommendedCaptainId != null ? Number(raw.recommendedCaptainId) : null,
+    recommendedCaptainId: raw.recommendedCaptainId !== null ? Number(raw.recommendedCaptainId) : null,
     recommendedTransfer:
       raw.recommendedTransfer && Number(raw.recommendedTransfer.inId) > 0
         ? {
@@ -1621,24 +1621,24 @@ export function gradeDecision(params: {
   const actualBase = picks
     .filter((p) => Number(p.effectiveMultiplier ?? p.multiplier ?? 0) > 0)
     .reduce((s, p) => s + pointsOf(p.element), 0)
-  if (optimalBase != null && picks.length) {
+  if (optimalBase !== null && picks.length) {
     benchRegret = Math.max(0, round1(optimalBase - actualBase))
   }
 
   const transferRoi4Gw = readTransferRoi4Gw(plan)
-  if (plan?.recommendedTransfer && transferRoi4Gw == null) {
+  if (plan?.recommendedTransfer && transferRoi4Gw === null) {
     notes.push('Transfer ROI still accumulating (view each GW to record realised points).')
   }
 
   let score = 100 - captainRegret * 2 - benchRegret
-  if (transferRoi4Gw != null) score += Math.max(-15, Math.min(10, transferRoi4Gw * 1.5))
+  if (transferRoi4Gw !== null) score += Math.max(-15, Math.min(10, transferRoi4Gw * 1.5))
   score = Math.round(Math.max(0, Math.min(100, score)) * 10) / 10
   const grade: DecisionGrade['grade'] =
     score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 45 ? 'D' : 'F'
 
   if (captainRegret > 0) notes.push(`Captain regret ${captainRegret} pts vs the recommended captain.`)
   if (benchRegret > 0) notes.push(`Bench regret ${benchRegret} pts left on the bench.`)
-  if (transferRoi4Gw != null) {
+  if (transferRoi4Gw !== null) {
     notes.push(
       `Recommended transfer ROI ${transferRoi4Gw >= 0 ? '+' : ''}${transferRoi4Gw} pts over the graded window.`
     )

@@ -81,7 +81,7 @@ function buildChipBoard(chips: any[], currentGw: number) {
       )
       const event = inSet ? Number(inSet.event) : null
       let status: ChipBoardStatus
-      if (event != null) status = 'used'
+      if (event !== null) status = 'used'
       else if (set === 1) status = currentGw <= SET_1_END ? 'available' : 'expired'
       else status = currentGw > SET_1_END ? 'available' : 'locked'
       return { name, label: formatChip(name), fullName: formatChipName(name), event, status }
@@ -146,7 +146,7 @@ export function analyzeRivalIntel(params: {
   const hitsTaken = historyCurrent.reduce((s, h) => s + hitsForHistoryRow(h), 0)
 
   const chips = [...(rivalHistory?.chips || [])]
-    .filter((c: any) => c?.name && c?.event != null)
+    .filter((c: any) => c?.name && c?.event !== null)
     .sort((a: any, b: any) => Number(a.event) - Number(b.event))
   const chipTimeline: RivalChipEvent[] = chips.map((c: any) => ({
     name: c.name,
@@ -161,7 +161,7 @@ export function analyzeRivalIntel(params: {
   const gwHitMap = new Map<number, number>()
   const gwChipMap = new Map<number, string>()
   for (const h of historyCurrent) {
-    if (h.event_transfers_cost != null && Number(h.event_transfers_cost) < 0) {
+    if (h.event_transfers_cost !== null && Number(h.event_transfers_cost) < 0) {
       gwHitMap.set(Number(h.event), hitsForHistoryRow(h))
     }
   }
@@ -221,7 +221,7 @@ export function analyzeRivalIntel(params: {
       addCandidate(pk.element, pl.web_name, pl.news || 'Injured / suspended — forced sell', 'high', xp)
       continue
     }
-    if (status === 'd' || (chance != null && chance <= 50)) {
+    if (status === 'd' || (chance !== null && chance <= 50)) {
       addCandidate(
         pk.element,
         pl.web_name,
@@ -237,7 +237,7 @@ export function analyzeRivalIntel(params: {
         .map(Number)
         .sort((a, b) => a - b)
       const nextGw = fixtureGws[0]
-      if (nextGw != null && (proj.gwFixtures[nextGw] || []).length === 0) {
+      if (nextGw !== null && (proj.gwFixtures[nextGw] || []).length === 0) {
         addCandidate(pk.element, pl.web_name, `Blank in GW${nextGw} — no fixture`, 'medium', xp)
         continue
       }
@@ -318,7 +318,7 @@ export function buildCaptainPoll(params: {
 
   const xpFor = (id: number) => {
     const gwProj = gwProjections?.byPlayer?.get(id)?.gwScores?.[gw]
-    if (gwProj != null) return gwProj
+    if (gwProj !== null) return gwProj
     // Fall back to the closest gameweek with a known score for this player,
     // so my squad candidates are not silently ranked last.
     const fallbackProj = gwProjections?.byPlayer?.get(id) || projections?.byPlayer?.get(id)

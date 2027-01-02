@@ -12,7 +12,7 @@ const SAMPLE_TEAMS = [
   { id: '54837', label: 'Overall #19' },
 ]
 
-const TEAM_ID_RE = /^[1-9]\d{0,8}$/
+const TEAM_ID_RE = /^[1-9]\d{0,9}$/
 
 /**
  * Extracts the numeric FPL Team ID from anything a manager might paste:
@@ -68,7 +68,7 @@ export function OnboardingView({
   const cleanId = teamIdInput.trim()
   const lookupValid = TEAM_ID_RE.test(cleanId)
   const verified = Boolean(
-    previewEntry && String(previewEntry.id ?? '') === cleanId && !lookingUp
+    previewEntry && String(previewEntry.id) === cleanId && !lookingUp
   )
 
   const handleInputChange = (value: string) => {

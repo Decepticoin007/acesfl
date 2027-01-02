@@ -21,7 +21,7 @@ function allowedOfficialPhotoUrl(photo?: string): string | null {
 export function getPlayerPhotoUrls(photo?: string, code?: number): string[] {
   const directUrl = allowedOfficialPhotoUrl(photo)
   const photoId = photo?.match(/(?:^|\/)p?(\d+)\.(?:jpe?g|png)(?:$|[?#])/i)?.[1]
-  const id = photoId || (code != null ? String(code) : '')
+  const id = photoId || (code !== undefined && code !== null ? String(code) : '')
   if (!id) return directUrl ? [directUrl] : []
 
   const base = 'https://resources.premierleague.com/premierleague/photos/players'

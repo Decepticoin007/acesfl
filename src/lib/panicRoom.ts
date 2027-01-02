@@ -20,7 +20,7 @@ function isUnavailable(player: any): boolean {
   const status = String(player.status || 'a').toLowerCase()
   if (UNAVAILABLE_STATUSES.has(status)) return true
   const chance = player.chance_of_playing_next_round
-  return chance != null && chance !== '' && Number(chance) === 0
+  return chance !== null && chance !== '' && Number(chance) === 0
 }
 
 export function computePanicRoomAlerts(params: {
@@ -49,7 +49,7 @@ export function computePanicRoomAlerts(params: {
     const status = String(pk.player.status || 'a').toLowerCase()
     const isDoubtful = status === 'd'
     const isUnavailable = ['i', 's', 'u'].includes(status)
-    const lowChance = chance != null && chance !== '' && Number(chance) <= 50
+    const lowChance = chance !== null && chance !== '' && Number(chance) <= 50
 
     // Critical if: unavailable (i/s/u) OR low chance (<=50%) AND not just doubtful
     // Doubtful (d) is always 'watch' regardless of chance percentage
@@ -101,7 +101,7 @@ export function computePanicRoomAlerts(params: {
     const chance = pl.chance_of_playing_next_round
     const flagged =
       [...UNAVAILABLE_STATUSES].includes(String(pl.status || 'a').toLowerCase()) ||
-      (chance != null && chance !== '' && Number(chance) < 75) ||
+      (chance !== null && chance !== '' && Number(chance) < 75) ||
       (lp && lp.startProb < 70)
     if (!flagged) continue
     // M20: pick a cover that actually matches the position and is available.
@@ -184,7 +184,7 @@ export function computePanicRoomAlerts(params: {
       category: 'PRICE DROP',
       title: `${f.web_name} (${formatPrice(f.now_cost)}) — ${f.rawProgress.toFixed(0)}% Drop Target`,
       detail:
-        f.fallProb != null
+        f.fallProb !== null
           ? `${f.fallProb}% estimated drop chance tonight. Inspect replacement value.`
           : 'Heavy net transfers out risk a -£0.1m fall tonight. Inspect replacement value.',
       severity: imminent ? 'critical' : 'warning',

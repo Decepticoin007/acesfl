@@ -94,7 +94,7 @@ export function computeAdaptiveFdrMatrix(
   const teams = bootstrap?.teams || []
   const teamsMap = new Map<number, any>(teams.map((t: any) => [t.id, t]))
   // H7: gameweeks with zero fixtures are skipped (not marked as all-blank).
-  const scheduledGw = new Set((allFixtures || []).map((f) => f?.event).filter((e) => e != null))
+  const scheduledGw = new Set((allFixtures || []).map((f) => f?.event).filter((e) => e !== null))
   const gws: number[] = []
   for (let g = startGw; g < startGw + horizon && g <= 38; g++) {
     if (scheduledGw.has(g)) gws.push(g)
@@ -192,8 +192,8 @@ export function computeAdaptiveFdrMatrix(
   })
 
   rows.sort((a, b) => {
-    if (a.avgOverall == null) return b.avgOverall == null ? 0 : 1
-    if (b.avgOverall == null) return -1
+    if (a.avgOverall === null) return b.avgOverall === null ? 0 : 1
+    if (b.avgOverall === null) return -1
     return a.avgOverall - b.avgOverall
   })
   return { gws, rows }
@@ -301,7 +301,7 @@ export function scanBgwDgwRoadmap(
   roadmap: ChipRoadmapEvent[]
 } {
   const teams = bootstrap?.teams || []
-  const unscheduledCount = (allFixtures || []).filter((f: any) => f.event == null).length
+  const unscheduledCount = (allFixtures || []).filter((f: any) => f.event === null).length
 
   const avail = new Set<string>(chipStatus?.available || [])
   const roadmap: ChipRoadmapEvent[] = []

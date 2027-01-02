@@ -3,7 +3,6 @@ import { Capacitor } from '@capacitor/core'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { Share } from '@capacitor/share'
-import { Filesystem, Directory } from '@capacitor/filesystem'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import {
   buildDeadlineNotificationPlan,

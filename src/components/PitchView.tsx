@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, Box, Copy, Pin, Share2, Star, Trophy } from 'lucide-react'
+import { ArrowLeftRight, Copy, Share2, Star, Trophy } from 'lucide-react'
 import { solveRetrospectiveHindsight, computeSeasonHindsightSummary } from '../lib/optimalLineup'
 import type { PlayerProjection } from '../lib/quantEngine'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -18,12 +18,12 @@ interface PitchViewProps {
   onSelectPlayer: (pick: any) => void
   onOpenShare: (variant: 'brag' | 'hindsight') => void
   readOnly?: boolean
-  rivalSquad?: any | null
-  acesBotPicks?: any[] | null
-  acesBotBench?: any[] | null
+  _rivalSquad?: any | null
+  _acesBotPicks?: any[] | null
+  _acesBotBench?: any[] | null
   metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
-  pinnedFixtures?: any[]
   acesBotScorecard?: any | null
+  pitch3d?: boolean
 }
 
 export type PitchMetric = 'live' | 'eo' | 'xp' | 'fdr' | 'price'
@@ -251,8 +251,6 @@ function PitchRow({
   )
 }
 
-const PITCH_MODE_KEY = 'acesfl_pitch_mode'
-
 export function PitchView({
   squad,
   gw,
@@ -266,25 +264,18 @@ export function PitchView({
   onSelectPlayer,
   onOpenShare,
   readOnly = false,
-  rivalSquad = null,
-  acesBotPicks = null,
-  acesBotBench = null,
+  _rivalSquad = null,
+  _acesBotPicks = null,
+  _acesBotBench = null,
   metricByPlayer,
-  pinnedFixtures = [],
   acesBotScorecard = null,
+  pitch3d = false,
 }: PitchViewProps) {
   const [subTab, setSubTab] = useState<
-    'your_xi' | 'optimal_xi' | 'rival_xi' | 'combined_xi' | 'acesbot_xi' | 'list'
+    'your_xi' | 'optimal_xi' | 'list'
   >('your_xi')
   const [showBpsFeed, setShowBpsFeed] = useState(false)
   const [metric, setMetric] = useState<PitchMetric>('live')
-  const [pitch3d, setPitch3d] = useState(() => {
-    try {
-      return localStorage.getItem(PITCH_MODE_KEY) === '3d'
-    } catch {
-      return false
-    }
-  })
   const [copied, setCopied] = useState(false)
 
   if (!squad) return null
@@ -294,10 +285,6 @@ export function PitchView({
   const isOptimal = subTab === 'optimal_xi'
   const optimalCaptainId = hindsight?.optimalCaptain?.element ?? null
   const optimalCaptainMult = squad.activeChip === '3xc' ? 3 : 2
-
-  const isRival = subTab === 'rival_xi' && !!rivalSquad?.starters?.length
-  const isAcesBot = subTab === 'acesbot_xi' && !!acesBotPicks?.length
-  const isCombined = subTab === 'combined_xi' && !!rivalSquad?.starters?.length
 
   // In Optimal XI mode the armband moves to the best scoring player and the
   // displayed scores reflect that captain doubling (or trebling under Triple Captain).
@@ -315,10 +302,6 @@ export function PitchView({
             effectiveMultiplier: isCap ? optimalCaptainMult : 1,
           }
         })
-      : isAcesBot
-      ? acesBotPicks
-      : isRival
-      ? rivalSquad.starters
       : squad.starters
   const displayBench =
     isOptimal && hindsight
@@ -331,10 +314,6 @@ export function PitchView({
           autoSubOut: false,
           effectiveMultiplier: 0,
         }))
-      : isAcesBot
-      ? acesBotBench || []
-      : isRival
-      ? rivalSquad.bench || []
       : squad.bench
 
   const metricFor = (pick: any): string | null => {
@@ -365,7 +344,7 @@ export function PitchView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pill Bar + Bench Regret + Share Brag Card */}
+      {/* Sub-Pill Bar: My XI | Optimal XI | List + Bench Regret + Share Brag Card */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="group"
@@ -374,9 +353,6 @@ export function PitchView({
         >
           {[
             { id: 'your_xi', label: 'My XI' },
-            ...(rivalSquad?.starters?.length ? [{ id: 'rival_xi', label: 'Rival XI' }] : []),
-            ...(rivalSquad?.starters?.length ? [{ id: 'combined_xi', label: 'Combined' }] : []),
-            ...(acesBotPicks?.length ? [{ id: 'acesbot_xi', label: 'AcesBot XI' }] : []),
             { id: 'optimal_xi', label: 'Optimal XI' },
             { id: 'list', label: 'List' },
           ].map((t) => {
@@ -468,106 +444,47 @@ export function PitchView({
         </div>
       </div>
 
-      {/* Pinned Match Cards: fixtures involving your captain/rival captains */}
-      {pinnedFixtures.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5" aria-label="Pinned matches">
-          {pinnedFixtures.slice(0, 6).map((fx: any) => {
-            const hShort = index.teams.get(fx.team_h)?.short_name || '?'
-            const aShort = index.teams.get(fx.team_a)?.short_name || '?'
-            const live = fx.started && !fx.finished && !fx.finished_provisional
-            const done = fx.finished || fx.finished_provisional
-            const ko = fx.kickoff_time
-              ? new Date(fx.kickoff_time).toLocaleString('en-GB', {
-                  day: 'numeric',
-                  month: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : 'TBC'
+      {/* Pitch Metric Selector Pill Bar */}
+      {subTab !== 'list' && (
+        <div
+          role="group"
+          aria-label="Pitch metric"
+          className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5 overflow-x-auto no-scrollbar max-w-full"
+        >
+          {(
+            [
+              { id: 'live', label: 'Live Pts' },
+              { id: 'eo', label: 'EO %' },
+              { id: 'xp', label: 'xP' },
+              { id: 'fdr', label: 'FDR' },
+              { id: 'price', label: 'Price Δ' },
+            ] as Array<{ id: PitchMetric; label: string }>
+          ).map((t) => {
+            const active = metric === t.id
             return (
-              <div
-                key={fx.id}
-                className="shrink-0 rounded-xl aces-surface-card px-3 py-2 flex items-center gap-2 min-w-[168px]"
+              <button
+                key={t.id}
+                aria-pressed={active}
+                type="button"
+                onClick={() => {
+                  hapticTap()
+                  setMetric(t.id)
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
+                    : 'text-[var(--aces-text-muted)]'
+                }`}
               >
-                <Pin size={12} className="text-[#F59E0B] fill-[#F59E0B] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[12px] font-extrabold truncate">
-                    {hShort} {done || live ? `${fx.team_h_score ?? 0}-${fx.team_a_score ?? 0}` : 'vs'} {aShort}
-                  </div>
-                  <div className="text-[10px] font-mono font-bold text-[var(--aces-text-muted)] tabular-nums">
-                    {done ? 'FT' : live ? `${fx.minutes}' LIVE` : ko}
-                  </div>
-                </div>
-              </div>
+                {t.label}
+              </button>
             )
           })}
         </div>
       )}
 
-      {/* Pitch View-Selector Pill Bar + Flat/3D toggle */}
-      {subTab !== 'list' && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="group"
-            aria-label="Pitch metric"
-            className="inline-flex items-center p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-0.5 overflow-x-auto no-scrollbar max-w-full"
-          >
-            {(
-              [
-                { id: 'live', label: 'Live Pts' },
-                { id: 'eo', label: 'EO %' },
-                { id: 'xp', label: 'xP' },
-                { id: 'fdr', label: 'FDR' },
-                { id: 'price', label: 'Price Δ' },
-              ] as Array<{ id: PitchMetric; label: string }>
-            ).map((t) => {
-              const active = metric === t.id
-              return (
-                <button
-                  key={t.id}
-                  aria-pressed={active}
-                  type="button"
-                  onClick={() => {
-                    hapticTap()
-                    setMetric(t.id)
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[var(--aces-header-start)] text-[#00FF87] shadow-sm'
-                      : 'text-[var(--aces-text-muted)]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              )
-            })}
-          </div>
-          <button
-            type="button"
-            aria-pressed={pitch3d}
-            onClick={() => {
-              hapticTap()
-              const next = !pitch3d
-              setPitch3d(next)
-              try {
-                localStorage.setItem(PITCH_MODE_KEY, next ? '3d' : 'flat')
-              } catch {
-                // storage unavailable
-              }
-            }}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
-              pitch3d
-                ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
-                : 'aces-surface-card text-[var(--aces-text-muted)]'
-            }`}
-          >
-            <Box size={12} /> {pitch3d ? '3D Pitch' : 'Flat Pitch'}
-          </button>
-        </div>
-      )}
-
-      {/* AcesBot scorecard banner */}
-      {subTab === 'acesbot_xi' && acesBotScorecard && (
+      {/* AcesBot scorecard banner (shows when AcesBot data available) */}
+      {acesBotScorecard && (
         <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 shadow-lg border border-[#04F5FF]/40 flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[13px] font-extrabold">AcesBot Virtual Manager — Beat the Bot</span>
@@ -663,51 +580,10 @@ export function PitchView({
             className="relative z-10 px-2 pt-2 pb-2 flex flex-col gap-2"
             style={pitch3d ? { transformStyle: 'preserve-3d' } : undefined}
           >
-            {isCombined ? (
-              <>
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/90">You</span>
-                  <span className="font-mono text-[10px] font-bold text-[#00FF87] tabular-nums">
-                    {squad.netPoints} pts
-                  </span>
-                </div>
-                {([gks, defs, mids, fwds] as any[][]).map((row, i) => (
-                  <PitchRow
-                    key={`mine-${i}`}
-                    players={row}
-                    index={index}
-                    onSelect={onSelectPlayer}
-                    highlightOptimal={false}
-                    metricFor={metricFor}
-                    pitch3d={pitch3d}
-                  />
-                ))}
-                <div className="flex items-center justify-between px-0.5 pt-1 border-t border-white/30">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/90">Rival</span>
-                  <span className="font-mono text-[10px] font-bold text-[#04F5FF] tabular-nums">
-                    {rivalSquad.netPoints} pts
-                  </span>
-                </div>
-                {([1, 2, 3, 4] as number[]).map((pos) => (
-                  <PitchRow
-                    key={`rival-${pos}`}
-                    players={(rivalSquad.starters || []).filter((p: any) => p.player.element_type === pos)}
-                    index={index}
-                    onSelect={onSelectPlayer}
-                    highlightOptimal={false}
-                    metricFor={metricFor}
-                    pitch3d={pitch3d}
-                  />
-                ))}
-              </>
-            ) : (
-              <>
-                <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-                <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-                <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-                <PitchRow players={fwds} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
-              </>
-            )}
+            <PitchRow players={gks} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
+            <PitchRow players={defs} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
+            <PitchRow players={mids} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
+            <PitchRow players={fwds} index={index} onSelect={onSelectPlayer} highlightOptimal={isOptimal} metricFor={metricFor} pitch3d={pitch3d} />
           </div>
 
           {/* Frosted Bench Strip */}

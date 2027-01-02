@@ -94,7 +94,7 @@ export function readLastKnownGoodSnapshot(name, now = Date.now()) {
     !Number.isFinite(Number(snapshot.savedAt)) ||
     age < 0 ||
     age > SNAPSHOT_MAX_AGE_MS ||
-    snapshot.data == null
+    snapshot.data === null
   ) {
     try {
       localStorage.removeItem(key)
@@ -322,7 +322,7 @@ export const fplApi = {
     // M11: bound the cache (LRU; oldest entries dropped).
     if (elementSummaryCache.size >= 200) {
       const oldest = elementSummaryCache.keys().next().value
-      if (oldest != null) elementSummaryCache.delete(oldest)
+      if (oldest !== null) elementSummaryCache.delete(oldest)
     }
     return data
   },

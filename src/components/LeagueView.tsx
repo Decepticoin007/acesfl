@@ -5,6 +5,7 @@ import { analyzeRivalIntel, buildCaptainPoll, type RivalSpyIntel } from '../lib/
 import type { PlayerProjection } from '../lib/quantEngine'
 import { CHIP_ORDER, formatChip, formatChipName } from '../utils/clubColors'
 import { PlayerAvatar } from './PlayerAvatar'
+import { PitchView } from './PitchView'
 import { hapticTap } from '../lib/capacitorBridge'
 
 interface LeagueViewProps {
@@ -26,8 +27,10 @@ interface LeagueViewProps {
   targetMeta: { goalLabel: string; label: string; pct: number }
   onOpenPodiumShare: () => void
   onInspectTeam: (id: string) => void
-  pinnedLeagueId?: string
+  pinnedLeagueIds?: string[]
   onTogglePinLeague?: (id: string) => void
+  liveEngineOut?: { provBonusByFixture: Map<number, Map<number, number>>; statsMap: Map<number, any> }
+  fixtures?: any[]
 }
 
 export function LeagueView({
@@ -49,8 +52,10 @@ export function LeagueView({
   targetMeta,
   onOpenPodiumShare,
   onInspectTeam,
-  pinnedLeagueId = '',
+  pinnedLeagueIds = [],
   onTogglePinLeague,
+  liveEngineOut,
+  fixtures = [],
 }: LeagueViewProps) {
   const [subTab, setSubTab] = useState<'standings' | 'rival_spy' | 'captain_poll'>('standings')
   const [customLeagueId, setCustomLeagueId] = useState('')
@@ -182,24 +187,26 @@ export function LeagueView({
         </button>
       </div>
 
-      {/* Pin/star the primary league — auto mode targets its #1 */}
+      {/* Pin/star the primary league — auto mode targets its #1 (first pinned) */}
       {onTogglePinLeague && (
         <div className="flex items-center justify-between gap-2 -mt-1">
           <span className="text-[10.5px] font-bold text-[var(--aces-text-muted)]">
-            {String(activeLeagueId) === String(pinnedLeagueId)
-              ? 'Primary league pinned — Auto mode targets this league’s #1.'
-              : 'Pin this league as primary to target it in Auto mode.'}
+            {pinnedLeagueIds.includes(String(activeLeagueId))
+              ? pinnedLeagueIds[0] === String(activeLeagueId)
+                ? 'Primary league pinned — Auto mode targets this league’s #1.'
+                : 'Pinned league — Auto mode targets the first pinned league’s #1.'
+              : 'Pin this league to target it in Auto mode.'}
           </span>
           <button
             type="button"
-            aria-pressed={String(activeLeagueId) === String(pinnedLeagueId)}
-            aria-label={String(activeLeagueId) === String(pinnedLeagueId) ? 'Unpin primary league' : 'Pin as primary league'}
+            aria-pressed={pinnedLeagueIds.includes(String(activeLeagueId))}
+            aria-label={pinnedLeagueIds.includes(String(activeLeagueId)) ? 'Unpin league' : 'Pin league'}
             onClick={() => {
               hapticTap()
               onTogglePinLeague(String(activeLeagueId))
             }}
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-extrabold border shrink-0 cursor-pointer transition-colors ${
-              String(activeLeagueId) === String(pinnedLeagueId)
+              pinnedLeagueIds.includes(String(activeLeagueId))
                 ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#320042]'
                 : 'aces-surface-card text-[var(--aces-text-muted)]'
             }`}
@@ -207,10 +214,14 @@ export function LeagueView({
             <Star
               size={12}
               className={
-                String(activeLeagueId) === String(pinnedLeagueId) ? 'fill-[#F59E0B] text-[#F59E0B]' : ''
+                pinnedLeagueIds.includes(String(activeLeagueId)) ? 'fill-[#F59E0B] text-[#F59E0B]' : ''
               }
             />
-            {String(activeLeagueId) === String(pinnedLeagueId) ? 'Pinned' : 'Pin'}
+            {pinnedLeagueIds.includes(String(activeLeagueId))
+              ? pinnedLeagueIds[0] === String(activeLeagueId)
+                ? 'Primary'
+                : 'Pinned'
+              : 'Pin'}
           </button>
         </div>
       )}
@@ -374,90 +385,131 @@ export function LeagueView({
                   return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name)
                 })
 
+                const isSelected = String(row.entry) === selectedRivalId
                 return (
-                  <div
-                    key={row.entry}
-                    onClick={() => {
-                      hapticTap()
-                      setSelectedRivalId(String(row.entry))
-                      setSubTab('rival_spy')
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${row.entry_name || `Rival #${row.entry}`} — open in Rival Spy`}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
+                  <>
+                    <div
+                      key={row.entry}
+                      onClick={() => {
                         hapticTap()
-                        setSelectedRivalId(String(row.entry))
-                        setSubTab('rival_spy')
-                      }
-                    }}
-                    className={`grid grid-cols-12 items-center px-3 py-2.5 cursor-pointer transition-colors ${
-                      isMe
-                        ? 'bg-[#00FF87]/18 border-l-4 border-[#006D36] dark:border-[#00FF87]'
-                        : 'hover:bg-[var(--aces-pill-bg)]/45'
-                    }`}
-                  >
-                    <div className="col-span-2 flex items-center gap-1">
-                      <span className="font-mono text-[13px] font-extrabold tabular-nums">
-                        {row.liveRank}
-                      </span>
-                      {rankDelta > 0 ? (
-                        <span className="text-[10px] font-bold text-[#006D36] dark:text-[#00FF87]">▲</span>
-                      ) : rankDelta < 0 ? (
-                        <span className="text-[10px] font-bold text-[#FF2882]">▼</span>
-                      ) : (
-                        <span className="w-1.5 h-1.5 rounded-full bg-current opacity-30" />
-                      )}
-                    </div>
-
-                    <div className="col-span-6 min-w-0 pr-1">
-                      <div className="flex items-center gap-1">
-                        <span className="text-[12.5px] font-extrabold truncate">
-                          {row.entry_name} {isMe ? '(You)' : ''}
+                        setSelectedRivalId(isSelected ? '' : String(row.entry))
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${row.entry_name || `Rival #${row.entry}`} — ${isSelected ? 'collapse' : 'expand'} rival pitch`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          hapticTap()
+                          setSelectedRivalId(isSelected ? '' : String(row.entry))
+                        }
+                      }}
+                      className={`grid grid-cols-12 items-center px-3 py-2.5 cursor-pointer transition-colors ${
+                        isMe
+                          ? 'bg-[#00FF87]/18 border-l-4 border-[#006D36] dark:border-[#00FF87]'
+                          : isSelected
+                          ? 'bg-[#04F5FF]/10 border-l-4 border-[#04F5FF]'
+                          : 'hover:bg-[var(--aces-pill-bg)]/45'
+                      }`}
+                    >
+                      <div className="col-span-2 flex items-center gap-1">
+                        <span className="font-mono text-[13px] font-extrabold tabular-nums">
+                          {row.liveRank}
                         </span>
-                        {hit > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#FF2882]/15 text-[#FF2882] font-mono text-[9.5px] font-bold shrink-0">
-                            -{hit}
-                          </span>
+                        {rankDelta > 0 ? (
+                          <span className="text-[10px] font-bold text-[#006D36] dark:text-[#00FF87]">▲</span>
+                        ) : rankDelta < 0 ? (
+                          <span className="text-[10px] font-bold text-[#FF2882]">▼</span>
+                        ) : (
+                          <span className="w-1.5 h-1.5 rounded-full bg-current opacity-30" />
                         )}
                       </div>
-                      <div className="text-[10.5px] opacity-70 truncate">
-                        {row.player_name} • {capName} (C)
-                      </div>
-                      {(chip || usedChipRows.length > 0) && (
-                        <div className="flex items-center gap-1 flex-wrap mt-1">
-                          {chip && (
-                            <span
-                              title={`Active now: ${formatChipName(activeChipName)}`}
-                              className="px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#22002E] font-mono text-[9px] font-bold shrink-0"
-                            >
-                              {chip}
+
+                      <div className="col-span-6 min-w-0 pr-1">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[12.5px] font-extrabold truncate">
+                            {row.entry_name} {isMe ? '(You)' : ''}
+                          </span>
+                          {hit > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#FF2882]/15 text-[#FF2882] font-mono text-[9.5px] font-bold shrink-0">
+                              -{hit}
                             </span>
                           )}
-                          {usedChipRows.map((c) => (
-                            <span
-                              key={c.name}
-                              title={`${formatChipName(c.name)}${
-                                c.events.length ? ` — used GW${c.events.join(', GW')}` : ' — used'
-                              }`}
-                              className="px-1.5 py-0.5 rounded border border-[var(--aces-card-border)] bg-[var(--aces-pill-bg)] text-[var(--aces-text-muted)] font-mono text-[9px] font-bold line-through shrink-0"
-                            >
-                              {formatChip(c.name)}
-                            </span>
-                          ))}
                         </div>
-                      )}
-                    </div>
+                        <div className="text-[10.5px] opacity-70 truncate">
+                          {row.player_name} • {capName} (C)
+                        </div>
+                        {(chip || usedChipRows.length > 0) && (
+                          <div className="flex items-center gap-1 flex-wrap mt-1">
+                            {chip && (
+                              <span
+                                title={`Active now: ${formatChipName(activeChipName)}`}
+                                className="px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#22002E] font-mono text-[9px] font-bold shrink-0"
+                              >
+                                {chip}
+                              </span>
+                            )}
+                            {usedChipRows.map((c) => (
+                              <span
+                                key={c.name}
+                                title={`${formatChipName(c.name)}${
+                                  c.events.length ? ` — used GW${c.events.join(', GW')}` : ' — used'
+                                }`}
+                                className="px-1.5 py-0.5 rounded border border-[var(--aces-card-border)] bg-[var(--aces-pill-bg)] text-[var(--aces-text-muted)] font-mono text-[9px] font-bold line-through shrink-0"
+                              >
+                                {formatChip(c.name)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
-                    <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
-                      {row.squad?.netPoints ?? row.event_total ?? 0}
-                    </span>
-                    <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
-                      {row.liveTotal}
-                    </span>
-                  </div>
+                      <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
+                        {row.squad?.netPoints ?? row.event_total ?? 0}
+                      </span>
+                      <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
+                        {row.liveTotal}
+                      </span>
+                    </div>
+                    {isSelected && row.squad?.starters?.length && (
+                      <div
+                        key={`${row.entry}-pitch`}
+                        className="col-span-12 border-t border-[var(--aces-card-border)] bg-[var(--aces-pill-bg)]/30 px-3 py-3"
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[11px] font-extrabold text-[#04F5FF]">
+                            {row.entry_name} — Live Pitch
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              hapticTap()
+                              setSelectedRivalId('')
+                            }}
+                            className="text-[10px] font-bold text-[var(--aces-text-muted)] hover:text-[#FF2882]"
+                          >
+                            Close pitch
+                          </button>
+                        </div>
+                        <PitchView
+                          squad={row.squad}
+                          gw={gw}
+                          index={index}
+                          projections={projections}
+                          fixtures={fixtures}
+                          provBonusByFixture={liveEngineOut?.provBonusByFixture || new Map()}
+                          statsMap={liveEngineOut?.statsMap || new Map()}
+                          insights={[]}
+                          entryHistory={null}
+                          onSelectPlayer={() => {}}
+                          onOpenShare={() => {}}
+                          readOnly
+                          pitch3d={false}
+                        />
+                      </div>
+                    )}
+                  </>
                 )
               })}
             </div>

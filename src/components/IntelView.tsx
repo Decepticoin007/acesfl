@@ -1,6 +1,6 @@
 import type { CalibrationLog, PositionCalibrationRow } from '../lib/quantEngine'
 import { useMemo, useState } from 'react'
-import { Award, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
+import { Award, Pin, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react'
 import { computeCareerStats } from '../lib/careerStats'
 import {
   computeSquadFixtureExposure,
@@ -25,6 +25,9 @@ interface IntelViewProps {
     byPosition?: PositionCalibrationRow[]
   }
   onOpenCareerShare: () => void
+  fixtures?: any[]
+  index?: { players: Map<number, any>; teams: Map<number, any> }
+  mySquadTeamIdsForMatches?: number[]
 }
 
 function getFdrBg(val: number): string {
@@ -44,8 +47,11 @@ export function IntelView({
   entryHistory,
   calibration,
   onOpenCareerShare,
+  fixtures = [],
+  index,
+  mySquadTeamIdsForMatches = [],
 }: IntelViewProps) {
-  const [subTab, setSubTab] = useState<'afdr' | 'prices' | 'career'>('afdr')
+  const [subTab, setSubTab] = useState<'afdr' | 'prices' | 'career' | 'matches'>('afdr')
   const [fdrMode, setFdrMode] = useState<FdrMetricMode>('overall')
   const [myTeamsOnly, setMyTeamsOnly] = useState(false)
   const [priceTab, setPriceTab] = useState<'risers' | 'fallers' | 'changed'>('risers')
@@ -65,16 +71,17 @@ export function IntelView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pills: aFDR Ticker | Prices | Career & Proof */}
+      {/* Sub-Pills: aFDR Ticker | Prices | Career & Proof | Match Scores */}
       <div
         role="group"
         aria-label="Intel sub-views"
-        className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
+        className="grid grid-cols-4 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
         {[
           { id: 'afdr', label: 'aFDR Ticker' },
           { id: 'prices', label: 'Prices' },
           { id: 'career', label: 'Career & Proof' },
+          { id: 'matches', label: 'Match Scores' },
         ].map((t) => {
           const active = subTab === t.id
           return (
@@ -534,6 +541,68 @@ export function IntelView({
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {/* MATCH SCORES */}
+      {subTab === 'matches' && (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[12.5px] font-extrabold flex items-center gap-1.5">
+              <Pin size={13} className="text-[#F59E0B]" />
+              Pinned Match Cards
+            </h2>
+          </div>
+          {fixtures.length === 0 ? (
+            <div className="rounded-2xl aces-surface-card p-6 text-center text-[12.5px] font-bold">
+              No fixtures available.
+            </div>
+          ) : (
+            <>
+              <p className="text-[10.5px] opacity-70">
+                Fixtures involving your players&apos; teams.
+              </p>
+              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5" aria-label="Pinned matches">
+                {fixtures
+                  .filter((fx: any) =>
+                    mySquadTeamIdsForMatches.length === 0 ||
+                    mySquadTeamIdsForMatches.includes(fx.team_h) ||
+                    mySquadTeamIdsForMatches.includes(fx.team_a)
+                  )
+                  .slice(0, 6)
+                  .map((fx: any) => {
+                    const hShort = index?.teams?.get(fx.team_h)?.short_name || '?'
+                    const aShort = index?.teams?.get(fx.team_a)?.short_name || '?'
+                    const live = fx.started && !fx.finished && !fx.finished_provisional
+                    const done = fx.finished || fx.finished_provisional
+                    const ko = fx.kickoff_time
+                      ? new Date(fx.kickoff_time).toLocaleString('en-GB', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'TBC'
+                    return (
+                      <div
+                        key={fx.id}
+                        className="shrink-0 rounded-xl aces-surface-card px-3 py-2 flex items-center gap-2 min-w-[168px]"
+                      >
+                        <Pin size={12} className="text-[#F59E0B] fill-[#F59E0B] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-extrabold truncate">
+                            {hShort} {done || live ? `${fx.team_h_score ?? 0}-${fx.team_a_score ?? 0}` : 'vs'} {aShort}
+                          </div>
+                          <div className="text-[10px] font-mono font-bold text-[var(--aces-text-muted)] tabular-nums">
+                            {done ? 'FT' : live ? `${fx.minutes}' LIVE` : ko}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

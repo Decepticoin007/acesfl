@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
-  Box,
   CheckCircle2,
   Clock,
   GitCompare,
@@ -67,6 +66,7 @@ interface PlannerViewProps {
   onClearModeOverride?: () => void
   rotationPairings?: RotationPairRow[]
   decisionGrade?: any | null
+  pitch3d?: boolean
 }
 
 function verdictTone(verdict: PlannerActionCard['verdict']): string {
@@ -217,18 +217,12 @@ export function PlannerView({
   onClearModeOverride,
   rotationPairings = [],
   decisionGrade = null,
+  pitch3d = false,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
   const [selectedClubId, setSelectedClubId] = useState<number | null>(null)
   const [showDoubleMoves, setShowDoubleMoves] = useState(false)
-  const [planner3d, setPlanner3d] = useState(() => {
-    try {
-      return localStorage.getItem('acesfl_pitch_mode') === '3d'
-    } catch {
-      return false
-    }
-  })
 
   const planGw = optResult?.gws?.[0] || projections?.gws?.[0] || 1
   const bestLineup = useMemo(
@@ -537,27 +531,6 @@ export function PlannerView({
               </div>
               <span className="flex items-center gap-1.5">
                 <span className="font-mono text-[11px] font-bold text-[#04F5FF]">{bestLineup.formation}</span>
-                <button
-                  type="button"
-                  aria-pressed={planner3d}
-                  onClick={() => {
-                    hapticTap()
-                    const next = !planner3d
-                    setPlanner3d(next)
-                    try {
-                      localStorage.setItem('acesfl_pitch_mode', next ? '3d' : 'flat')
-                    } catch {
-                      // storage unavailable
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-extrabold cursor-pointer border ${
-                    planner3d
-                      ? 'bg-[#00FF87] text-[#22002E] border-[#00FF87]'
-                      : 'bg-white/10 text-white/85 border-white/25'
-                  }`}
-                >
-                  <Box size={11} /> {planner3d ? '3D' : 'Flat'}
-                </button>
               </span>
             </div>
 
@@ -597,16 +570,16 @@ export function PlannerView({
               <section
                 aria-label="Planner AI Best-XI pitch"
                 className={`relative rounded-2xl border border-white/30 shadow-lg overflow-hidden ${
-                  planner3d ? 'aces-pitch-scene' : ''
+                  pitch3d ? 'aces-pitch-scene' : ''
                 }`}
               >
                 <div
                   aria-hidden="true"
-                  className={`absolute inset-0 fpl-pitch-stripes ${planner3d ? 'aces-pitch-grass-3d' : ''}`}
+                  className={`absolute inset-0 fpl-pitch-stripes ${pitch3d ? 'aces-pitch-grass-3d' : ''}`}
                 />
                 <div
                   className="relative z-10 px-2 py-2 flex flex-col gap-2"
-                  style={planner3d ? { transformStyle: 'preserve-3d' } : undefined}
+                  style={pitch3d ? { transformStyle: 'preserve-3d' } : undefined}
                 >
                   {([1, 2, 3, 4] as number[]).map((pos) => {
                     const row = bestLineup.xi.filter((r) => r.player.element_type === pos)
@@ -617,7 +590,7 @@ export function PlannerView({
                           const isCap = bestLineup.captain?.id === r.id
                           return (
                             <div key={r.id} className="pitch-card-slot flex flex-col items-center min-w-0">
-                              <div className={planner3d ? 'aces-pitch-card-3d' : ''}>
+                              <div className={pitch3d ? 'aces-pitch-card-3d' : ''}>
                                 <PlayerAvatar
                                   player={r.player as any}
                                   size={36}
