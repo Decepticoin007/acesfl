@@ -72,9 +72,11 @@ import { computeCareerStats } from './lib/careerStats'
 import { formatLiveUpdateStatus } from './lib/liveUpdateStatus'
 import {
   deliverNotification,
+  exitApp,
   getNotificationPermission,
   hapticTap,
   isNativePlatform,
+  registerBackButtonHandler,
   requestNotificationPermissions,
   syncDeadlineNotifications,
   syncThemeChrome,
@@ -85,6 +87,7 @@ import { AcesLogo } from './components/AcesLogo'
 import { OnboardingView } from './components/OnboardingView'
 import type { SeasonTargetType } from './lib/onboarding'
 import { PitchView } from './components/PitchView'
+import PullToRefresh from './components/PullToRefresh'
 import type { ShareCardVariant } from './components/ShareCardModal'
 import { useLiveData } from './lib/useLiveData'
 import { useTeamData } from './lib/useTeamData'
@@ -110,6 +113,9 @@ const STORAGE_TARGET_KEY = 'acesfl_season_target'
 const STORAGE_MODE_KEY = 'acesfl_strategy_mode'
 const STORAGE_MODE_OVERRIDE_KEY = 'acesfl_strategy_override'
 const STORAGE_PINNED_LEAGUE_KEY = 'acesfl_pinned_league_id'
+
+// Tab ids shared by the bottom nav and the hardware/swipe back history stack.
+type TabId = 'pitch' | 'leagues' | 'planner' | 'intel'
 const STORAGE_PINNED_LEAGUES_KEY = 'acesfl_pinned_league_ids'
 
 function gwOptionLabel(ev: any): string {
@@ -168,8 +174,34 @@ export default function App() {
   const [inspectRivalId, setInspectRivalId] = useState<string | null>(null)
   const [planRefreshKey, setPlanRefreshKey] = useState(0)
 
-  const [activeTab, setActiveTab] = useState<'pitch' | 'leagues' | 'planner' | 'intel'>('pitch')
+  const [activeTab, setActiveTab] = useState<TabId>('pitch')
   const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups'>('transfers')
+
+  // Tab navigation stack for hardware/swipe back on Android.
+  // Starts at the root tab so a back press on Pitch exits the app as expected.
+  const tabHistoryRef = useRef<TabId[]>(['pitch'])
+
+  const navigateToTab = useCallback(
+    (next: TabId) => {
+      if (next === activeTab) return
+      // Move the target to the top of the stack (browser-like history).
+      tabHistoryRef.current = [...tabHistoryRef.current.filter((t) => t !== next), next]
+      setActiveTab(next)
+    },
+    [activeTab]
+  )
+
+  const handleBackButton = useCallback(() => {
+    const history = tabHistoryRef.current
+    if (history.length <= 1) {
+      // Root tab: allow the app to exit.
+      void exitApp()
+      return
+    }
+    // Pop the current tab and return to the previous one.
+    tabHistoryRef.current = history.slice(0, -1)
+    setActiveTab(history[history.length - 2])
+  }, [])
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [refreshing, setRefreshing] = useState(false)
@@ -191,6 +223,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
 
   const liveSnapshotRef = useRef<{ gw: number; snapshot: ReturnType<typeof buildLiveSnapshot> } | null>(null)
+  const mainRef = useRef<HTMLDivElement>(null)
   const autoSubRef = useRef<{ gw: number; keys: string[] } | null>(null)
   const notifiedKeysRef = useRef<Set<string>>(new Set())
   const notifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -322,6 +355,17 @@ export default function App() {
       active = false
     }
   }, [])
+
+  // Wire Capacitor hardware/swipe back so it returns to the previous tab
+  // instead of exiting the app (Android Capacitor WebView). Registering a
+  // backButton listener owns the back button: on the root tab we exit, and on
+  // any other tab we pop back to the previous tab.
+  useEffect(() => {
+    const unregister = registerBackButtonHandler(handleBackButton)
+    return () => {
+      unregister()
+    }
+  }, [handleBackButton])
 
   // Lock background scroll while any overlay (player modal, panic room,
   // settings, share card, rival scouting view) is open.
@@ -1192,7 +1236,11 @@ export default function App() {
       )}
 
       {/* MAIN CONTENT */}
-      <main className="px-2.5 pt-2 pb-16 flex-1 flex flex-col gap-3">
+      <main
+        ref={mainRef}
+        className="relative aces-scroll-area px-2.5 pt-2 pb-16 flex-1 flex flex-col gap-3"
+      >
+        <PullToRefresh refreshing={refreshing} onRefresh={refreshAll} scrollRef={mainRef} />
         {coreSnapshotAt !== null && (
           <div
             role="status"
@@ -1302,7 +1350,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('intel')}
+                onClick={() => navigateToTab('intel')}
                 className="px-3 py-1.5 rounded-full bg-white/15 text-white font-bold text-[11.5px] cursor-pointer"
               >
                 Career Cabinet
@@ -1502,7 +1550,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   hapticTap()
-                  setActiveTab(tab.id as any)
+                  navigateToTab(tab.id as TabId)
                 }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
                   active
@@ -1531,7 +1579,7 @@ export default function App() {
             metricByPlayer={pitchMetricByPlayer}
             onClose={() => setSelectedPlayer(null)}
             onOpenSim={() => {
-              setActiveTab('planner')
+              navigateToTab('planner')
               setPlannerSubTab('sim')
             }}
           />
@@ -1550,15 +1598,15 @@ export default function App() {
             onClose={() => setShowPanicModal(false)}
             onNavigate={(target) => {
               if (target === 'planner') {
-                setActiveTab('planner')
+                navigateToTab('planner')
                 setPlannerSubTab('transfers')
               } else if (target === 'lineups') {
-                setActiveTab('planner')
+                navigateToTab('planner')
                 setPlannerSubTab('lineups')
               } else if (target === 'prices') {
-                setActiveTab('intel')
+                navigateToTab('intel')
               } else if (target === 'leagues') {
-                setActiveTab('leagues')
+                navigateToTab('leagues')
               }
             }}
           />

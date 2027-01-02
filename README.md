@@ -23,6 +23,7 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 - **Notifications** — in-app and system notifications (web Notification API or native Android local notifications) for live goals/assists/bonus, auto-subs, price changes and 90/30-minute deadline reminders. Preferences are managed in Settings.
 - **Share cards** — brag/hindsight/career/podium cards via native share sheet or PNG download, plus a one-tap Brag caption copy for group chats (in the share modal).
 - **Onboarding** — paste your bare Team ID **or the full FPL Points URL** (the ID is extracted automatically), pin your primary mini-league (star it later in Leagues too — Auto mode targets its #1), pick a season target and a default strategy posture.
+- **Pull-to-refresh** — swipe down from the top of the main content to re-fetch live data; a theme-coloured indicator follows the pull and spins during refresh (haptics on native). Only triggers at the top of the scroll, so scrollable lists inside Pitch and Planner are unaffected.
 
 ## Architecture
 

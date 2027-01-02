@@ -216,6 +216,12 @@ body {
   display: none;
 }
 
+/* Main scrollable content area: native momentum scroll for pull-to-refresh. */
+.aces-scroll-area {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 /* Focus-visible accessibility */
 :focus-visible {
   outline: 2px solid var(--aces-magenta);
