@@ -110,7 +110,7 @@ Release signing: set `ACESFL_KEYSTORE_FILE` (absolute path to a `.jks`), `ACESFL
 - `ACESFL_KEY_ALIAS`
 - `ACESFL_KEY_PASSWORD`
 
-The workflow uploads the APK as the `acesfl-apk` artifact. After downloading it, replace `public/downloads/acesfl.apk` and commit so the hosted download link stays current. Keep the same signing key for updates so Android allows in-place upgrades.
+The workflow uploads the APK as the `acesfl-apk` artifact **and** commits the fresh APK back to `main` as `public/downloads/acesfl.apk` (commit message `chore: publish latest APK`, which the workflow skips on so it cannot loop). That keeps the hosted download link at https://acesfl.vercel.app/downloads/acesfl.apk always current. Keep the same signing key for updates so Android allows in-place upgrades.
 
 ### Cloudflare Worker Option
 

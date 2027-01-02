@@ -32,9 +32,16 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
+# The publish step below commits the fresh APK back to main.
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    # Skip when HEAD is our own publish commit so the workflow can't loop.
+    # (No [skip ci] marker — Vercel must still deploy that commit to serve the APK.)
+    if: "${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: publish latest APK') }}"
     steps:
       - uses: actions/checkout@v4
 
@@ -121,3 +128,18 @@ jobs:
           path: public/downloads/acesfl.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Keeps https://acesfl.vercel.app/downloads/acesfl.apk always current:
+      # the web footer/Settings links probe this path and hide when it 404s.
+      - name: Publish APK to repo (updates the download link)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898002+github-actions[bot]@users.noreply.github.com"
+          git add public/downloads/acesfl.apk
+          if git diff --cached --quiet; then
+            echo "APK byte-identical — nothing to publish."
+          else
+            git commit -m "chore: publish latest APK"
+            git push
+          fi
