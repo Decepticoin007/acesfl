@@ -138,7 +138,7 @@ export default function App() {
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(
     () => (localStorage.getItem(STORAGE_TARGET_KEY) as SeasonTargetType) || 'top100k'
   )
-  const [pitch3d, setPitch3d] = useState(() => {
+  const [pitch3d] = useState(() => {
     try {
       return localStorage.getItem('acesfl_pitch_mode') === '3d'
     } catch {
@@ -175,7 +175,7 @@ export default function App() {
   const [planRefreshKey, setPlanRefreshKey] = useState(0)
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'leagues' | 'planner' | 'intel'>('pitch')
-  const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups' | 'rotation'>('transfers')
+  const [plannerSubTab, setPlannerSubTab] = useState<'transfers' | 'sim' | 'lineups'>('transfers')
 
   const [activeLeagueId, setActiveLeagueId] = useState(() => localStorage.getItem(STORAGE_LEAGUE_KEY) || '')
   const [refreshing, setRefreshing] = useState(false)
@@ -1470,7 +1470,8 @@ export default function App() {
                   onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
                   fixtures={fixtures}
                   index={index}
-                  mySquadTeamIdsForMatches={mySquadTeamIds}
+                  _mySquadTeamIdsForMatches={mySquadTeamIds}
+                  gw={selectedGw || 1}
                 />
               </Suspense>
             )}

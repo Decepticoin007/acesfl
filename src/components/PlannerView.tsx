@@ -21,7 +21,7 @@ import {
   type StrategyMode,
   type TransferMoveOption,
 } from '../lib/transferEngine'
-import type { ChipRoadmapEvent, RotationPairRow } from '../lib/adaptiveFdr'
+import type { ChipRoadmapEvent } from '../lib/adaptiveFdr'
 import {
   filterActionableTransferMoves,
   type PlannerActionCard,
@@ -35,8 +35,8 @@ import { useEscapeKey } from '../lib/useEscapeKey'
 const EMPTY_ROWS: never[] = []
 
 interface PlannerViewProps {
-  subTab: 'transfers' | 'sim' | 'lineups' | 'rotation'
-  onChangeSubTab: (t: 'transfers' | 'sim' | 'lineups' | 'rotation') => void
+  subTab: 'transfers' | 'sim' | 'lineups'
+  onChangeSubTab: (t: 'transfers' | 'sim' | 'lineups') => void
   mySquad: any
   baseSquad: any
   mySquadIds: number[]
@@ -64,7 +64,6 @@ interface PlannerViewProps {
   modeIsAuto?: boolean
   onChangeStrategyMode?: (m: StrategyMode) => void
   onClearModeOverride?: () => void
-  rotationPairings?: RotationPairRow[]
   decisionGrade?: any | null
   pitch3d?: boolean
 }
@@ -215,7 +214,6 @@ export function PlannerView({
   modeIsAuto = false,
   onChangeStrategyMode,
   onClearModeOverride,
-  rotationPairings = [],
   decisionGrade = null,
   pitch3d = false,
 }: PlannerViewProps) {
@@ -264,15 +262,14 @@ export function PlannerView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pills: Transfers | Rotation | What-If Sim | Lineups */}
+      {/* Sub-Pills: Transfers | What-If Sim | Lineups */}
       <div
         role="group"
         aria-label="Planner sub-views"
-        className="grid grid-cols-4 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
+        className="grid grid-cols-3 p-1 rounded-full bg-[var(--aces-pill-bg)] border border-[var(--aces-card-border)] gap-1"
       >
         {[
           { id: 'transfers', label: 'Transfers' },
-          { id: 'rotation', label: 'Rotation' },
           { id: 'sim', label: 'What-If Sim' },
           { id: 'lineups', label: 'Lineups' },
         ].map((t) => {
@@ -782,51 +779,6 @@ export function PlannerView({
         </>
       )}
 
-      {/* ROTATION PAIRINGS SUB-VIEW */}
-      {subTab === 'rotation' && (
-        <div className="flex flex-col gap-3">
-          <section className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 flex flex-col gap-1 border border-white/15">
-            <h3 className="text-[13px] font-extrabold">Defensive Rotation Pairings</h3>
-            <p className="text-[11px] text-white/75 leading-relaxed">
-              Lowest combined Defense FDR over the next 3 gameweeks — field whichever half of the pair has
-              the easier fixture each week.
-            </p>
-          </section>
-          {rotationPairings.length === 0 ? (
-            <div className="rounded-2xl aces-surface-card p-4 text-[12px] font-semibold opacity-75">
-              No rotation pair covers the next 3 gameweeks without a blank. Check back after the next
-              fixture release.
-            </div>
-          ) : (
-            rotationPairings.map((pair, idx) => (
-              <article key={`${pair.teamAId}-${pair.teamBId}`} className="rounded-2xl aces-surface-card p-3.5 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-extrabold">
-                    #{idx + 1} {pair.shortA} + {pair.shortB}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--aces-pill-bg)] font-mono text-[10.5px] font-extrabold tabular-nums">
-                    Pair FDR {pair.pairFdrTotal.toFixed(1)}
-                  </span>
-                </div>
-                <div className="text-[11px] opacity-75">
-                  {pair.nameA} + {pair.nameB} • avg {pair.avgPairFdr.toFixed(1)} DefFDR across {pair.gwsCovered} GWs
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {Object.entries(pair.byGw).map(([g, v]) => (
-                    <span
-                      key={g}
-                      className="px-2 py-0.5 rounded-full bg-[#00FF87]/15 text-[#006D36] dark:text-[#00FF87] font-mono text-[10px] font-bold tabular-nums"
-                    >
-                      GW{g}: {Number(v).toFixed(1)}
-                    </span>
-                  ))}
-                </div>
-              </article>
-            ))
-          )}
-        </div>
-      )}
-
       {/* WHAT-IF SIM SUB-VIEW */}
       {subTab === 'sim' && (
         <div className="flex flex-col gap-3">
@@ -901,7 +853,7 @@ export function PlannerView({
                             e.preventDefault()
                             updateField(btn.key, -1)
                           }}
-                          className={`px-2 py-1 min-h-10 rounded-lg font-mono text-[10.5px] font-bold border cursor-pointer ${
+                          className={`w-12 h-10 rounded-lg font-mono text-[10.5px] font-bold border cursor-pointer flex items-center justify-center flex-shrink-0 flex-grow-0 ${
                             val > 0
                               ? 'bg-[var(--aces-header-start)] text-[#00FF87] border-[#00FF87]'
                               : 'bg-[var(--aces-pill-bg)] border-transparent'
