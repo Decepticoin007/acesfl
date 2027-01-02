@@ -730,7 +730,7 @@ export default function App() {
 
   const safetyDelta = mySquad && eoData?.sampleSize > 0 ? mySquad.netPoints - eoData.safetyScore : 0
   const prevOverallTotal =
-    entry?.summary_overall_points !== null && currentGwObj?.id === selectedGw
+    entry != null && entry.summary_overall_points !== null && currentGwObj?.id === selectedGw
       ? entry.summary_overall_points - (entry.summary_event_points || 0)
       : myBaseHistory.total_points !== null
       ? myBaseHistory.total_points - (myBaseHistory.points || 0)
