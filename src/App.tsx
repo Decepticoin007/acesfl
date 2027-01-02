@@ -413,6 +413,8 @@ export default function App() {
   const picksMatchGw = !picksGw || !selectedGw || picksGw === selectedGw
   const liveStatsForSquad = liveReady && picksMatchGw ? liveEngineOut.statsMap : EMPTY_LIVE_STATS
 
+  // AUDIT C1: the real squad (no What-If overrides) feeds notifications and all
+  // season/decision analytics. Simulated points stay confined to the sandbox.
   const baseSquad = useMemo(
     () =>
       evaluateLiveSquadWithAutoSubs(
@@ -426,20 +428,7 @@ export default function App() {
     [myPicks, liveStatsForSquad, index, liveProjections.matchProbsByFixture, rules]
   )
 
-  // AUDIT C1: the real squad (no What-If overrides) feeds notifications and all
-  // season/decision analytics. Simulated points stay confined to the sandbox.
-  const myRealSquad = useMemo(
-    () =>
-      evaluateLiveSquadWithAutoSubs(
-        myPicks,
-        liveStatsForSquad,
-        index,
-        {},
-        liveProjections.matchProbsByFixture,
-        rules
-      ),
-    [myPicks, liveStatsForSquad, index, liveProjections.matchProbsByFixture, rules]
-  )
+  const myRealSquad = baseSquad
 
   const mySquad = useMemo(
     () =>
