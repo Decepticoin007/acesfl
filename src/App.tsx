@@ -18,7 +18,7 @@ import {
   computeLivePlayerStats,
   generateLiveInsights,
 } from './lib/liveEngine'
-import { computeChipStatus, computePricePredictions } from './lib/xpEngine'
+import { computeChipStatus, computePricePredictions, estimateFreeTransfers } from './lib/xpEngine'
 import { recommendChips } from './lib/optimizer'
 import {
   getCalibrationSummary,
@@ -262,6 +262,7 @@ export default function App() {
     leagueStandings,
     leaguePicksMap,
     leagueChipHistories,
+    leagueHistories,
     loadingLeague,
     leagueError,
   } = league
@@ -526,14 +527,26 @@ export default function App() {
         lastRank: row.last_rank || row.rank,
         liveTotal,
         chipHistory: leagueChipHistories[String(row.entry)] || [],
+        rivalHistory: leagueHistories[String(row.entry)] || null,
       }
     })
     evaluated.sort(
       (a: any, b: any) => b.liveTotal - a.liveTotal || (b.squad?.netPoints ?? 0) - (a.squad?.netPoints ?? 0)
     )
-    const ranked = evaluated.map((r: any, idx: number) => ({ ...r, liveRank: idx + 1 }))
+    const ranked = evaluated.map((r: any, idx: number) => {
+      const gwNow = selectedGw || 1
+      const hist = r.rivalHistory
+      return {
+        ...r,
+        liveRank: idx + 1,
+        // Rival FT remaining (simulated from the same rules as own team)
+        ftRemaining: hist ? estimateFreeTransfers(hist, gwNow + 1) : null,
+        // Rival chip status for the current half (used / available)
+        rivalChipStatus: hist ? computeChipStatus(hist, gwNow) : null,
+      }
+    })
     return { leagueRows: ranked, sampleSquads: ranked.map((r: any) => r.squad).filter(Boolean) }
-  }, [leagueStandings, leaguePicksMap, leagueChipHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId, rules])
+  }, [leagueStandings, leaguePicksMap, leagueChipHistories, leagueHistories, teamId, myPicks, liveEngineOut.statsMap, index, simOverrides, liveProjections.matchProbsByFixture, selectedGw, currentGwId, rules])
 
   const leagueName = leagueStandings?.league?.name || 'Mini-League'
   const inspectRow = useMemo(

@@ -13,12 +13,13 @@ export interface UseLeagueDataReturn {
   leagueStandings: any
   leaguePicksMap: Record<string, any>
   leagueChipHistories: Record<string, any[]>
+  leagueHistories: Record<string, { chips: any[]; current: any[] }>
   loadingLeague: boolean
   leagueError: string | null
   loadLeagueData: (leagueId: string, gw: number) => Promise<void>
 }
 
-const CHIP_CACHE_KEY = 'acesfl_chip_cache_v1'
+const CHIP_CACHE_KEY = 'acesfl_chip_cache_v2'
 const CHIP_CACHE_TTL_MS = 15 * 60_000
 
 export function useLeagueData({
@@ -29,6 +30,7 @@ export function useLeagueData({
   const [leagueStandings, setLeagueStandings] = useState<any>(null)
   const [leaguePicksMap, setLeaguePicksMap] = useState<Record<string, any>>({})
   const [leagueChipHistories, setLeagueChipHistories] = useState<Record<string, any[]>>({})
+  const [leagueHistories, setLeagueHistories] = useState<Record<string, { chips: any[]; current: any[] }>>({})
   const [loadingLeague, setLoadingLeague] = useState(false)
   const [leagueError, setLeagueError] = useState<string | null>(null)
   const currentLeagueIdRef = useRef<string | null>(null)
@@ -46,6 +48,7 @@ export function useLeagueData({
       setLeagueStandings(null)
       setLeaguePicksMap({})
       setLeagueChipHistories({})
+      setLeagueHistories({})
       currentLeagueIdRef.current = leagueId
     }
     try {
@@ -54,7 +57,7 @@ export function useLeagueData({
       setLeagueStandings(data)
       const ids = (data?.standings?.results || []).map((r: any) => String(r.entry))
       if (ids.length > 0) {
-        let cache: Record<string, { chips: any[]; ts: number }> = {}
+        let cache: Record<string, { chips: any[]; current: any[]; ts: number }> = {}
         try {
           cache = JSON.parse(localStorage.getItem(CHIP_CACHE_KEY) || '{}') || {}
         } catch {
@@ -65,6 +68,7 @@ export function useLeagueData({
           (id) =>
             !cache[id] ||
             !Array.isArray(cache[id].chips) ||
+            !Array.isArray(cache[id].current) ||
             nowTs - Number(cache[id].ts || 0) > CHIP_CACHE_TTL_MS
         )
         const chipsPromise =
@@ -81,12 +85,23 @@ export function useLeagueData({
         for (const id of missing) {
           const hist = fetched?.[id]
           if (hist && Array.isArray(hist.chips)) {
-            nextCache[id] = { chips: hist.chips, ts: nowTs }
+            nextCache[id] = {
+              chips: hist.chips,
+              current: Array.isArray(hist.current) ? hist.current : [],
+              ts: nowTs,
+            }
           }
         }
         const chipMap: Record<string, any[]> = {}
+        const histMap: Record<string, { chips: any[]; current: any[] }> = {}
         for (const id of ids) {
           if (Array.isArray(nextCache[id]?.chips)) chipMap[id] = nextCache[id].chips
+          if (Array.isArray(nextCache[id]?.chips)) {
+            histMap[id] = {
+              chips: nextCache[id].chips,
+              current: Array.isArray(nextCache[id].current) ? nextCache[id].current : [],
+            }
+          }
         }
         try {
           localStorage.setItem(CHIP_CACHE_KEY, JSON.stringify(nextCache))
@@ -94,9 +109,11 @@ export function useLeagueData({
           // ignore storage quota errors
         }
         setLeagueChipHistories(chipMap)
+        setLeagueHistories(histMap)
       } else {
         setLeaguePicksMap({})
         setLeagueChipHistories({})
+        setLeagueHistories({})
       }
     } catch {
       if (leagueAbortRef.current === reqToken) {
@@ -119,6 +136,7 @@ export function useLeagueData({
     leagueStandings,
     leaguePicksMap,
     leagueChipHistories,
+    leagueHistories,
     loadingLeague,
     leagueError,
     loadLeagueData,
