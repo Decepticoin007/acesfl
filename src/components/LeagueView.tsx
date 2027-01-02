@@ -340,7 +340,7 @@ export function LeagueView({
                     aria-label={`Inspect ${row.entry_name || 'rival'}'s pitch`}
                   >
                     {/* Rank + delta */}
-                    <div className="flex flex-col items-center gap-0.5 w-10 shrink-0">
+                    <div className="flex flex-col items-center gap-1 w-11 shrink-0">
                       <span
                         className={`inline-flex items-center justify-center w-7 h-7 rounded-lg font-mono text-[13px] font-extrabold tabular-nums ${rankTone(
                           row.liveRank
@@ -349,12 +349,19 @@ export function LeagueView({
                         {row.liveRank}
                       </span>
                       <span
-                        className={`font-mono text-[9.5px] font-bold tabular-nums leading-none ${
+                        title={
                           rankDelta > 0
-                            ? 'text-[#006D36] dark:text-[#00FF87]'
+                            ? `Up ${rankDelta} place${rankDelta > 1 ? 's' : ''}`
                             : rankDelta < 0
-                            ? 'text-[#FF2882]'
-                            : 'opacity-40'
+                            ? `Down ${Math.abs(rankDelta)} place${Math.abs(rankDelta) > 1 ? 's' : ''}`
+                            : 'No rank change'
+                        }
+                        className={`inline-flex items-center justify-center min-w-[2.3rem] px-1.5 py-0.5 rounded-full font-mono text-[11px] font-black tabular-nums leading-none ${
+                          rankDelta > 0
+                            ? 'bg-[#00FF87]/20 text-[#006D36] dark:text-[#00FF87]'
+                            : rankDelta < 0
+                            ? 'bg-[#FF2882]/18 text-[#FF2882]'
+                            : 'bg-[var(--aces-pill-bg)] text-[var(--aces-text-muted)]'
                         }`}
                       >
                         {rankDelta > 0 ? `▲${rankDelta}` : rankDelta < 0 ? `▼${Math.abs(rankDelta)}` : '—'}
