@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, Copy, Share2, Star, Trophy } from 'lucide-react'
+import { ArrowLeftRight, Star, Trophy } from 'lucide-react'
 import { solveRetrospectiveHindsight, computeSeasonHindsightSummary } from '../lib/optimalLineup'
 import type { PlayerProjection } from '../lib/quantEngine'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -9,21 +9,20 @@ interface PitchViewProps {
   squad: any
   gw: number
   index: { players: Map<number, any>; teams: Map<number, any> }
-  projections: { byPlayer: Map<number, PlayerProjection> }
+  _projections: { byPlayer: Map<number, PlayerProjection> }
   fixtures: any[]
   provBonusByFixture: Map<number, Map<number, number>>
   statsMap: Map<number, any>
   insights: any[]
   entryHistory: any
   onSelectPlayer: (pick: any) => void
-  onOpenShare: (variant: 'brag' | 'hindsight') => void
-  readOnly?: boolean
+  _readOnly?: boolean
   _rivalSquad?: any | null
   _acesBotPicks?: any[] | null
   _acesBotBench?: any[] | null
-  metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
+  _metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
   acesBotScorecard?: any | null
-  pitch3d?: boolean
+  _pitch3d?: boolean
 }
 
 function formatOppShort(stat: any, player: any, index: any) {
@@ -245,27 +244,25 @@ export function PitchView({
   squad,
   gw,
   index,
-  projections,
+  _projections,
   fixtures,
   provBonusByFixture,
   statsMap,
   insights,
   entryHistory,
   onSelectPlayer,
-  onOpenShare,
-  readOnly = false,
+  _readOnly = false,
   _rivalSquad = null,
   _acesBotPicks = null,
   _acesBotBench = null,
-  metricByPlayer,
+  _metricByPlayer,
   acesBotScorecard = null,
-  pitch3d = false,
+  _pitch3d = false,
 }: PitchViewProps) {
   const [subTab, setSubTab] = useState<
     'your_xi' | 'optimal_xi' | 'acesbot_xi' | 'list'
   >('your_xi')
   const [showBpsFeed, setShowBpsFeed] = useState(false)
-  const [copied, setCopied] = useState(false)
 
   if (!squad) return null
 
@@ -355,97 +352,27 @@ export function PitchView({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {hindsight && (
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap()
-                setSubTab(subTab === 'optimal_xi' ? 'your_xi' : 'optimal_xi')
-              }}
-              className="px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#22002E] border border-[#F59E0B] font-mono text-[11px] font-extrabold tabular-nums cursor-pointer"
-            >
-              Regret: {hindsight.regretPts} pts
-            </button>
-          )}
-          {!readOnly && (
-            <>
-              <button
-                type="button"
-                onClick={async () => {
-                  hapticTap()
-                  const topScorer = [...(squad.picks || [])].sort(
-                    (a: any, b: any) =>
-                      b.effectivePoints * Math.max(1, b.effectiveMultiplier) -
-                      a.effectivePoints * Math.max(1, a.effectiveMultiplier)
-                  )[0]
-                  const caption = `GW${gw} on AcesFL: ${squad.netPoints} pts${
-                    topScorer ? ` — ${topScorer.player.web_name} (${topScorer.effectivePoints * Math.max(1, topScorer.effectiveMultiplier)} pts)` : ''
-                  }${squad.toPlayCount ? `, ${squad.toPlayCount} still to play` : ''}. #AcesFL #FPL`
-                  try {
-                    if (navigator.clipboard?.writeText) {
-                      await navigator.clipboard.writeText(caption)
-                    } else {
-                      const ta = document.createElement('textarea')
-                      ta.value = caption
-                      document.body.appendChild(ta)
-                      ta.select()
-                      document.execCommand('copy')
-                      ta.remove()
-                    }
-                    setCopied(true)
-                    setTimeout(() => setCopied(false), 2000)
-                  } catch {
-                    setCopied(false)
-                  }
-                }}
-                aria-label="Copy Brag caption for group chat"
-                title="Copy Brag caption"
-                className="w-10 h-10 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer text-[9px] font-extrabold"
-              >
-                {copied ? '✓' : <Copy size={14} />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap()
-                  onOpenShare(subTab === 'optimal_xi' ? 'hindsight' : 'brag')
-                }}
-                aria-label="Share Brag Card"
-                className="w-10 h-10 rounded-full aces-surface-card flex items-center justify-center text-[#320042] dark:text-[#00FF87] cursor-pointer"
-              >
-                <Share2 size={14} />
-              </button>
-            </>
-          )}
         </div>
       </div>
 
-      {/* AcesBot scorecard banner (shows when AcesBot data available) */}
-      {acesBotScorecard && (
-        <div className="rounded-2xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-3.5 shadow-lg border border-[#04F5FF]/40 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-extrabold">AcesBot Virtual Manager — Beat the Bot</span>
-            <span
-              className={`font-mono text-[12px] font-extrabold tabular-nums ${
-                acesBotScorecard.beatPredictedBot >= 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'
-              }`}
-            >
-              {acesBotScorecard.beatPredictedBot >= 0 ? '+' : ''}
-              {acesBotScorecard.beatPredictedBot.toFixed(1)} vs Bot
+      {/* AcesBot scorecard — only on AcesBot XI tab, compact */}
+      {isAcesBot && acesBotScorecard && (
+        <div className="rounded-xl bg-gradient-to-r from-[#320042] to-[#22002E] text-white p-2.5 shadow border border-[#04F5FF]/40 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[12px] font-extrabold">AcesBot Virtual Manager</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#00FF87]/20 text-[#00FF87] font-mono text-[10px] font-extrabold">
+              Beat the Bot
             </span>
           </div>
-          <div className="text-[11.5px] text-white/85 font-mono tabular-nums">
-            Predicted {acesBotScorecard.predictedXp.toFixed(1)} xP ({acesBotScorecard.predictedFormation})
-            {acesBotScorecard.dreamOfficialPoints !== null
-              ? ` • Dream Team ${acesBotScorecard.dreamOfficialPoints.toFixed(1)} pts (you ${
-                  acesBotScorecard.beatDreamTeam >= 0 ? '+' : ''
-                }${acesBotScorecard.beatDreamTeam.toFixed(1)})`
-              : ''}
-            {acesBotScorecard.captureRatePct !== null ? ` • Capture ${acesBotScorecard.captureRatePct}%` : ''}
-          </div>
-          <div className="text-[11.5px] text-white/70">
-            Overlap with your XI: {acesBotScorecard.overlapPredicted} predicted
-            {acesBotScorecard.overlapDream !== null ? ` • ${acesBotScorecard.overlapDream} dream team` : ''}
+          <div className="flex items-center gap-2 shrink-0 text-right">
+            <span className={`font-mono text-[11px] font-extrabold tabular-nums ${
+              acesBotScorecard.beatPredictedBot >= 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'
+            }`}>
+              {acesBotScorecard.beatPredictedBot >= 0 ? '+' : ''}{acesBotScorecard.beatPredictedBot.toFixed(1)} vs Bot
+            </span>
+            <span className="text-[10px] text-white/70 font-mono">
+              {acesBotScorecard.predictedXp.toFixed(1)} xP • {acesBotScorecard.captureRatePct !== null ? `${acesBotScorecard.captureRatePct}% cap` : ''}
+            </span>
           </div>
         </div>
       )}
@@ -467,15 +394,6 @@ export function PitchView({
               Best (C): <strong className="text-[#00FF87]">{hindsight.optimalCaptain?.player?.web_name}</strong> •
               Season Bench Wasted: <strong className="font-mono text-[#04F5FF]">{seasonHindsight.totalBenchWasted} pts</strong>
             </span>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => onOpenShare('hindsight')}
-                className="px-2.5 py-0.5 rounded-full bg-[#00FF87] text-[#22002E] font-bold text-[11px] cursor-pointer"
-              >
-                Share Hindsight
-              </button>
-            )}
           </div>
         </div>
       )}

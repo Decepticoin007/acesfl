@@ -500,17 +500,16 @@ export function LeagueView({
                           squad={row.squad}
                           gw={gw}
                           index={index}
-                          projections={projections}
+                          _projections={projections}
                           fixtures={fixtures}
                           provBonusByFixture={liveEngineOut?.provBonusByFixture || new Map()}
                           statsMap={liveEngineOut?.statsMap || new Map()}
                           insights={[]}
                           entryHistory={null}
                           onSelectPlayer={onSelectPlayer}
-                          onOpenShare={() => {}}
-                          readOnly
-                          pitch3d={false}
-                          metricByPlayer={metricByPlayer}
+                          _readOnly
+                          _pitch3d={false}
+                          _metricByPlayer={metricByPlayer}
                         />
                       </div>
                     )}

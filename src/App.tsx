@@ -1348,20 +1348,19 @@ export default function App() {
                 squad={mySquad}
                 gw={selectedGw || 1}
                 index={index}
-                projections={projections}
+                _projections={projections}
                 fixtures={fixtures}
                 provBonusByFixture={liveEngineOut.provBonusByFixture}
                 statsMap={liveEngineOut.statsMap}
                 insights={insights}
                 entryHistory={entryHistory}
                 onSelectPlayer={setSelectedPlayer}
-                onOpenShare={(variant) => setShareModalState({ open: true, variant })}
                 _rivalSquad={pitchRivalSquad}
                 _acesBotPicks={acesBotPitchPicks.xi}
                 _acesBotBench={acesBotPitchPicks.bench}
-                metricByPlayer={pitchMetricByPlayer}
+                _metricByPlayer={pitchMetricByPlayer}
                 acesBotScorecard={acesBotScorecard}
-                pitch3d={pitch3d}
+                _pitch3d={pitch3d}
               />
             )}
 
@@ -1667,16 +1666,15 @@ export default function App() {
                 squad={inspectRow.squad}
                 gw={selectedGw || 1}
                 index={index}
-                projections={projections}
+                _projections={projections}
                 fixtures={fixtures}
                 provBonusByFixture={liveEngineOut.provBonusByFixture}
                 statsMap={liveEngineOut.statsMap}
                 insights={[]}
                 entryHistory={null}
                 onSelectPlayer={setSelectedPlayer}
-                onOpenShare={() => {}}
-                readOnly
-                pitch3d={pitch3d}
+                _readOnly
+                _pitch3d={pitch3d}
               />
             ) : (
               <div className="rounded-2xl aces-surface-card p-6 text-center text-[12.5px] font-bold">
