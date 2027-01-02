@@ -3,7 +3,7 @@ import { hapticTap, isNativePlatform, type NotificationPermissionState } from '.
 import { useEscapeKey } from '../lib/useEscapeKey'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import type { NotificationPrefs } from '../lib/notifications'
-import type { SeasonTargetType } from './OnboardingView'
+import type { SeasonTargetType } from '../lib/onboarding'
 
 export type { NotificationPrefs }
 

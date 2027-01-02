@@ -14,7 +14,7 @@ import {
 } from '../src/lib/optimalLineup'
 import { gradeDecision, readDecisionPlan, saveDecisionPlan } from '../src/lib/quantEngine'
 import { computeEffectiveOwnership } from '../src/lib/liveEngine'
-import { extractTeamIdFromInput } from '../src/components/OnboardingView'
+import { extractTeamIdFromInput } from '../src/lib/onboarding'
 import { EXTRA_RSS_SOURCES, extractRssItems } from '../api/intel-feed.js'
 
 const store = new Map<string, string>()
