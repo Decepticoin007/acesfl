@@ -156,6 +156,21 @@ export function LeagueView({
     }
   }
 
+  const getRemainingFTs = (row: any): string => {
+    const history = row.entry_history || row.history || null
+    if (!history) return '—'
+    const currentEvent = history.current?.find((e: any) => e.event === gw)
+    if (!currentEvent) return '—'
+    const ft = currentEvent.event_transfers ?? 0
+    return `${Math.max(0, 1 - ft)} FT`
+  }
+
+  const getPredictedMovesCount = (row: any): number => {
+    // This would ideally come from rivalIntel, but for now return 0
+    // In a full implementation, this would come from rivalIntel.predictedMoves.length
+    return 0
+  }
+
   return (
     <div className="flex flex-col gap-3">
       {leagueError && (
@@ -356,9 +371,12 @@ export function LeagueView({
 
             <div className="grid grid-cols-12 px-3 py-1.5 bg-[var(--aces-pill-bg)] text-[10.5px] font-extrabold opacity-75">
               <span className="col-span-2">Rank</span>
-              <span className="col-span-6">Team &amp; Captain</span>
+              <span className="col-span-5">Team &amp; Captain</span>
               <span className="col-span-2 text-right">GW</span>
-              <span className="col-span-2 text-right">Tot</span>
+              <span className="col-span-1 text-right">FT</span>
+              <span className="col-span-1 text-right">Moves</span>
+              <span className="col-span-1 text-right">Inspect</span>
+              <span className="col-span-1 text-right">Tot</span>
             </div>
 
             <div className="divide-y divide-[var(--aces-card-border)]">
@@ -470,7 +488,28 @@ export function LeagueView({
                       <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
                         {row.squad?.netPoints ?? row.event_total ?? 0}
                       </span>
-                      <span className="col-span-2 font-mono text-[13px] font-extrabold text-right tabular-nums">
+                      <span className="col-span-1 font-mono text-[12px] font-bold text-right tabular-nums text-[#04F5FF]">
+                        {getRemainingFTs(row)}
+                      </span>
+                      <span className="col-span-1 font-mono text-[12px] font-bold text-right tabular-nums text-[#F59E0B]">
+                        {getPredictedMovesCount(row)}
+                      </span>
+                      <span className="col-span-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            e.preventDefault()
+                            hapticTap()
+                            setSelectedRivalId(String(row.entry))
+                          }}
+                          className="w-full h-10 flex items-center justify-center text-[11px] font-extrabold text-[#04F5FF] hover:text-[#00FF87] hover:bg-[#04F5FF]/10 rounded-lg transition-colors"
+                          aria-label={`Inspect ${row.entry_name}'s pitch`}
+                        >
+                          Inspect
+                        </button>
+                      </span>
+                      <span className="col-span-1 font-mono text-[13px] font-extrabold text-right tabular-nums">
                         {row.liveTotal}
                       </span>
                     </div>
