@@ -1399,6 +1399,8 @@ export default function App() {
                     hapticTap()
                     setInspectRivalId(String(id))
                   }}
+                  onSelectPlayer={setSelectedPlayer}
+                  metricByPlayer={pitchMetricByPlayer}
                   liveEngineOut={liveEngineOut}
                   fixtures={fixtures}
                   pinnedLeagueIds={pinnedLeagueIds}
@@ -1566,6 +1568,7 @@ export default function App() {
             gwProjection={liveProjections.byPlayer.get(selectedPlayer.element)}
             gw={selectedGw || 1}
             index={index}
+            metricByPlayer={pitchMetricByPlayer}
             onClose={() => setSelectedPlayer(null)}
             onOpenSim={() => {
               setActiveTab('planner')

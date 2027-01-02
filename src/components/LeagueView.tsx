@@ -27,6 +27,8 @@ interface LeagueViewProps {
   targetMeta: { goalLabel: string; label: string; pct: number }
   onOpenPodiumShare: () => void
   onInspectTeam: (id: string) => void
+  onSelectPlayer?: (pick: any) => void
+  metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
   pinnedLeagueIds?: string[]
   onTogglePinLeague?: (id: string) => void
   liveEngineOut?: { provBonusByFixture: Map<number, Map<number, number>>; statsMap: Map<number, any> }
@@ -52,6 +54,8 @@ export function LeagueView({
   targetMeta,
   onOpenPodiumShare,
   onInspectTeam,
+  onSelectPlayer,
+  metricByPlayer,
   pinnedLeagueIds = [],
   onTogglePinLeague,
   liveEngineOut,
@@ -502,10 +506,11 @@ export function LeagueView({
                           statsMap={liveEngineOut?.statsMap || new Map()}
                           insights={[]}
                           entryHistory={null}
-                          onSelectPlayer={() => {}}
+                          onSelectPlayer={onSelectPlayer}
                           onOpenShare={() => {}}
                           readOnly
                           pitch3d={false}
+                          metricByPlayer={metricByPlayer}
                         />
                       </div>
                     )}

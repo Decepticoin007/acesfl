@@ -14,6 +14,7 @@ interface PlayerModalProps {
   gwProjection?: PlayerProjection | null
   gw: number
   index: { players: Map<number, any>; teams: Map<number, any> }
+  metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
   onClose: () => void
   onOpenSim: () => void
 }
@@ -24,6 +25,7 @@ export function PlayerModal({
   gwProjection,
   gw,
   index,
+  metricByPlayer,
   onClose,
   onOpenSim,
 }: PlayerModalProps) {
@@ -118,6 +120,19 @@ export function PlayerModal({
               <div className="font-mono text-[11.5px] text-white/75 tabular-nums mt-0.5">
                 {player.posLabel} • {formatPrice(player.now_cost)} • {player.selected_by_percent || '0'}% Own
               </div>
+              {metricByPlayer && (
+                <div className="flex flex-wrap gap-1.5 mt-1.5 text-[10.5px] font-mono">
+                  {(() => {
+                    const m = metricByPlayer.get(player.id)
+                    if (!m) return null
+                    const parts = []
+                    if (m.eo !== null) parts.push(<span key="eo" className="text-[#04F5FF]">EO {m.eo.toFixed(1)}%</span>)
+                    if (m.fdr !== null) parts.push(<span key="fdr" className="text-[#F59E0B]">FDR {m.fdr.toFixed(1)}</span>)
+                    if (m.priceDelta !== null) parts.push(<span key="price" className={m.priceDelta > 0 ? 'text-[#00FF87]' : 'text-[#FF2882]'}>{m.priceDelta > 0 ? '+' : ''}{m.priceDelta.toFixed(1)}M</span>)
+                    return parts.length ? parts : null
+                  })()}
+                </div>
+              )}
               {projection && (
                 <div className="mt-1.5">
                   <span
