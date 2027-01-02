@@ -4,6 +4,9 @@ import { hapticTap } from '../lib/capacitorBridge'
 
 // Distance (px) the user must pull past the top before refresh fires.
 const PULL_THRESHOLD = 70
+// Small deadzone (px) so a touch at the top that isn't a deliberate downward
+// pull never intercepts a normal scroll.
+const PULL_DEADZONE = 12
 // Hard cap on how far the indicator follows the finger.
 const MAX_PULL_DISTANCE = 130
 // Resting position: indicator sits hidden above the top edge of the scroll area.
@@ -18,14 +21,16 @@ interface PullToRefreshProps {
 /**
  * Pull-to-refetch gesture attached to the main scrollable content area.
  *
- * Only arms when the scroll position is at the top (scrollTop <= 0), so
- * scrollable lists inside PitchView / PlannerView are never hijacked. The
- * affordance reuses existing theme tokens (--aces-mint) and the app's hapticTap.
+ * Only arms when a touch starts exactly at the top edge (scrollTop === 0),
+ * and only fires after a deliberate downward pull past a deadzone, so
+ * ordinary vertical scrolling is never hijacked. The affordance reuses
+ * existing theme tokens (--aces-mint) and the app's hapticTap.
  */
 export default function PullToRefresh({ refreshing, onRefresh, scrollRef }: PullToRefreshProps) {
   const [pullDistance, setPullDistance] = useState(0)
   const [pulling, setPulling] = useState(false)
   const startY = useRef(0)
+  const startX = useRef(0)
   const startedAtTop = useRef(false)
   const pullDistanceRef = useRef(0)
   const pullingRef = useRef(false)
@@ -36,18 +41,27 @@ export default function PullToRefresh({ refreshing, onRefresh, scrollRef }: Pull
 
     const onStart = (e: TouchEvent) => {
       if (refreshing) return
+      // Arm only at the very top edge. Touching while scrolled down must
+      // never intercept a normal scroll.
+      if (el.scrollTop !== 0) return
+      startX.current = e.touches[0].clientX
       startY.current = e.touches[0].clientY
-      startedAtTop.current = el.scrollTop <= 0
+      startedAtTop.current = true
       pullingRef.current = true
-      setPulling(true)
+      // Do not reveal the indicator yet; wait for the downward deadzone.
     }
 
     const onMove = (e: TouchEvent) => {
       if (!pullingRef.current || refreshing || !startedAtTop.current) return
-      const dy = e.touches[0].clientY - startY.current
-      if (dy <= 0) return
-      // Only block scroll while actively dragging down from the top.
+      const touch = e.touches[0]
+      const dy = touch.clientY - startY.current
+      const dx = Math.abs(touch.clientX - startX.current)
+      // Require a clear downward pull past the deadzone. Upward finger
+      // movement (scrolling down) or sideways movement must not arm or
+      // block refresh; let the scroll container handle it.
+      if (dy <= PULL_DEADZONE || dx > dy) return
       e.preventDefault()
+      setPulling(true)
       const dist = Math.min(dy, MAX_PULL_DISTANCE)
       pullDistanceRef.current = dist
       setPullDistance(dist)
