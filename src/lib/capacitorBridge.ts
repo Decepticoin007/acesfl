@@ -1,5 +1,7 @@
 // Safe Capacitor Native Bridge with graceful Web/PWA fallbacks
 import { Capacitor } from '@capacitor/core'
+import type { PluginListenerHandle } from '@capacitor/core'
+import { App } from '@capacitor/app'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { Share } from '@capacitor/share'
@@ -19,6 +21,34 @@ export const isNativePlatform = () => {
     return Capacitor.isNativePlatform()
   } catch {
     return false
+  }
+}
+
+/**
+ * Registers a handler for the Capacitor hardware/swipe back button on native
+ * platforms (Android). Returns an unregister function. Registering a listener
+ * takes over the back button: the caller must invoke exitApp() when it wants
+ * the app to close (e.g. on the root tab), otherwise the app stays open.
+ * No-op on the web.
+ */
+export function registerBackButtonHandler(onBackButton: () => void): () => void {
+  if (!isNativePlatform()) return () => {}
+  let handle: PluginListenerHandle | null = null
+  App.addListener('backButton', onBackButton).then((h) => {
+    handle = h
+  })
+  return () => {
+    if (handle) void handle.remove()
+  }
+}
+
+/** Exits the app on native platforms. No-op on the web. */
+export async function exitApp(): Promise<void> {
+  if (!isNativePlatform()) return
+  try {
+    await App.exitApp()
+  } catch {
+    // ignore if unsupported on current platform
   }
 }
 
