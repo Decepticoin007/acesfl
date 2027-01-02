@@ -781,14 +781,6 @@ function combineRanges(breakdowns: PlayerXpDecomposition[]): XpRange {
   }
 }
 
-/** Per-GW floor / expected / ceiling range for captaincy and transfer cards. */
-export function getProjectionRangeForGw(proj: PlayerProjection | undefined, gw: number): XpRange {
-  if (!proj) return { expected: 0, floor: 0, ceiling: 0 }
-  if (proj.gwRanges && proj.gwRanges[gw]) return proj.gwRanges[gw]
-  const expected = proj.gwScores?.[gw] || 0
-  return { expected, floor: Math.round(expected * 0.35 * 10) / 10, ceiling: Math.round(expected * 1.7 * 10) / 10 }
-}
-
 /**
  * Computes league-wide BPS/90 priors by position from bootstrap elements.
  * Caches result in localStorage keyed by season signature.

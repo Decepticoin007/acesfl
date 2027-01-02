@@ -2,9 +2,7 @@
 
 This file is the single source of truth for working in this repository. If any
 other document disagrees with this file or with `README.md`, this file and
-`README.md` win. Historical files (`agent_ifix_prompt.md`, `audit/*`) describe a
-completed Dec 2026 audit and are **superseded** where they conflict with the
-current workflow below.
+`README.md` win.
 
 ## Identity & canonical links (verify, never invent)
 
@@ -72,7 +70,7 @@ npm install
 npm run dev        # Vite dev server; also mounts the api/ handlers locally
 npm run typecheck  # tsc --noEmit
 npm run lint       # oxlint (eqeqeq is warn-only by recorded decision; no-empty is error)
-npm test           # vitest — 179 tests as of 2027-01-02 (tests/*.test.ts)
+npm test           # vitest — 174 tests as of 2027-01-02 (tests/*.test.ts)
 npm run build      # typecheck + production bundle to dist/
 node scripts/production-smoke.mjs   # checks live https://acesfl.vercel.app/api/fpl/*
 ```
@@ -85,7 +83,7 @@ https://acesfl.vercel.app matches the new build (check the `index-*.js` asset).
 
 1. **Branding/theme:** never redesign the UI palette. Theme tokens live in
    `src/index.css` (`--aces-*` variables + `@theme` colours); new visuals must
-   reuse them (the 3D pitch does exactly this).
+   reuse them (the pitch stripes do exactly this).
 2. **Scoring rules come from code, not memory:** official rules resolve from
    FPL `game_config` in `src/lib/rulesEngine.js` with fallbacks. DEFCON
    thresholds are 10 (DEF) / 12 (MID+FWD); **goalkeepers never receive DEFCON**
@@ -110,15 +108,17 @@ https://acesfl.vercel.app matches the new build (check the `index-*.js` asset).
    deleted, no importers). Do **not** re-add it without explicit owner
    approval.
 
-## Feature status (verified 2026-12-31 — trust code over this list if they differ)
+## Feature status (verified 2027-01-02 — trust code over this list if they differ)
 
 Implemented: live pitch (points, provisional BPS bonus, DEFCON bars/rings,
-auto-subs, captaincy), Flat/3D pitch toggle on Live **and** Planner pitches,
-pitch metric pill (Live Pts / EO % / xP / FDR / Price Δ), pinned match cards,
-My XI / Rival XI / Combined XI / AcesBot XI / Optimal XI views, Brag quick-copy
-caption + share cards, mini-league EO + Remaining EO + Safety Score, Rival Spy,
-Planner (Dixon–Coles xP, beam-search transfers, chip roadmap, What-If sim,
-predicted lineups, **Rotation pairings tab**, EO threats), **auto
+auto-subs, captaincy), flat pitches (Live + Planner Best-XI) in theme
+colours, views for My XI / AcesBot XI / Optimal XI / List, player metrics
+only inside the player tap modal, mini-league rankings with rank movement
+arrows, per-rival FT + two-set chip board, full-screen read-only rival
+scouting, **Captain Poll** sub-tab, Brag caption copy + share cards,
+mini-league EO + Remaining EO + Safety Score, Planner (Dixon–Colts xP,
+beam-search transfers, chip roadmap, What-If sim, predicted lineups,
+Decision Plan snapshots + Decision Grades), **auto
 Shield/Balanced/Sword** from pinned-league gap & catch-up pace with manual
 override, Template Score + warnings, mode-aware hit tolerance
 (+6.0 Shield / +4.5 Balanced / +3.5 Sword), **AcesBot** legal full-pool solver
@@ -133,8 +133,6 @@ URL** with pin-primary-league step, price predictions, notifications.
 |---|---|
 | `AGENTS.md` (this file) | Canonical for agents/contributors |
 | `README.md` | Canonical user/developer documentation |
-| `audit/IMPLEMENTATION_PLAN.md`, `audit/AUDIT_ACK.json`, `audit/APPLY_REPORT.json` | Historical Dec-2026 audit record — context only; its "branch `audit-fixes`" instruction is superseded by the policy above |
-| `agent_ifix_prompt.md` | Historical one-off agent prompt — superseded; do not follow its branch/status instructions |
 | Code comments | Authoritative for local behaviour (e.g. audit IDs like `F-SIM-01`, `C1`) |
 
 When you change behaviour, update `README.md` (and this file if you touched

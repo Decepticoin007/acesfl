@@ -17,12 +17,9 @@ interface PitchViewProps {
   entryHistory: any
   onSelectPlayer: (pick: any) => void
   _readOnly?: boolean
-  _rivalSquad?: any | null
   _acesBotPicks?: any[] | null
   _acesBotBench?: any[] | null
-  _metricByPlayer?: Map<number, { eo?: number | null; fdr?: number | null; priceDelta?: number | null }>
   acesBotScorecard?: any | null
-  _pitch3d?: boolean
 }
 
 function formatOppShort(stat: any, player: any, index: any) {
@@ -252,12 +249,9 @@ export function PitchView({
   entryHistory,
   onSelectPlayer,
   _readOnly = false,
-  _rivalSquad = null,
   _acesBotPicks = null,
   _acesBotBench = null,
-  _metricByPlayer,
   acesBotScorecard = null,
-  _pitch3d = false,
 }: PitchViewProps) {
   const [subTab, setSubTab] = useState<
     'your_xi' | 'optimal_xi' | 'acesbot_xi' | 'list'
@@ -316,7 +310,7 @@ export function PitchView({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Pill Bar: My XI | AcesBot XI | Optimal XI | List + Bench Regret + Share Brag Card */}
+      {/* Sub-Pill Bar: My XI | AcesBot XI | Optimal XI | List */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="group"

@@ -1,7 +1,7 @@
 // Shared official FPL rules engine.
 // Reads bootstrap.game_config (scoring + rules) and falls back to the published
 // 2026/27 laws of the game when a field is missing (pre-season / partial data).
-// Every scoring surface (xP, What-If, Optimal XI, Rival Spy, live scoring) reads
+// Every scoring surface (xP, What-If, Optimal XI, live scoring) reads
 // points from this single module.
 
 export const POS_LABELS = { 1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD' }

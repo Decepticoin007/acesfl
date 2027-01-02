@@ -26,7 +26,6 @@ interface IntelViewProps {
   onOpenCareerShare: () => void
   fixtures?: any[]
   index?: { players: Map<number, any>; teams: Map<number, any> }
-  _mySquadTeamIdsForMatches?: number[]
   gw?: number
 }
 
@@ -49,7 +48,6 @@ export function IntelView({
   onOpenCareerShare,
   fixtures = [],
   index,
-  _mySquadTeamIdsForMatches = [],
   gw = 1,
 }: IntelViewProps) {
   const [subTab, setSubTab] = useState<'afdr' | 'prices' | 'career' | 'matches'>('afdr')

@@ -6,7 +6,6 @@ import {
   templateWarningFor,
 } from '../src/lib/transferEngine'
 import { evaluateHitHurdle } from '../src/lib/plannerDecision'
-import { computeRotationPairings, type AdaptiveTeamRow } from '../src/lib/adaptiveFdr'
 import {
   computeAcesBotScorecard,
   dreamTeamOfficialPoints,
@@ -99,51 +98,6 @@ describe('mode-aware hit tolerance', () => {
     const base = { grossGain: 9, hit: 4, outs, ins, gws }
     expect(evaluateHitHurdle({ ...base, strategyMode: 'shield' }).clears).toBe(false)
     expect(evaluateHitHurdle({ ...base, strategyMode: 'sword' }).clears).toBe(true)
-  })
-})
-
-describe('rotation pairings', () => {
-  const cell = (gw: number, defFdr: number): any => ({
-    fixtureId: gw * 10,
-    gw,
-    oppId: 99,
-    oppShort: 'OPP',
-    isHome: true,
-    attackFdr: 3,
-    defenseFdr: defFdr,
-    overallFdr: 3,
-  })
-  const team = (teamId: number, shortName: string, defs: number[]): AdaptiveTeamRow =>
-    ({
-      teamId,
-      shortName,
-      name: shortName,
-      byGw: {
-        1: [cell(1, defs[0])],
-        2: [cell(2, defs[1])],
-        3: [cell(3, defs[2])],
-      },
-      avgOverall: 3,
-      avgAttack: 3,
-      avgDefense: 3,
-      blanks: [],
-      doubles: [],
-    }) as AdaptiveTeamRow
-
-  it('surfaces the lowest min(DefFDR) pair summed over the window', () => {
-    const matrix = {
-      gws: [1, 2, 3],
-      rows: [
-        team(1, 'AAA', [1.5, 2.0, 1.5]),
-        team(2, 'BBB', [2.0, 1.5, 4.0]),
-        team(3, 'CCC', [5.0, 5.0, 5.0]),
-        team(4, 'DDD', [1.2, 1.2, 1.2]),
-      ],
-    }
-    const pairs = computeRotationPairings(matrix, { window: 3, limit: 5 })
-    expect(pairs.length).toBeGreaterThan(0)
-    expect(new Set([pairs[0].shortA, pairs[0].shortB])).toEqual(new Set(['AAA', 'DDD']))
-    expect(pairs[0].pairFdrTotal).toBeCloseTo(3.6)
   })
 })
 

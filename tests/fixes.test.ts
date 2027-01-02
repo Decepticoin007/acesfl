@@ -748,7 +748,6 @@ describe('BPS bonus model and projection ranges', () => {
       expect(range.floor).toBeLessThanOrEqual(range.expected + 1e-9)
       expect(range.expected).toBeLessThanOrEqual(range.ceiling + 1e-9)
     }
-    expect(Q.getProjectionRangeForGw(row, out.gws[0])).toEqual(row.gwRanges[out.gws[0]])
     expect(row.range3.expected).toBeGreaterThan(row.nextRange.expected)
     expect(row.range3.floor).toBeLessThanOrEqual(row.range3.expected)
     expect(row.range5.ceiling).toBeGreaterThanOrEqual(row.range3.ceiling)

@@ -65,7 +65,6 @@ interface PlannerViewProps {
   onChangeStrategyMode?: (m: StrategyMode) => void
   onClearModeOverride?: () => void
   decisionGrade?: any | null
-  pitch3d?: boolean
 }
 
 function verdictTone(verdict: PlannerActionCard['verdict']): string {
@@ -215,7 +214,6 @@ export function PlannerView({
   onChangeStrategyMode,
   onClearModeOverride,
   decisionGrade = null,
-  pitch3d = false,
 }: PlannerViewProps) {
   const [showRoadmapModal, setShowRoadmapModal] = useState(false)
   const [compareMove, setCompareMove] = useState<TransferMoveOption | null>(null)
@@ -528,22 +526,14 @@ export function PlannerView({
                 .join(' • ')}
             </div>
 
-            {/* Planner pitch (Flat / 3D) — same theme stripes as the live pitch */}
+            {/* Planner pitch — same theme stripes as the live pitch */}
             {bestLineup.xi.length > 0 && (
               <section
                 aria-label="Planner AI Best-XI pitch"
-                className={`relative rounded-2xl border border-white/30 shadow-lg overflow-hidden ${
-                  pitch3d ? 'aces-pitch-scene' : ''
-                }`}
+                className="relative rounded-2xl border border-white/30 shadow-lg overflow-hidden"
               >
-                <div
-                  aria-hidden="true"
-                  className={`absolute inset-0 fpl-pitch-stripes ${pitch3d ? 'aces-pitch-grass-3d' : ''}`}
-                />
-                <div
-                  className="relative z-10 px-2 py-2 flex flex-col gap-2"
-                  style={pitch3d ? { transformStyle: 'preserve-3d' } : undefined}
-                >
+                <div aria-hidden="true" className="absolute inset-0 fpl-pitch-stripes" />
+                <div className="relative z-10 px-2 py-2 flex flex-col gap-2">
                   {([1, 2, 3, 4] as number[]).map((pos) => {
                     const row = bestLineup.xi.filter((r) => r.player.element_type === pos)
                     if (!row.length) return null
@@ -553,13 +543,11 @@ export function PlannerView({
                           const isCap = bestLineup.captain?.id === r.id
                           return (
                             <div key={r.id} className="pitch-card-slot flex flex-col items-center min-w-0">
-                              <div className={pitch3d ? 'aces-pitch-card-3d' : ''}>
-                                <PlayerAvatar
-                                  player={r.player as any}
-                                  size={36}
-                                  ringState={isCap ? 'gold' : 'default'}
-                                />
-                              </div>
+                              <PlayerAvatar
+                                player={r.player as any}
+                                size={36}
+                                ringState={isCap ? 'gold' : 'default'}
+                              />
                               <div className="w-full rounded-[6px] shadow bg-[var(--aces-card-bg)] text-center border border-[#320042]/15 mt-0.5">
                                 <div className="px-0.5 py-0.5 min-h-[22px] flex items-center justify-center">
                                   <p className="text-[9px] font-bold text-[var(--aces-text)] leading-tight break-words w-full">

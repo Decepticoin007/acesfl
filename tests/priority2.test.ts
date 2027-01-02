@@ -10,7 +10,6 @@ import {
 } from '../src/lib/plannerDecision'
 import { detectFixtureSwing, recommendChips, solveOptimalSquad } from '../src/lib/optimizer.js'
 import { computePanicRoomAlerts, groupPanicAlerts } from '../src/lib/panicRoom'
-import { computeAdaptiveFdrMatrix, computeSquadFixtureExposure } from '../src/lib/adaptiveFdr'
 
 function mkRow(
   id: number,
@@ -113,121 +112,6 @@ function mkPicks(rows: any[]) {
     entry_history: { value: 1000, bank: 5 },
   }
 }
-
-describe('personalized squad fixture exposure', () => {
-  it('maps neutral opponent strengths to a symmetric 3.0 baseline and leaves blanks unavailable', () => {
-    const strength = (teamId: number) => ({
-      teamId,
-      shortName: `T${teamId}`,
-      homeAtt: 1,
-      awayAtt: 1,
-      homeDef: 1,
-      awayDef: 1,
-      rollingXg90: 1,
-      rollingXgc90: 1,
-      seasonXg90: 1,
-      seasonXgc90: 1,
-      xgc90: 1,
-    })
-    const matrix = computeAdaptiveFdrMatrix(
-      {
-        teams: [
-          { id: 1, short_name: 'AAA', name: 'Alpha' },
-          { id: 2, short_name: 'BBB', name: 'Beta' },
-          { id: 3, short_name: 'CCC', name: 'Gamma' },
-        ],
-      },
-      [{ id: 10, event: 18, team_h: 1, team_a: 2 }],
-      new Map([[1, strength(1)], [2, strength(2)], [3, strength(3)]]),
-      18,
-      1
-    )
-
-    expect(matrix.rows.find((row) => row.teamId === 1)).toMatchObject({
-      avgOverall: 3,
-      avgAttack: 3,
-      avgDefense: 3,
-    })
-    expect(matrix.rows.find((row) => row.teamId === 2)).toMatchObject({
-      avgOverall: 3,
-      avgAttack: 3,
-      avgDefense: 3,
-    })
-    expect(matrix.rows.find((row) => row.teamId === 3)).toMatchObject({
-      avgOverall: null,
-      avgAttack: null,
-      avgDefense: null,
-    })
-    expect(matrix.rows.at(-1)?.teamId).toBe(3)
-  })
-
-  it('weights double-gameweek fixtures individually and counts blank gameweeks', () => {
-    const cell = (fixtureId: number, overallFdr: number) => ({
-      fixtureId,
-      gw: 18,
-      oppId: 1,
-      oppShort: 'OPP',
-      isHome: true,
-      attackFdr: overallFdr,
-      defenseFdr: overallFdr,
-      overallFdr,
-    })
-    const matrix = {
-      gws: [18, 19],
-      rows: [
-        {
-          teamId: 1,
-          shortName: 'AAA',
-          name: 'AAA',
-          byGw: { 18: [cell(1, 2), cell(2, 4)], 19: [] },
-          avgOverall: 3,
-          avgAttack: 3,
-          avgDefense: 3,
-          blanks: [19],
-          doubles: [18],
-        },
-        {
-          teamId: 2,
-          shortName: 'BBB',
-          name: 'BBB',
-          byGw: { 18: [cell(3, 1.5)], 19: [cell(4, 1.5)] },
-          avgOverall: 1.5,
-          avgAttack: 1.5,
-          avgDefense: 1.5,
-          blanks: [],
-          doubles: [],
-        },
-      ],
-    }
-
-    expect(computeSquadFixtureExposure(matrix, [1, 1, 2, 99])).toEqual([
-      { teamId: 1, shortName: 'AAA', players: 2, avgFdr: 3, blankGws: 1 },
-      { teamId: 2, shortName: 'BBB', players: 1, avgFdr: 1.5, blankGws: 0 },
-    ])
-  })
-
-  it('reports an unavailable average when an owned club has no scheduled fixtures', () => {
-    const matrix = {
-      gws: [18],
-      rows: [{
-        teamId: 1,
-        shortName: 'AAA',
-        name: 'AAA',
-        byGw: { 18: [] },
-        avgOverall: 0,
-        avgAttack: 0,
-        avgDefense: 0,
-        blanks: [18],
-        doubles: [],
-      }],
-    }
-    expect(computeSquadFixtureExposure(matrix, [1])[0]).toMatchObject({
-      players: 1,
-      avgFdr: null,
-      blankGws: 1,
-    })
-  })
-})
 
 describe('price change probability', () => {
   it('is monotonic in transfer velocity and uses an ownership tiebreaker', () => {

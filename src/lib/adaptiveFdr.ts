@@ -26,40 +26,6 @@ export interface AdaptiveTeamRow {
   doubles: number[]
 }
 
-export interface SquadFixtureExposure {
-  teamId: number
-  shortName: string
-  players: number
-  avgFdr: number | null
-  blankGws: number
-}
-
-export function computeSquadFixtureExposure(
-  matrix: { gws: number[]; rows: AdaptiveTeamRow[] },
-  squadTeamIds: number[]
-): SquadFixtureExposure[] {
-  const ownedByTeam = new Map<number, number>()
-  for (const teamId of squadTeamIds) {
-    ownedByTeam.set(teamId, (ownedByTeam.get(teamId) || 0) + 1)
-  }
-
-  return matrix.rows
-    .filter((row) => ownedByTeam.has(row.teamId))
-    .map((row) => {
-      const fixtures = matrix.gws.flatMap((gw) => row.byGw[gw] || [])
-      return {
-        teamId: row.teamId,
-        shortName: row.shortName,
-        players: ownedByTeam.get(row.teamId) || 0,
-        avgFdr: fixtures.length
-          ? fixtures.reduce((sum, fixture) => sum + fixture.overallFdr, 0) / fixtures.length
-          : null,
-        blankGws: matrix.gws.filter((gw) => (row.byGw[gw] || []).length === 0).length,
-      }
-    })
-    .sort((a, b) => b.players - a.players || (b.avgFdr || 0) - (a.avgFdr || 0))
-}
-
 export interface ChipRoadmapEvent {
   gw: number
   type: 'BGW' | 'DGW' | 'NORMAL'
@@ -197,94 +163,6 @@ export function computeAdaptiveFdrMatrix(
     return a.avgOverall - b.avgOverall
   })
   return { gws, rows }
-}
-
-// ---- Rotation Pairings -------------------------------------------------------
-
-export interface RotationPairRow {
-  teamAId: number
-  teamBId: number
-  shortA: string
-  shortB: string
-  nameA: string
-  nameB: string
-  /** Σ over the window of min(DefFDR_A(t), DefFDR_B(t)); lower = easier pairing. */
-  pairFdrTotal: number
-  gwsCovered: number
-  avgPairFdr: number
-  /** Per-GW best defense FDR actually used by the rotation. */
-  byGw: Record<number, number>
-}
-
-/**
- * Rotation pairings over the next `window` gameweeks of the aFDR matrix.
- * PairFDR(A,B,t) = min(DefFDR_A(t), DefFDR_B(t)) — you can always field the
- * defender/GK with the easier fixture — summed across t = 1..W. Only pairs that
- * cover every GW in the window (no holes for your rotation slot) qualify; the
- * lowest `limit` pairs are surfaced.
- */
-export function computeRotationPairings(
-  matrix: { gws: number[]; rows: AdaptiveTeamRow[] },
-  opts: { window?: number; limit?: number; teamsFilter?: Set<number> } = {}
-): RotationPairRow[] {
-  const window = Math.max(1, Math.min(opts.window ?? 3, matrix?.gws?.length || 1))
-  const limit = opts.limit ?? 5
-  const gws = (matrix?.gws || []).slice(0, window)
-  const rows = matrix?.rows || []
-  if (gws.length === 0 || rows.length < 2) return []
-
-  const eligible = opts.teamsFilter ? rows.filter((r) => opts.teamsFilter!.has(r.teamId)) : rows
-
-  // min defenseFdr per team per GW (Infinity when the team blanks).
-  const defByTeamGw = new Map<number, number[]>()
-  for (const row of eligible) {
-    const perGw: number[] = []
-    for (const gw of gws) {
-      const cells = row.byGw[gw] || []
-      perGw.push(cells.length ? Math.min(...cells.map((c) => c.defenseFdr)) : Infinity)
-    }
-    defByTeamGw.set(row.teamId, perGw)
-  }
-
-  const pairs: RotationPairRow[] = []
-  for (let i = 0; i < eligible.length; i++) {
-    for (let j = i + 1; j < eligible.length; j++) {
-      const a = eligible[i]
-      const b = eligible[j]
-      const defA = defByTeamGw.get(a.teamId)!
-      const defB = defByTeamGw.get(b.teamId)!
-      let total = 0
-      let covered = 0
-      const byGw: Record<number, number> = {}
-      let hole = false
-      for (let t = 0; t < gws.length; t++) {
-        const best = Math.min(defA[t], defB[t])
-        if (!Number.isFinite(best)) {
-          hole = true
-          break
-        }
-        total += best
-        covered += 1
-        byGw[gws[t]] = best
-      }
-      if (hole) continue
-      pairs.push({
-        teamAId: a.teamId,
-        teamBId: b.teamId,
-        shortA: a.shortName,
-        shortB: b.shortName,
-        nameA: a.name,
-        nameB: b.name,
-        pairFdrTotal: Math.round(total * 10) / 10,
-        gwsCovered: covered,
-        avgPairFdr: Math.round((total / Math.max(1, covered)) * 10) / 10,
-        byGw,
-      })
-    }
-  }
-
-  pairs.sort((x, y) => x.pairFdrTotal - y.pairFdrTotal || y.gwsCovered - x.gwsCovered)
-  return pairs.slice(0, limit)
 }
 
 /**

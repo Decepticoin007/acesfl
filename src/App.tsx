@@ -138,13 +138,6 @@ export default function App() {
   const [seasonTarget, setSeasonTarget] = useState<SeasonTargetType>(
     () => (localStorage.getItem(STORAGE_TARGET_KEY) as SeasonTargetType) || 'top100k'
   )
-  const [pitch3d] = useState(() => {
-    try {
-      return localStorage.getItem('acesfl_pitch_mode') === '3d'
-    } catch {
-      return false
-    }
-  })
   // Manual override wins; otherwise the mode is auto-derived from the pinned
   // league gap each render (see autoStrategy below).
   const [modeOverride, setModeOverride] = useState<StrategyMode | null>(() => {
@@ -896,11 +889,6 @@ export default function App() {
     return map
   }, [eoData, priceData, afdrMatrix, index, planStartGw])
 
-  const pitchRivalSquad = useMemo(
-    () => leagueRows.find((r: any) => String(r.entry) !== String(teamId))?.squad || null,
-    [leagueRows, teamId]
-  )
-
   // Save the recommended captain/transfer before each deadline for later grading.
   useEffect(() => {
     if (!nextEventObj?.is_next || !nextEventObj?.id) return
@@ -1364,12 +1352,9 @@ export default function App() {
                 insights={insights}
                 entryHistory={entryHistory}
                 onSelectPlayer={setSelectedPlayer}
-                _rivalSquad={pitchRivalSquad}
                 _acesBotPicks={acesBotPitchPicks.xi}
                 _acesBotBench={acesBotPitchPicks.bench}
-                _metricByPlayer={pitchMetricByPlayer}
                 acesBotScorecard={acesBotScorecard}
-                _pitch3d={pitch3d}
               />
             )}
 
@@ -1464,7 +1449,6 @@ export default function App() {
                   lineupsData={lineupsData}
                   loadingLineups={loadingLineups}
                   seasonalAvg={seasonalAvg}
-                  pitch3d={pitch3d}
                 />
               </Suspense>
             )}
@@ -1482,7 +1466,6 @@ export default function App() {
                   onOpenCareerShare={() => setShareModalState({ open: true, variant: 'career' })}
                   fixtures={fixtures}
                   index={index}
-                  _mySquadTeamIdsForMatches={mySquadTeamIds}
                   gw={selectedGw || 1}
                 />
               </Suspense>
@@ -1674,7 +1657,6 @@ export default function App() {
                 entryHistory={null}
                 onSelectPlayer={setSelectedPlayer}
                 _readOnly
-                _pitch3d={pitch3d}
               />
             ) : (
               <div className="rounded-2xl aces-surface-card p-6 text-center text-[12.5px] font-bold">

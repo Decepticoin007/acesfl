@@ -17,7 +17,7 @@ import { computePanicRoomAlerts } from '../src/lib/panicRoom'
 import { computeCareerStats } from '../src/lib/careerStats'
 import { availabilityFor, parseNewsRecovery } from '../src/lib/quantEngine'
 import { fetchPermanentPicks } from '../src/lib/planSquad'
-import { analyzeRivalIntel, buildCaptainPoll } from '../src/lib/rivalTracker'
+import { buildCaptainPoll } from '../src/lib/rivalTracker'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -330,47 +330,7 @@ describe('permanent picks recovery', () => {
   })
 })
 
-describe('rival intel and captain poll', () => {
-  it('flags injured/out players without a published chance as forced moves', () => {
-    const rivalRow = {
-      entry: 42,
-      entry_name: 'Rival FC',
-      player_name: 'Alex',
-      squad: {
-        captain: { element: 1, player: { web_name: 'Cap' } },
-        picks: [
-          {
-            element: 1,
-            isStarter: true,
-            player: {
-              web_name: 'Out Star',
-              status: 'i',
-              chance_of_playing_next_round: null,
-              news: '',
-            },
-          },
-          {
-            element: 2,
-            isStarter: true,
-            player: { web_name: 'Fit', status: 'a', chance_of_playing_next_round: null },
-          },
-        ],
-      },
-    }
-    const intel = analyzeRivalIntel({
-      rivalRow,
-      rivalHistory: null,
-      rivalTransfers: [],
-      mySquadIds: [1, 9],
-      currentGw: 17,
-      index: { players: new Map(), teams: new Map() },
-    })
-    expect(intel.overlapPct).toBe(33)
-    expect(intel.predictedMoves[0]).toMatchObject({ outName: 'Out Star', urgency: 'high' })
-    expect(intel.predictedMoves[0].reason).toContain('forced sell')
-    expect(intel.captainName).toBe('Cap')
-  })
-
+describe('captain poll', () => {
   it('uses the displayed-GW projections for captain poll xP ordering', () => {
     const player = (id: number, name: string) => ({
       id,

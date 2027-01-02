@@ -6,15 +6,14 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 
 **Production (the only canonical deployment link): https://acesfl.vercel.app** — also the GitHub repository homepage. There are no other hosting URLs for this project; preview deployment URLs are never project links.
 
-> **AI agents & contributors:** read [`AGENTS.md`](AGENTS.md) first. It is the canonical instruction file (architecture map, hard constraints, branch policy). Historical audit files (`agent_ifix_prompt.md`, `audit/`) are superseded where they conflict.
+> **AI agents & contributors:** read [`AGENTS.md`](AGENTS.md) first. It is the canonical instruction file (architecture map, hard constraints, branch policy).
 
 ## Features
 
 - **Live matchday command center** — live points, provisional BPS bonus (3/2/1 with ties), DEFCON progress, captain/vice promotion, auto-substitutions, chip detection and double/blank GW handling.
-- **Live mini-leagues** — rankings recomputed in real time, league averages, used-chip history (abbreviated, crossed-out badges) alongside the active chip on every standing row, team/player stats and read-only rival pitch inspection. Effective Ownership (EO), Remaining EO for unplayed players, and the Safety Score vs the league average are computed from the pinned league's squads.
-- **3D broadcast pitches** — the Live pitch and the Planner AI Best-XI pitch share a Flat/3D toggle (CSS `perspective`/`rotateX` grass layer with upright, counter-rotated player cards; theme colours unchanged). A metric pill bar switches pitch cards between Live Pts, EO %, xP, FDR and Price Δ. Pinned match cards highlight fixtures involving your players and the top rival's captain, and pitch views toggle between My XI, Rival XI, Combined XI, AcesBot XI, Optimal XI and List.
-- **Rival Spy** — actual transfers with hit/free-hit tags, remaining free transfers, two-set chip board (GW1–19 / GW20–38), season totals, squad overlap, predicted rival moves and a pre-deadline captaincy poll.
-- **Planner** — Dixon–Coles match model, xP/xGI/xDC projections, beam-search transfer paths (single, double, roll FT), chip recommendations and BGW/DGW roadmap. Defensive **rotation pairings** (lowest combined Defense FDR over the next 3 GWs) have their own tab, alongside an EO Threats list.
+- **Live mini-leagues** — rankings recomputed in real time with rank medals and movement arrows (▲/▼), league averages, per-rival free transfers, a two-set chip board (GW1–19 / GW20–38) with used chips marked, hit costs per row, team/player stats and full-screen read-only rival scouting. Effective Ownership (EO), Remaining EO for unplayed players, and the Safety Score vs the league average are computed from the pinned league's squads. A **Captain Poll** sub-tab aggregates pre-deadline captaincy votes.
+- **Pitches** — flat Live pitch and Planner Best-XI pitch in theme colours, with views for My XI, AcesBot XI, Optimal XI and List. Player metrics (Live Pts, EO %, xP, FDR, Price Δ) appear only inside the player tap modal.
+- **Planner** — Dixon–Coles match model, xP/xGI/xDC projections, beam-search transfer paths (single, double, roll FT), chip recommendations and BGW/DGW roadmap.
 - **Auto Shield / Balanced / Sword mode** — derived automatically from the gap to 1st in your pinned mini-league and the catch-up pace over the remaining gameweeks (manual override always available). Mode drives captaincy leverage, transfer logic and hit tolerance (+6.0 net Shield / +4.5 Balanced / +3.5 Sword), with a Template Score and warnings when your XI is too risky to defend with or too similar to 1st to catch up.
 - **AcesBot virtual manager** — a legal full-pool solver (formations, max 3 per club, optional budget cap) produces a Predicted Best XI from xP; the same solver scored on live points and the official FPL Dream Team give a 3-way scorecard: *Beat the Bot*, *vs Dream Team*, Capture Rate % and overlap counts.
 - **Decision grades** — recommended captain/transfer are snapshotted to `localStorage` before each deadline; after the GW they are graded (Captain Regret, Bench Regret, and realised 4-GW Transfer ROI accumulated across viewed gameweeks).
@@ -22,7 +21,7 @@ The web app and API routes are hosted on Vercel, and the same web app is package
 - **Predicted lineups** — best legal XI per club from official FPL starts/minutes, injury flags, quick-turnaround fatigue and public team-news headlines (FFScout, FF247, Fantasy YIRMA, BBC Sport PL, The Athletic, BBC Football, Sky Sports and r/FantasyPL, with graceful per-source fallback).
 - **Price tracker** — price predictions and owned-player price changes.
 - **Notifications** — in-app and system notifications (web Notification API or native Android local notifications) for live goals/assists/bonus, auto-subs, price changes and 90/30-minute deadline reminders. Preferences are managed in Settings.
-- **Share cards** — brag/hindsight/career/podium cards via native share sheet or PNG download, plus a one-tap Brag caption copy for group chats (on the pitch and in the share modal).
+- **Share cards** — brag/hindsight/career/podium cards via native share sheet or PNG download, plus a one-tap Brag caption copy for group chats (in the share modal).
 - **Onboarding** — paste your bare Team ID **or the full FPL Points URL** (the ID is extracted automatically), pin your primary mini-league (star it later in Leagues too — Auto mode targets its #1), pick a season target and a default strategy posture.
 
 ## Architecture
